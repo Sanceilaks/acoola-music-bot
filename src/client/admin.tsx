@@ -743,16 +743,38 @@ const SourceCard = ({
   );
 };
 
+const providerLabel = (id: MusicSourceId): string =>
+  id === "youtube" ? "provider.youtube" : id === "spotify" ? "provider.spotify" : "provider.yandex";
+
 const SourcesTab = () => {
   const { config, error, run, t } = useAdminConfig();
+  const [selected, setSelected] = useState<MusicSourceId>("youtube");
 
   if (!config) return <AdminFrame title={t("admin.tabSources")}>{error}</AdminFrame>;
 
+  const provider = config.providers.find((item) => item.id === selected) ?? config.providers[0];
+
   return (
     <AdminFrame title={t("admin.tabSources")}>
-      {config.providers.map((provider) => (
-        <SourceCard key={provider.id} provider={provider} config={config} run={run} />
-      ))}
+      <SettingsSection title={t("admin.pickService")} description={t("admin.pickServiceHint")}>
+        <Field label={t("admin.pickService")} required>
+          <ChoiceSelect
+            id="ym-source-service"
+            label={t("admin.pickService")}
+            value={provider?.id ?? selected}
+            options={config.providers.map((item) => ({
+              id: item.id,
+              label: t(providerLabel(item.id)),
+            }))}
+            onChange={(next) => {
+              if (next !== "youtube" && next !== "spotify" && next !== "yandex") return;
+
+              setSelected(next);
+            }}
+          />
+        </Field>
+      </SettingsSection>
+      {provider ? <SourceCard key={provider.id} provider={provider} config={config} run={run} /> : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -775,9 +797,6 @@ const STEP_TITLE: Record<DiagnosticStepId, string> = {
   match: "diag.step.match",
   stream: "diag.step.stream",
 };
-
-const providerLabel = (id: DiagnosticProvider): string =>
-  id === "youtube" ? "provider.youtube" : id === "spotify" ? "provider.spotify" : "provider.yandex";
 
 const diagnosticPlan = (provider: DiagnosticProvider, enabled: boolean): DiagnosticStepId[] => {
   const steps: DiagnosticStepId[] = [];

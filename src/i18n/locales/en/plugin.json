@@ -173,6 +173,8 @@
   "admin.streamerUrl": "The server URL is not valid.",
   "admin.streamingEntry": "Entry {{n}}",
   "admin.streamingHelp": "These entries run at the same time. The first one that produces real audio is used. This is not a fallback order. YDLS does not inherit the provider or global proxy. Bun's fetch cannot use SOCKS, so SOCKS5 can be chosen only for local yt-dlp.",
+  "admin.pickService": "Service",
+  "admin.pickServiceHint": "Choose the service to set up. Switching services drops unsaved edits on the one you leave.",
   "admin.tabDiagnostic": "Diagnostic",
   "admin.tabGeneral": "General",
   "admin.tabProxies": "Proxies",
