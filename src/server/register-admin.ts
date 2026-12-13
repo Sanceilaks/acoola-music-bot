@@ -16,7 +16,7 @@ import {
 import { getConfig, updateConfig } from "./config/runtime";
 import type { TMusicContext } from "./context";
 import { exitIpCheck, streamerCheck } from "./admin/checks";
-import { runDiagnostic } from "./admin/diagnose";
+import { runDiagnosticStep } from "./admin/diagnose";
 import { proxiedFetch } from "./net/fetch";
 
 const STORAGE_KEY = "config";
@@ -149,7 +149,10 @@ const registerAdminActions = (ctx: TMusicContext): void => {
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);
 
-      return runDiagnostic(getConfig(), payload.provider);
+      return runDiagnosticStep(getConfig(), payload.provider, payload.step, {
+        mediaUrl: payload.mediaUrl ?? null,
+        trackId: payload.trackId ?? null,
+      });
     },
   });
 

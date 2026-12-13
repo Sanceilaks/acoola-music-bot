@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { technicalDetail } from "../src/server/net/error-detail";
 import { runDiagnostic } from "../src/server/admin/diagnose";
 import type { UserText } from "../src/contract";
 import { defaultConfig, saveProvider, upsertProxy, type StoredConfig } from "../src/server/config/model";
@@ -54,6 +55,22 @@ const depsFor = (
 const titles = (report: { steps: { title: UserText }[] }): string[] => report.steps.map((step) => step.title.key);
 
 describe("provider diagnostics", () => {
+  test("technical failures keep the error and hide credentials", () => {
+    const refused = technicalDetail(
+      Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
+        code: "ECONNREFUSED",
+        address: "127.0.0.1",
+        port: 443,
+      }),
+    );
+    const secret = technicalDetail(new Error("Authorization: Bearer secret-token https://user:secret-token@proxy.example/path"));
+
+    expect(refused).toContain("ECONNREFUSED");
+    expect(refused).toContain("127.0.0.1:443");
+    expect(secret).not.toContain("secret-token");
+    expect(secret).toContain("[redacted]");
+  });
+
   test("one run checks youtube search and then youtube streaming", async () => {
     const seen: string[] = [];
     const report = await runDiagnostic(
@@ -130,14 +147,14 @@ describe("provider diagnostics", () => {
     expect(titles(report)).toContain("diag.step.stream");
   });
 
-  test("an empty search does not start streaming and hides thrown secrets", async () => {
+  test("an empty search does not start streaming and reports the technical error", async () => {
     let streamed = false;
     const report = await runDiagnostic(
       defaultConfig(),
       "youtube",
       depsFor({
         youtubeSearch: async () => {
-          throw new Error("session secret-token");
+          throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), { code: "ECONNREFUSED" });
         },
         stream: async () => {
           streamed = true;
@@ -159,8 +176,13 @@ describe("provider diagnostics", () => {
       }),
     );
 
-    expect(report.steps.find((step) => step.title.key === "diag.step.api")?.lines[0]?.key).toBe("youtube.failed");
-    expect(JSON.stringify(report)).not.toContain("secret-token");
+    const api = report.steps.find((step) => step.title.key === "diag.step.api");
+
+    expect(api?.lines[0]).toEqual({
+      key: "diag.detail",
+      params: { detail: "ECONNREFUSED connect ECONNREFUSED 127.0.0.1:443" },
+    });
+    expect(JSON.stringify(report)).not.toContain("youtube.failed");
     expect(empty.steps.at(-1)?.lines[0]?.key).toBe("diag.skippedNoMedia");
     expect(streamed).toBe(false);
   });

@@ -1,4 +1,5 @@
 import { userError, userKey } from "../../i18n/text";
+import { technicalDetail } from "../net/error-detail";
 
 type AudioWin = {
   id: string;
@@ -23,15 +24,23 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
     let settled = false;
     const controllers = new Map<string, AbortController>();
     const reasons: string[] = [];
+    const details: string[] = [];
 
     const remember = (error: unknown): void => {
       const key = userKey(error) ?? "stream.failed";
 
       if (!reasons.includes(key)) reasons.push(key);
+
+      const detail = technicalDetail(error);
+
+      if (detail && !details.includes(detail)) details.push(detail);
     };
 
     const allFailed = (): Error =>
-      userError("stream.allFailed", { reasons: reasons.join(", ") || "stream.failed" });
+      userError("stream.allFailed", {
+        reasons: reasons.join(", ") || "stream.failed",
+        ...(details.length > 0 ? { details: details.join(" | ").slice(0, 400) } : {}),
+      });
 
     const stopLosers = (keep: string | null): void => {
       for (const [id, controller] of controllers) {

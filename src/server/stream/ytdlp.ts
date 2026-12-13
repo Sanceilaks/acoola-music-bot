@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { EffectiveProxy } from "../config/model";
 import { userError } from "../../i18n/text";
+import { redactSecrets, technicalDetail } from "../net/error-detail";
 import { probeAudio, type ProbedBody } from "./probe";
 
 const PROXY_ENV = [
@@ -66,7 +67,11 @@ const openYtDlp = async (
     env: childEnv(),
   });
 
-  child.stderr?.resume();
+  let stderr = "";
+
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr = `${stderr}${chunk.toString()}`.slice(-400);
+  });
 
   const cancel = (): void => {
     killGroup(child);
@@ -83,8 +88,8 @@ const openYtDlp = async (
 
   let settled = false;
   const failed = new Promise<never>((_, reject) => {
-    child.once("error", () => {
-      if (!settled) reject(userError("stream.ytdlpMissing"));
+    child.once("error", (error: unknown) => {
+      if (!settled) reject(userError("stream.ytdlpMissing", { detail: technicalDetail(error) }));
     });
     child.once("exit", (code) => {
       if (settled) return;
@@ -95,7 +100,9 @@ const openYtDlp = async (
         return;
       }
 
-      if (code !== 0 && code !== null) reject(userError("stream.invalid"));
+      if (code !== 0 && code !== null) {
+        reject(userError("stream.invalid", { detail: redactSecrets(`yt-dlp exit ${code}: ${stderr}`).slice(0, 400) }));
+      }
     });
   });
 

@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
-import type { DiagnosticReport, MusicSourceId, PublicConfig, PublicProvider } from "../contract";
+import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider } from "../contract";
 import { parseUserText } from "../i18n/text";
 import { usePluginT } from "./i18n";
 import { callAction } from "./store";
@@ -760,14 +760,58 @@ const SourcesTab = () => {
 
 type DiagnosticProvider = "youtube" | "spotify" | "yandex";
 
+type DiagnosticRow = {
+  id: DiagnosticStepId;
+  phase: "wait" | "run" | "done";
+  ok: boolean;
+  lines: { key: string; params?: Record<string, string | number> }[];
+};
+
+const STEP_TITLE: Record<DiagnosticStepId, string> = {
+  disabled: "diag.step.disabled",
+  connection: "diag.step.connection",
+  auth: "diag.step.auth",
+  api: "diag.step.api",
+  match: "diag.step.match",
+  stream: "diag.step.stream",
+};
+
 const providerLabel = (id: DiagnosticProvider): string =>
   id === "youtube" ? "provider.youtube" : id === "spotify" ? "provider.spotify" : "provider.yandex";
 
+const diagnosticPlan = (provider: DiagnosticProvider, enabled: boolean): DiagnosticStepId[] => {
+  const steps: DiagnosticStepId[] = [];
+
+  if (!enabled) steps.push("disabled");
+
+  steps.push("connection");
+
+  if (provider !== "youtube") steps.push("auth");
+
+  steps.push("api");
+
+  if (provider === "spotify") steps.push("match");
+
+  steps.push("stream");
+
+  return steps;
+};
+
 const DiagnosticTab = () => {
-  const { error, t } = useAdminConfig();
+  const { config, error, t } = useAdminConfig();
   const [provider, setProvider] = useState<DiagnosticProvider>("youtube");
   const [running, setRunning] = useState(false);
-  const [report, setReport] = useState<DiagnosticReport | null>(null);
+  const [rows, setRows] = useState<DiagnosticRow[] | null>(null);
+  const generation = useRef(0);
+
+  const finishRow = (token: number, index: number, ok: boolean, lines: DiagnosticRow["lines"]) => {
+    if (generation.current !== token) return;
+
+    setRows(
+      (current) =>
+        current?.map((row, rowIndex) => (rowIndex === index ? { ...row, phase: "done", ok, lines } : row)) ?? current,
+    );
+  };
 
   return (
     <AdminFrame title={t("admin.tabDiagnostic")}>
@@ -784,49 +828,105 @@ const DiagnosticTab = () => {
             onChange={(next) => {
               if (next !== "youtube" && next !== "spotify" && next !== "yandex") return;
 
+              generation.current += 1;
+              setRunning(false);
               setProvider(next);
-              setReport(null);
+              setRows(null);
             }}
           />
         </Field>
-        <div className="flex flex-col items-start gap-2">
-          <Button
-            type="button"
-            disabled={running}
-            onClick={() => {
-              setRunning(true);
-              setReport(null);
-              callAction("runDiagnostic", { provider }).then(
-                (next) => {
-                  setReport(next);
-                  setRunning(false);
-                },
-                () => {
-                  setReport({
-                    ok: false,
-                    steps: [{ ok: false, title: { key: "diag.step.connection" }, lines: [{ key: "diag.failed" }] }],
-                  });
-                  setRunning(false);
-                },
-              );
-            }}
-          >
-            {running ? t("diag.running") : t("diag.run")}
-          </Button>
-          {running ? <p className="text-sm text-muted-foreground">{t("diag.running")}</p> : null}
-        </div>
-        {report ? (
+        <Button
+          type="button"
+          disabled={running || !config}
+          onClick={() => {
+            if (!config) return;
+
+            const saved = config.providers.find((item) => item.id === provider);
+            const steps = diagnosticPlan(provider, saved?.enabled !== false);
+            const token = generation.current + 1;
+
+            generation.current = token;
+            setRunning(true);
+            setRows(
+              steps.map((id, index) => ({
+                id,
+                phase: index === 0 ? "run" : "wait",
+                ok: false,
+                lines: [],
+              })),
+            );
+
+            void (async () => {
+              let mediaUrl: string | null = null;
+              let trackId: string | null = null;
+
+              for (let index = 0; index < steps.length; index += 1) {
+                if (generation.current !== token) return;
+
+                const id = steps[index];
+
+                if (!id) continue;
+
+                setRows(
+                  (current) =>
+                    current?.map((row, rowIndex) => (rowIndex === index ? { ...row, phase: "run" } : row)) ?? current,
+                );
+
+                try {
+                  const result =
+                    id === "disabled"
+                      ? {
+                          step: {
+                            ok: false,
+                            title: { key: "diag.step.disabled" },
+                            lines: [{ key: "diag.disabled" }],
+                          },
+                          mediaUrl: null,
+                          trackId: null,
+                        }
+                      : await callAction("runDiagnostic", { provider, step: id, mediaUrl, trackId });
+
+                  if (result.mediaUrl) mediaUrl = result.mediaUrl;
+                  if (result.trackId) trackId = result.trackId;
+
+                  finishRow(token, index, result.step.ok, result.step.lines);
+                } catch (reason) {
+                  const raw = reason instanceof Error ? reason.message : "";
+                  const parsed = parseUserText(raw);
+
+                  finishRow(
+                    token,
+                    index,
+                    false,
+                    parsed
+                      ? [{ key: parsed.key, params: parsed.params }]
+                      : [{ key: "diag.detail", params: { detail: raw.slice(0, 400) || "Error" } }],
+                  );
+                }
+              }
+
+              if (generation.current === token) setRunning(false);
+            })();
+          }}
+        >
+          {running ? t("diag.running") : t("diag.run")}
+        </Button>
+        {rows ? (
           <div className="flex flex-col gap-3 rounded-lg border border-border p-3" role="status">
-            {report.steps.map((step, index) => (
-              <div key={`${step.title.key}-${index}`}>
+            {rows.map((row) => (
+              <div key={row.id}>
                 <div className="text-sm font-medium">
-                  {t(step.ok ? "diag.mark.ok" : "diag.mark.fail")} {t(step.title.key, step.title.params ?? {})}
+                  {t(row.phase === "run" ? "diag.mark.run" : row.phase === "wait" ? "diag.mark.wait" : row.ok ? "diag.mark.ok" : "diag.mark.fail")}{" "}
+                  {t(STEP_TITLE[row.id])}
                 </div>
-                {step.lines.map((line, lineIndex) => (
-                  <p key={lineIndex} className="text-sm text-muted-foreground">
-                    {t(line.key, line.params ?? {})}
-                  </p>
-                ))}
+                {row.phase === "run" ? <p className="text-sm text-muted-foreground">{t("diag.checking")}</p> : null}
+                {row.phase === "done"
+                  ? row.lines.map((line, lineIndex) => (
+                      <p key={lineIndex} className="text-sm text-muted-foreground">
+                        {t(line.key, line.params ?? {})}
+                      </p>
+                    ))
+                  : null}
               </div>
             ))}
           </div>

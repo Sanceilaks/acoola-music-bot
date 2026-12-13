@@ -9,6 +9,7 @@ import {
   type Playlist,
 } from "ya-music-api-ts-lib";
 import { userError, userKey } from "../i18n/text";
+import { technicalDetail } from "./net/error-detail";
 import { directFetch, type ProxyFetch } from "./net/fetch";
 import { fetchTrackFile } from "./decrypt";
 import {
@@ -54,11 +55,14 @@ const createClient = (
   });
 
 const explainYandexError = (error: unknown): Error => {
-  if (error instanceof UnauthorizedError) return userError("auth.rejected");
+  const detail = technicalDetail(error);
+  const params = detail ? { detail } : {};
 
-  if (error instanceof NotFoundError) return userError("track.notFound");
+  if (error instanceof UnauthorizedError) return userError("auth.rejected", params);
 
-  return userError("upstream.failed");
+  if (error instanceof NotFoundError) return userError("track.notFound", params);
+
+  return userError("upstream.failed", params);
 };
 
 const assertYandexUrl = (raw: string): URL => {

@@ -1,5 +1,6 @@
 import type { EffectiveProxy } from "../config/model";
 import { userError } from "../../i18n/text";
+import { redactSecrets, technicalDetail } from "../net/error-detail";
 import { proxiedFetch } from "../net/fetch";
 import { probeAudio, type ProbedBody } from "./probe";
 
@@ -60,13 +61,15 @@ const openYdls = async (
     }).catch((error: unknown) => {
       if (signal.aborted) throw userError("stream.cancelled");
 
-      throw error;
+      const detail = technicalDetail(error);
+
+      throw detail ? userError("stream.invalid", { detail }) : error;
     });
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
 
-      if (!location) throw userError("stream.invalid");
+      if (!location) throw userError("stream.invalid", { detail: `HTTP ${response.status} redirect without Location` });
 
       const next = new URL(location, current).toString();
 
@@ -76,7 +79,11 @@ const openYdls = async (
       continue;
     }
 
-    if (!response.ok || !response.body) throw userError("stream.invalid");
+    if (!response.ok || !response.body) {
+      const body = response.body ? redactSecrets(await response.text()).slice(0, 180) : "";
+
+      throw userError("stream.invalid", { detail: redactSecrets(`HTTP ${response.status} ${body}`).slice(0, 400) });
+    }
 
     return probeAudio(response.body, signal);
   }

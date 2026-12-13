@@ -18,10 +18,7 @@ type DiagnosticStep = {
   lines: UserText[];
 };
 
-type DiagnosticReport = {
-  ok: boolean;
-  steps: DiagnosticStep[];
-};
+type DiagnosticStepId = "disabled" | "connection" | "auth" | "api" | "match" | "stream";
 
 type PlayerStateSnapshot = {
   currentSong: string | null;
@@ -151,8 +148,17 @@ type TSharkord = {
       response: { ok: boolean; message: UserText };
     };
     runDiagnostic: {
-      payload: { provider: MusicSourceId };
-      response: DiagnosticReport;
+      payload: {
+        provider: MusicSourceId;
+        step: DiagnosticStepId;
+        mediaUrl?: string | null;
+        trackId?: string | null;
+      };
+      response: {
+        step: DiagnosticStep;
+        mediaUrl: string | null;
+        trackId: string | null;
+      };
     };
     saveSource: {
       payload: {
@@ -218,8 +224,8 @@ type TSharkord = {
 
 export type {
   AdminResult,
-  DiagnosticReport,
   DiagnosticStep,
+  DiagnosticStepId,
   MusicSourceId,
   PlayerActionResponse,
   PlayerQueueEntry,
