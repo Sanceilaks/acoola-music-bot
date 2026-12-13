@@ -5,9 +5,9 @@ import {
 } from "@sharkord/plugin-sdk";
 import { cleanupChannel, requestChannelStop } from "./channel-runtime";
 import type { TMusicContext } from "./context";
-import { applyLegacy, normalizeConfig } from "./config/model";
+import { applyLegacy, normalizeConfig, requireAdmin } from "./config/model";
 import { getConfig, replaceConfig } from "./config/runtime";
-import { downloadBinary, isBinaryDownloading } from "./downloads";
+import { downloadBinary, downloadYtDlp, isBinaryDownloading, isYtDlpDownloading } from "./downloads";
 import { noteFfmpegDownloadFinished, prepareFfmpeg } from "./ffmpeg-status";
 import { prepareIntroFile } from "./intro";
 import { setDataDir } from "./paths";
@@ -99,6 +99,21 @@ const onLoad = async (ctx: TMusicContext) => {
         });
 
       return translate(invoker.locale, "ffmpeg.started");
+    },
+  });
+  ctx.commands.register({
+    name: "update-yt-dlp",
+    description: "Downloads the latest yt-dlp build. Run from the server Commands dialog.",
+    requires: Permission.MANAGE_PLUGINS,
+    ephemeral: true,
+    executes: async (invoker) => {
+      requireAdmin(await ctx.permissions.userCan(invoker.userId, Permission.MANAGE_PLUGINS));
+      if (invoker.source === "chat") return translate(invoker.locale, "ytdlp.adminDialogOnly");
+      if (isYtDlpDownloading()) return translate(invoker.locale, "ytdlp.already");
+      downloadYtDlp(ctx.logger).catch((error: unknown) => {
+        ctx.logger.error("Failed to update yt-dlp", error instanceof Error ? error.message : error);
+      });
+      return translate(invoker.locale, "ytdlp.started");
     },
   });
 };

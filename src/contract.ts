@@ -217,6 +217,10 @@ type TSharkord = {
       args: void;
       response: string;
     };
+    "update-yt-dlp": {
+      args: void;
+      response: string;
+    };
   };
   push: {
     channelId: number;

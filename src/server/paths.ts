@@ -1,4 +1,5 @@
 import path from "path";
+import { existsSync } from "fs";
 
 let dataDir = "";
 
@@ -15,4 +16,10 @@ const getDownloadDir = (): string => path.join(dataDir, "downloads");
 const getFfmpegBinaryPath = (): string =>
   path.join(getBinDir(), process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
 
-export { getBinDir, getDataDir, getDownloadDir, getFfmpegBinaryPath, setDataDir };
+const getYtDlpBinaryPath = (): string =>
+  path.join(getBinDir(), process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+
+const getYtDlpExecutable = (): string =>
+  process.env.YT_DLP_BIN?.trim() || (dataDir && existsSync(getYtDlpBinaryPath()) ? getYtDlpBinaryPath() : "yt-dlp");
+
+export { getBinDir, getDataDir, getDownloadDir, getFfmpegBinaryPath, getYtDlpBinaryPath, getYtDlpExecutable, setDataDir };

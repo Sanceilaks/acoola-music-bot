@@ -1,7 +1,8 @@
 import type { PluginContext } from "@sharkord/plugin-sdk";
 import fs from "fs/promises";
 import path from "path";
-import { getBinDir, getDownloadDir, getFfmpegBinaryPath } from "./paths";
+import { createHash } from "node:crypto";
+import { getBinDir, getDownloadDir, getFfmpegBinaryPath, getYtDlpBinaryPath } from "./paths";
 
 type TDownloadLogger = Pick<PluginContext["logger"], "log" | "error">;
 
@@ -172,4 +173,63 @@ const ensureFfmpeg = async (logger: TDownloadLogger): Promise<void> => {
   await downloadBinary(logger);
 };
 
-export { downloadBinary, ensureFfmpeg, ffmpegIsPresent, isBinaryDownloading };
+const ytDlpAssets: Record<string, string> = {
+  linux_x64: "yt-dlp_linux",
+  linux_arm64: "yt-dlp_linux_aarch64",
+  win32_x64: "yt-dlp.exe",
+  win32_arm64: "yt-dlp_arm64.exe",
+  darwin_x64: "yt-dlp_macos",
+  darwin_arm64: "yt-dlp_macos",
+};
+
+let ytDlpInFlight: Promise<void> | null = null;
+
+const downloadYtDlp = (logger: TDownloadLogger): Promise<void> => {
+  if (ytDlpInFlight) return ytDlpInFlight;
+
+  ytDlpInFlight = (async () => {
+    const asset = ytDlpAssets[getPlatformArch()];
+    if (!asset) throw new Error(`No yt-dlp build for architecture: ${getPlatformArch()}`);
+
+    const base = "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/";
+    const sums = await fetch(`${base}SHA2-256SUMS`);
+    if (!sums.ok) throw new Error(`Could not download yt-dlp checksums: HTTP ${sums.status}`);
+    const expected = (await sums.text()).split(/\r?\n/).find((line) => line.trim().endsWith(`  ${asset}`))?.trim().split(/\s+/)[0];
+    if (!expected || !/^[a-f0-9]{64}$/i.test(expected)) throw new Error(`No SHA-256 checksum for ${asset}`);
+
+    await fs.mkdir(getDownloadDir(), { recursive: true });
+    const tempDir = await fs.mkdtemp(path.join(getDownloadDir(), "yt-dlp-"));
+    try {
+      const tempPath = path.join(tempDir, asset);
+      await downloadFile(`${base}${asset}`, tempPath, logger);
+      const digest = createHash("sha256").update(await fs.readFile(tempPath)).digest("hex");
+      if (digest.toLowerCase() !== expected.toLowerCase()) throw new Error("yt-dlp checksum mismatch");
+      if (process.platform !== "win32") await fs.chmod(tempPath, 0o755);
+      await fs.mkdir(getBinDir(), { recursive: true });
+      const target = getYtDlpBinaryPath();
+      if (process.platform !== "win32") {
+        await fs.rename(tempPath, target);
+      } else {
+        const backup = `${target}.backup`;
+        const hadOld = await pathExists(target);
+        if (hadOld) await fs.rename(target, backup);
+        try {
+          await fs.rename(tempPath, target);
+        } catch (error) {
+          if (hadOld) await fs.rename(backup, target);
+          throw error;
+        }
+        if (hadOld) await fs.rm(backup, { force: true });
+      }
+      logger.log(`yt-dlp downloaded successfully to ${target}`);
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  })().finally(() => { ytDlpInFlight = null; });
+
+  return ytDlpInFlight;
+};
+
+const isYtDlpDownloading = (): boolean => ytDlpInFlight !== null;
+
+export { downloadBinary, downloadYtDlp, ensureFfmpeg, ffmpegIsPresent, isBinaryDownloading, isYtDlpDownloading };
