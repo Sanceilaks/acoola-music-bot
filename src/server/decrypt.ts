@@ -1,5 +1,6 @@
 import { createDecipheriv, createHmac } from "crypto";
 import { userError } from "../i18n/text";
+import { directFetch, type ProxyFetch } from "./net/fetch";
 
 // Public desktop-app values from yandex_music.utils.sign_request.
 // They sign get-file-info. They are not an account secret.
@@ -139,6 +140,7 @@ const requestFileInfo = (
   token: string,
   trackId: string,
   transport: string,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<Response> => {
   const sign = getFileInfoSign(trackId, FILE_QUALITY, FILE_CODECS, transport);
   const url = new URL("/get-file-info", "https://api.music.yandex.net");
@@ -150,7 +152,7 @@ const requestFileInfo = (
   url.searchParams.set("transports", transport);
   url.searchParams.set("sign", sign.value);
 
-  return fetch(url, {
+  return fetchImpl(url, {
     headers: {
       Accept: "application/json",
       Authorization: `OAuth ${token}`,
@@ -167,8 +169,12 @@ const readJson = async (response: Response): Promise<unknown> => {
   }
 };
 
-const fetchTrackFile = async (token: string, trackId: string): Promise<TrackFile> => {
-  const encraw = await requestFileInfo(token, trackId, "encraw");
+const fetchTrackFile = async (
+  token: string,
+  trackId: string,
+  fetchImpl: ProxyFetch = directFetch,
+): Promise<TrackFile> => {
+  const encraw = await requestFileInfo(token, trackId, "encraw", fetchImpl);
 
   if (encraw.ok) {
     return parseFileInfo(await readJson(encraw));
@@ -178,7 +184,7 @@ const fetchTrackFile = async (token: string, trackId: string): Promise<TrackFile
     throw userError("audio.fileHttp", { status: encraw.status });
   }
 
-  const raw = await requestFileInfo(token, trackId, "raw");
+  const raw = await requestFileInfo(token, trackId, "raw", fetchImpl);
 
   if (raw.status === 401 || raw.status === 403) {
     throw userError("auth.rejected");
@@ -194,10 +200,11 @@ const fetchTrackFile = async (token: string, trackId: string): Promise<TrackFile
 const downloadTrackBytes = async (
   url: string,
   signal: AbortSignal,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<Uint8Array> => {
   assertYandexFileUrl(url);
 
-  const response = await fetch(url, {
+  const response = await fetchImpl(url, {
     signal,
     headers: { Accept: "*/*" },
   });

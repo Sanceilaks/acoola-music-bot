@@ -3,8 +3,10 @@ import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { describeError, userError } from "../i18n/text";
+import { directFetch, type ProxyFetch } from "./net/fetch";
 import { assertYandexFileUrl, createTrackDecipher, decryptTrack, downloadTrackBytes } from "./decrypt";
 import { getFfmpegBinaryPath } from "./paths";
+import type { AudioBody } from "./sources/types";
 
 type TSpawnedStreamProcess = {
   ffmpeg: ReturnType<typeof Bun.spawn>;
@@ -22,6 +24,8 @@ type TMusicOptions = {
   localRtpPort: number;
   seekSeconds?: number;
   bitrate?: string;
+  fetchImpl?: ProxyFetch;
+  body?: AudioBody | null;
   log: (...messages: unknown[]) => void;
   error: (...messages: unknown[]) => void;
   debug: (...messages: unknown[]) => void;
@@ -169,10 +173,11 @@ const pumpDecryptedAudio = async (
   key: string,
   stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number>; end: () => number | Promise<number> },
   signal: AbortSignal,
+  fetchImpl: ProxyFetch,
 ): Promise<void> => {
   assertYandexFileUrl(url);
 
-  const response = await fetch(url, {
+  const response = await fetchImpl(url, {
     signal,
     headers: { Accept: "*/*" },
   });
@@ -206,16 +211,65 @@ const pumpDecryptedAudio = async (
   }
 };
 
+const pumpPlainAudio = async (
+  source: AudioBody | { url: string; fetchImpl: ProxyFetch },
+  stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number>; end: () => number | Promise<number> },
+  signal: AbortSignal,
+): Promise<void> => {
+  let cancel = (): void => {};
+  let stream: ReadableStream<Uint8Array>;
+
+  if ("stream" in source) {
+    stream = source.stream;
+    cancel = source.cancel;
+  } else {
+    assertYandexFileUrl(source.url);
+
+    const response = await source.fetchImpl(source.url, {
+      signal,
+      headers: { Accept: "*/*" },
+    });
+
+    assertYandexFileUrl(response.url || source.url);
+
+    if (!response.ok || !response.body) {
+      throw userError("audio.downloadHttp", { status: response.status });
+    }
+
+    stream = response.body;
+  }
+
+  const reader = stream.getReader();
+
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+      if (value) await writeChunk(stdin, value);
+    }
+
+    if (!signal.aborted) await stdin.end();
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {}
+
+    if (signal.aborted) cancel();
+  }
+};
+
 const materializeDecryptedFile = async (
   url: string,
   key: string,
   signal: AbortSignal,
+  fetchImpl: ProxyFetch,
 ): Promise<{ filePath: string; remove: () => Promise<void> }> => {
   const directory = await mkdtemp(path.join(tmpdir(), "yandex-music-"));
   const remove = (): Promise<void> => rm(directory, { recursive: true, force: true });
 
   try {
-    const plain = decryptTrack(await downloadTrackBytes(url, signal), key);
+    const plain = decryptTrack(await downloadTrackBytes(url, signal, fetchImpl), key);
     const filePath = path.join(directory, "audio.m4a");
 
     await writeFile(filePath, plain);
@@ -231,18 +285,21 @@ const spawnMusicStream = async (
   options: TMusicOptions,
 ): Promise<TSpawnedStreamProcess> => {
   const ffmpegPath = getFfmpegBinaryPath();
+  const fetchImpl = options.fetchImpl ?? directFetch;
   const audioBitrate = normalizeBitrate(options.bitrate);
   const decryptionKey = options.decryptionKey?.trim() ?? "";
   const decrypting = decryptionKey.length > 0;
   const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
   const seeking = seekSeconds >= 0.05;
+  const pipedBody = options.body ?? null;
   const containerNeedsFile =
-    decrypting && (/mp4/i.test(options.codec ?? "") || seeking);
+    decrypting && !pipedBody && (/mp4/i.test(options.codec ?? "") || seeking);
   const abort = new AbortController();
   let removed = false;
   let removeFile = async (): Promise<void> => {};
   const stop = (): void => {
     abort.abort();
+    options.body?.cancel();
 
     if (removed) return;
 
@@ -258,30 +315,30 @@ const spawnMusicStream = async (
   let stdinMode: "ignore" | "pipe" = "ignore";
 
   if (decrypting && containerNeedsFile) {
-    const file = await materializeDecryptedFile(options.sourceUrl, decryptionKey, abort.signal);
+    const file = await materializeDecryptedFile(options.sourceUrl, decryptionKey, abort.signal, fetchImpl);
 
     input = file.filePath;
     removeFile = file.remove;
     options.debug("Decrypted encraw audio to a temp file", options.codec ?? "");
-  } else if (decrypting) {
+  } else if (decrypting || pipedBody || options.sourceUrl.startsWith("https://")) {
     input = "pipe:0";
     stdinMode = "pipe";
-    options.debug("Decrypting encraw audio into FFmpeg", options.codec ?? "");
+    options.debug("Streaming audio into FFmpeg", options.codec ?? "");
   }
 
-  const remoteInput = input.startsWith("https://");
+  const fileInput = !input.startsWith("pipe:");
   const ffmpegArgs = [
     "-hide_banner",
     "-nostats",
     "-loglevel",
     "level+warning",
-    ...(remoteInput ? ["-user_agent", "YandexMusicDesktop/1.0"] : []),
-    ...(seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
+    ...(fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
     "-re",
     "-readrate_initial_burst",
     "0",
     "-i",
     input,
+    ...(!fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
     "-vn",
     "-c:a",
     "libopus",
@@ -333,7 +390,15 @@ const spawnMusicStream = async (
       throw userError("ffmpeg.rejected");
     }
 
-    void pumpDecryptedAudio(options.sourceUrl, decryptionKey, stdin, abort.signal).catch(
+    const pump = decrypting
+      ? pumpDecryptedAudio(options.sourceUrl, decryptionKey, stdin, abort.signal, fetchImpl)
+      : pumpPlainAudio(
+          pipedBody ?? { url: options.sourceUrl, fetchImpl },
+          stdin,
+          abort.signal,
+        );
+
+    void pump.catch(
       (error: unknown) => {
         if (abort.signal.aborted) return;
 

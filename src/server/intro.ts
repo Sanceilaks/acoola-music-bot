@@ -31,6 +31,10 @@ const introQueueItem = (invokerUserId: number): QueueItem | null => {
     coverUrl: null,
     durationSeconds: INTRO_SECONDS,
     source: "link",
+    artists: [],
+    album: null,
+    isrc: null,
+    canonicalUrl: null,
     invokerUserId,
     localFilePath: introFilePath,
   };

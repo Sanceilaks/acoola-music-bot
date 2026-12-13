@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { defaultConfig } from "../src/server/config/model";
 import {
   YandexMusicClient,
   type HttpResponseBody,
@@ -279,6 +280,10 @@ describe("tracks", () => {
       coverUrl: "https://avatars.yandex.net/get-music-content/x/200x200",
       durationSeconds: 125,
       source: "playlist",
+      artists: ["Band", "Guest"],
+      album: null,
+      isrc: null,
+      canonicalUrl: null,
     });
   });
 
@@ -301,7 +306,14 @@ describe("tracks", () => {
 });
 
 describe("albums", () => {
-  const CREDENTIALS = { bitrate: "128k", token: "y0_secret" };
+  const runtime = (token: string) => {
+    const config = defaultConfig();
+
+    config.providers.yandex.token = token;
+
+    return { bitrate: "128k", config };
+  };
+  const CREDENTIALS = runtime("y0_secret");
   const ALBUM_LINK = "https://music.yandex.ru/album/1193829";
 
   // Shaped after /albums/{id}/with-tracks: the discs arrive as volumes, and
@@ -363,6 +375,10 @@ describe("albums", () => {
           "https://avatars.yandex.net/get-music-content/2d0e0f0c/200x200",
         durationSeconds: 201,
         source: "album",
+        artists: ["Pink Floyd"],
+        album: null,
+        isrc: null,
+        canonicalUrl: null,
       },
       {
         sourceId: "yandex",
@@ -371,6 +387,10 @@ describe("albums", () => {
         coverUrl: "https://avatars.yandex.net/get-music-content/brick/200x200",
         durationSeconds: 236,
         source: "album",
+        artists: ["Pink Floyd"],
+        album: null,
+        isrc: null,
+        canonicalUrl: null,
       },
       {
         sourceId: "yandex",
@@ -380,6 +400,10 @@ describe("albums", () => {
           "https://avatars.yandex.net/get-music-content/2d0e0f0c/200x200",
         durationSeconds: 284,
         source: "album",
+        artists: ["Pink Floyd"],
+        album: null,
+        isrc: null,
+        canonicalUrl: null,
       },
     ]);
   });
@@ -477,7 +501,7 @@ describe("albums", () => {
 
     try {
       await expect(
-        resolveMusic(ALBUM_LINK, "yandex", { bitrate: "128k", token: " " }),
+        resolveMusic(ALBUM_LINK, "yandex", runtime(" ")),
       ).rejects.toThrow(/auth\.missing/);
       expect(calls).toHaveLength(0);
     } finally {

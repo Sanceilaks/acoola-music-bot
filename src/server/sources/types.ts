@@ -1,4 +1,6 @@
-type MusicSourceId = "yandex";
+import type { StoredConfig } from "../config/model";
+
+type MusicSourceId = "youtube" | "spotify" | "yandex";
 
 type PlayableOrigin = "search" | "link" | "playlist" | "album";
 
@@ -9,6 +11,15 @@ type PlayableTrack = {
   coverUrl: string | null;
   durationSeconds: number | null;
   source: PlayableOrigin;
+  artists: string[];
+  album: string | null;
+  isrc: string | null;
+  canonicalUrl: string | null;
+};
+
+type AudioBody = {
+  stream: ReadableStream<Uint8Array>;
+  cancel: () => void;
 };
 
 type ResolvedAudio = {
@@ -17,11 +28,13 @@ type ResolvedAudio = {
   decryptionKey: string | null;
   codec: string | null;
   remove?: (() => Promise<void>) | null;
+  body?: AudioBody | null;
+  reopen?: ((signal: AbortSignal) => Promise<ResolvedAudio>) | null;
 };
 
-type PlaybackCredentials = {
+type PlaybackRuntime = {
   bitrate: string;
-  token: string;
+  config: StoredConfig;
 };
 
 type LoadedTracks = {
@@ -32,16 +45,33 @@ type LoadedTracks = {
 type MusicSource = {
   id: MusicSourceId;
   claim: (query: string) => boolean;
-  resolve: (query: string, credentials: PlaybackCredentials) => Promise<LoadedTracks>;
-  openAudio: (track: PlayableTrack, credentials: PlaybackCredentials) => Promise<ResolvedAudio>;
+  resolve: (query: string, runtime: PlaybackRuntime) => Promise<LoadedTracks>;
+  openAudio: (
+    track: PlayableTrack,
+    runtime: PlaybackRuntime,
+    signal: AbortSignal,
+  ) => Promise<ResolvedAudio>;
 };
 
+const blankTrack = (
+  track: Omit<PlayableTrack, "artists" | "album" | "isrc" | "canonicalUrl"> &
+    Partial<Pick<PlayableTrack, "artists" | "album" | "isrc" | "canonicalUrl">>,
+): PlayableTrack => ({
+  artists: [],
+  album: null,
+  isrc: null,
+  canonicalUrl: null,
+  ...track,
+});
+
 export type {
+  AudioBody,
   LoadedTracks,
   MusicSource,
   MusicSourceId,
   PlayableOrigin,
   PlayableTrack,
-  PlaybackCredentials,
+  PlaybackRuntime,
   ResolvedAudio,
 };
+export { blankTrack };

@@ -9,12 +9,14 @@ import {
   type Playlist,
 } from "ya-music-api-ts-lib";
 import { userError, userKey } from "../i18n/text";
+import { directFetch, type ProxyFetch } from "./net/fetch";
 import { fetchTrackFile } from "./decrypt";
-import type {
-  LoadedTracks,
-  PlayableOrigin,
-  PlayableTrack,
-  ResolvedAudio,
+import {
+  blankTrack,
+  type LoadedTracks,
+  type PlayableOrigin,
+  type PlayableTrack,
+  type ResolvedAudio,
 } from "./sources/types";
 
 const YANDEX_MUSIC_API_BASE_URL = "https://api.music.yandex.net";
@@ -38,9 +40,13 @@ type DownloadVariant = {
   preview?: boolean;
 };
 
-const createClient = (token: string): YandexMusicClient =>
+const createClient = (
+  token: string,
+  fetchImpl: ProxyFetch = directFetch,
+): YandexMusicClient =>
   new YandexMusicClient({
     oauthToken: token,
+    fetch: fetchImpl,
     defaultHeaders: {
       Accept: "application/json",
       "X-Yandex-Music-Client": CLIENT_HEADER,
@@ -190,14 +196,16 @@ const playableFromTrack = (
   const artists = track.artistsNames.join(", ");
   const title = track.displayTitle ?? "Untitled";
 
-  return {
+  return blankTrack({
     sourceId: "yandex",
     trackId,
     label: artists ? `${artists} — ${title}` : title,
     coverUrl: track.getCoverUrl("200x200"),
     durationSeconds: track.durationSeconds,
     source,
-  };
+    artists: [...track.artistsNames],
+    album: track.albums?.[0]?.title ?? null,
+  });
 };
 
 const playableFromRaw = (
@@ -246,14 +254,16 @@ const playableFromRaw = (
       ? track.durationMs
       : null;
 
-  return {
+  return blankTrack({
     sourceId: "yandex",
     trackId,
     label: artists ? `${artists} — ${title}` : title,
     coverUrl: coverUri ? coverUrlFromUri(coverUri) : null,
     durationSeconds: durationMs === null ? null : Math.max(0, Math.floor(durationMs / 1000)),
     source,
-  };
+    artists: artists ? artists.split(", ") : [],
+    album: typeof album?.title === "string" ? album.title : null,
+  });
 };
 
 const tracksFromPlaylistItems = (items: readonly unknown[]): PlayableTrack[] =>
@@ -496,9 +506,10 @@ const apiTrackId = (trackId: string, albumId: string | null): string =>
 const fetchDownloadXml = async (
   infoUrl: string,
   token: string,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<string> => {
   const url = assertYandexUrl(infoUrl);
-  const response = await fetch(url, {
+  const response = await fetchImpl(url, {
     headers: {
       Accept: "application/xml, text/xml, */*",
       Authorization: `OAuth ${token}`,
@@ -516,6 +527,7 @@ const resolveDownloadInfoAudio = async (
   client: YandexMusicClient,
   token: string,
   trackId: string,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<ResolvedAudio> => {
   let variants: readonly DownloadInfo[];
 
@@ -541,7 +553,7 @@ const resolveDownloadInfoAudio = async (
     };
   }
 
-  const xml = await fetchDownloadXml(infoUrl, token);
+  const xml = await fetchDownloadXml(infoUrl, token, fetchImpl);
 
   return {
     url: buildMp3Url(xml),
@@ -561,9 +573,10 @@ const resolveAudioUrl = async (
   client: YandexMusicClient,
   token: string,
   trackId: string,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<ResolvedAudio> => {
   try {
-    const file = await fetchTrackFile(token, trackId);
+    const file = await fetchTrackFile(token, trackId, fetchImpl);
 
     return {
       url: file.url,
@@ -575,7 +588,7 @@ const resolveAudioUrl = async (
     if (hostViolation(fileError)) throw fileError;
 
     try {
-      return await resolveDownloadInfoAudio(client, token, trackId);
+      return await resolveDownloadInfoAudio(client, token, trackId, fetchImpl);
     } catch (downloadError) {
       if (
         fileError instanceof Error &&

@@ -1,16 +1,22 @@
+import { userError } from "../../i18n/text";
 import type {
   LoadedTracks,
+  MusicSource,
   MusicSourceId,
   PlayableTrack,
-  PlaybackCredentials,
+  PlaybackRuntime,
   ResolvedAudio,
 } from "./types";
-import { userError } from "../../i18n/text";
+import { spotifySource } from "./spotify";
 import { yandexSource } from "./yandex";
+import { youtubeSource } from "./youtube";
 
-const sources = [yandexSource];
+const sources: MusicSource[] = [youtubeSource, spotifySource, yandexSource];
 
-const selectSource = (query: string, _sourceId: string | undefined): MusicSourceId => {
+const isProvider = (value: string | undefined): value is MusicSourceId =>
+  value === "youtube" || value === "spotify" || value === "yandex";
+
+const selectSource = (query: string, sourceId: string | undefined): MusicSourceId => {
   const trimmed = query.trim();
 
   if (!trimmed) throw userError("query.required");
@@ -23,23 +29,26 @@ const selectSource = (query: string, _sourceId: string | undefined): MusicSource
     throw userError("query.unknown");
   }
 
-  return yandexSource.id;
+  if (sourceId && !isProvider(sourceId)) throw userError("source.unknown");
+
+  return isProvider(sourceId) ? sourceId : "yandex";
 };
 
 const resolveMusic = (
   query: string,
   sourceId: string | undefined,
-  credentials: PlaybackCredentials,
+  runtime: PlaybackRuntime,
 ): Promise<LoadedTracks> => {
   const id = selectSource(query, sourceId);
   const source = sources.find((candidate) => candidate.id === id) ?? yandexSource;
 
-  return source.resolve(query, credentials);
+  return source.resolve(query, runtime);
 };
 
 const openTrackAudio = async (
   track: PlayableTrack & { localFilePath?: string },
-  credentials: PlaybackCredentials,
+  runtime: PlaybackRuntime,
+  signal: AbortSignal = new AbortController().signal,
 ): Promise<ResolvedAudio> => {
   if (track.localFilePath) {
     return {
@@ -48,6 +57,8 @@ const openTrackAudio = async (
       decryptionKey: null,
       codec: track.localFilePath.endsWith(".ogg") ? "ogg" : "mp3",
       remove: null,
+      body: null,
+      reopen: null,
     };
   }
 
@@ -55,7 +66,7 @@ const openTrackAudio = async (
 
   if (!source) throw userError("source.unknown");
 
-  const audio = await source.openAudio(track, credentials);
+  const audio = await source.openAudio(track, runtime, signal);
 
   return { ...audio, remove: audio.remove ?? null };
 };

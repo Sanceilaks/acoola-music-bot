@@ -4,13 +4,16 @@ import {
   type UnloadPluginContext,
 } from "@sharkord/plugin-sdk";
 import { cleanupChannel, requestChannelStop } from "./channel-runtime";
-import type { PlaybackSettings, TMusicContext } from "./context";
+import type { TMusicContext } from "./context";
+import { applyLegacy, normalizeConfig } from "./config/model";
+import { getConfig, replaceConfig } from "./config/runtime";
 import { downloadBinary, isBinaryDownloading } from "./downloads";
 import { noteFfmpegDownloadFinished, prepareFfmpeg } from "./ffmpeg-status";
 import { prepareIntroFile } from "./intro";
 import { setDataDir } from "./paths";
 import { clearAllChannelStates, getChannelIds, getExistingState } from "./player-state";
 import { registerPlayerActions } from "./register-actions";
+import { STORAGE_KEY, registerAdminActions } from "./register-admin";
 import { translate } from "../i18n/text";
 import { invalidatePlaybackSession } from "./session";
 
@@ -30,28 +33,43 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.logger.log("Yandex Music loaded");
   ctx.ui.enable({ [PluginSlot.TOPBAR_RIGHT]: Permission.JOIN_VOICE_CHANNELS });
 
-  const settings = await ctx.settings.register([
-    {
-      key: "token",
-      name: "OAuth token",
-      description:
-        "Yandex Music account token. Sent only to api.music.yandex.net.",
-      type: "secret",
-      defaultValue: "",
-    },
-    {
-      key: "bitrate",
-      name: "Bitrate",
-      description: "Opus bitrate in the voice channel",
-      type: "string",
-      defaultValue: "128k",
-    },
-  ] as const);
+  const stored = normalizeConfig(await ctx.storage.get(STORAGE_KEY));
 
-  const getPlaybackSettings = (): PlaybackSettings => ({
-    token: settings.get("token").trim(),
-    bitrate: settings.get("bitrate"),
+  if (!stored.migrated) {
+    const settings = await ctx.settings.register([
+      {
+        key: "token",
+        name: "OAuth token",
+        description:
+          "Yandex Music account token. Sent only to api.music.yandex.net.",
+        type: "secret",
+        defaultValue: "",
+      },
+      {
+        key: "bitrate",
+        name: "Bitrate",
+        description: "Opus bitrate in the voice channel",
+        type: "string",
+        defaultValue: "128k",
+      },
+    ] as const);
+    const migrated = applyLegacy(stored, {
+      token: settings.get("token"),
+      bitrate: settings.get("bitrate"),
+    });
+
+    await ctx.storage.set(STORAGE_KEY, migrated);
+    replaceConfig(migrated);
+  } else {
+    replaceConfig(stored);
+  }
+
+  const getPlaybackSettings = () => ({
+    bitrate: getConfig().bitrate,
+    config: getConfig(),
   });
+
+  registerAdminActions(ctx);
 
   ctx.events.on("voice:runtime_closed", ({ channelId }) => {
     requestChannelStop(ctx, channelId, true);

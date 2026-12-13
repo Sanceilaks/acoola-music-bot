@@ -12,6 +12,8 @@ import {
 import { introQueueItem } from "./intro";
 import { yandexIconUrl } from "./logo-url";
 import { shouldPrefixIntro } from "./intro-plan";
+import { resolveMetadataProxy } from "./config/model";
+import { createFetch, directFetch } from "./net/fetch";
 import { openTrackAudio } from "./sources/registry";
 import type { PlayableTrack, ResolvedAudio } from "./sources/types";
 import {
@@ -92,11 +94,21 @@ const startMusicStream = async (
   };
 
   let spawned: Awaited<ReturnType<typeof spawnMusicStream>> | null = null;
+  const audioAbort = new AbortController();
+  const watchAbort = setInterval(() => {
+    if (!stillCurrent() || state.skipWaiters > 0 || state.endAction === "stop") {
+      audioAbort.abort();
+    }
+  }, 40);
+  const request =
+    track.sourceId === "yandex"
+      ? createFetch(resolveMetadataProxy(options.config, "yandex"))
+      : directFetch;
 
   try {
-    const audio: ResolvedAudio = await openTrackAudio(track, options);
+    const audio: ResolvedAudio = await openTrackAudio(track, options, audioAbort.signal);
 
-    if (!stillCurrent()) return cancelStart(null);
+    if (!stillCurrent() || audioAbort.signal.aborted) return cancelStart(null);
 
     const playing = audio.preview
       ? {
@@ -163,6 +175,9 @@ const startMusicStream = async (
       decryptionKey: audio.decryptionKey,
       codec: audio.codec,
       remove: audio.remove ?? null,
+      body: audio.body ?? null,
+      fetchImpl: request,
+      reopen: audio.reopen ?? null,
     };
     state.audioSsrc = audioSsrc;
     state.rtpHost = ip;
@@ -183,6 +198,8 @@ const startMusicStream = async (
       audioRtpPort: transport.tuple.localPort,
       localRtpPort: state.audioLocalPort,
       bitrate: options.bitrate,
+      fetchImpl: request,
+      body: audio.body ?? null,
       log: ctx.logger.log,
       error: ctx.logger.error,
       debug: ctx.logger.debug,
@@ -218,13 +235,18 @@ const startMusicStream = async (
 
     return text("now.playing", { label: playing.label });
   } catch (error) {
-    if (!stillCurrent()) return cancelStart(spawned);
+    if (!stillCurrent() || audioAbort.signal.aborted || state.skipWaiters > 0) {
+      return cancelStart(spawned);
+    }
 
     state.endAction = "stop";
     state.currentTrack = null;
     state.playbackStartedAtEpochMs = null;
     releaseOwnedResources(ctx, channelId, state);
+    ctx.logger.error("Playback did not start", describeError(error));
     throw error;
+  } finally {
+    clearInterval(watchAbort);
   }
 };
 
@@ -384,12 +406,37 @@ const seekMusicStream = async (
   if (previous) await previous.ffmpeg.exited;
 
   let spawned: Awaited<ReturnType<typeof spawnMusicStream>> | null = null;
+  let sourceUrl = audio.url;
+  let decryptionKey = audio.decryptionKey;
+  let codec = audio.codec;
+  let body: PreparedAudio["body"] = null;
+  const fetchImpl = audio.fetchImpl ?? directFetch;
 
   try {
+    if (audio.reopen) {
+      const next = await audio.reopen(new AbortController().signal);
+
+      sourceUrl = next.url;
+      decryptionKey = next.decryptionKey;
+      codec = next.codec;
+      body = next.body ?? null;
+      state.preparedAudio = {
+        ...audio,
+        url: next.url,
+        decryptionKey: next.decryptionKey,
+        codec: next.codec,
+        body: next.body ?? null,
+        remove: next.remove ?? null,
+        reopen: next.reopen ?? null,
+      };
+    } else if (audio.body) {
+      throw userError("seek.unsupported");
+    }
+
     spawned = await spawnMusicStream({
-      sourceUrl: audio.url,
-      decryptionKey: audio.decryptionKey,
-      codec: audio.codec,
+      sourceUrl,
+      decryptionKey,
+      codec,
       seekSeconds: seconds,
       audioPayloadType: 111,
       audioSsrc,
@@ -397,6 +444,8 @@ const seekMusicStream = async (
       audioRtpPort: transport.tuple.localPort,
       localRtpPort,
       bitrate: options.bitrate,
+      fetchImpl,
+      body,
       log: ctx.logger.log,
       error: ctx.logger.error,
       debug: ctx.logger.debug,
