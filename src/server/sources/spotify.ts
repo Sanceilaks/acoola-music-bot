@@ -3,6 +3,7 @@ import { SpotifyApi } from "@spotify/web-api-ts-sdk";
 import type { Album } from "@spotify/web-api-ts-sdk";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
+import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxyKey } from "../net/fetch";
 import { pickMatch, type Recording } from "../match/recording";
 import { searchSongItems } from "./youtube";
@@ -53,12 +54,14 @@ const statusOf = (error: unknown): number | null => {
 const explainSpotify = (error: unknown): Error => {
   if (error instanceof Error && "userKey" in error) return error;
 
+  const detail = technicalDetail(error);
+  const params = detail ? { detail } : {};
   const status = statusOf(error);
 
-  if (status === 401 || status === 403) return userError("spotify.forbidden");
-  if (status === 404) return userError("spotify.missing");
+  if (status === 401 || status === 403) return userError("spotify.forbidden", params);
+  if (status === 404) return userError("spotify.missing", params);
 
-  return userError("spotify.failed");
+  return userError("spotify.failed", params);
 };
 
 type SpotifyTarget =
@@ -274,7 +277,7 @@ const spotifySource: MusicSource = {
       throw explainSpotify(error);
     }
   },
-  openAudio: async (track, runtime, signal) => {
+  openAudio: async (track, runtime, signal, log) => {
     requireCredentials(runtime);
 
     const requested = recordingOf(track);
@@ -285,8 +288,12 @@ const spotifySource: MusicSource = {
         runtime.config,
         `${requested.artists.join(" ")} ${requested.title}`.trim(),
       );
-    } catch {
-      throw userError("spotify.noMatch");
+    } catch (error) {
+      if (error instanceof Error && "userKey" in error) throw error;
+
+      const detail = technicalDetail(error);
+
+      throw userError("spotify.noMatch", detail ? { detail } : {});
     }
 
     const index = pickMatch(
@@ -302,6 +309,7 @@ const spotifySource: MusicSource = {
       "spotify",
       `https://www.youtube.com/watch?v=${chosen.id}`,
       signal,
+      log,
     );
   },
 };

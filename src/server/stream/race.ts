@@ -14,9 +14,17 @@ type AudioCandidate = {
   start: (signal: AbortSignal) => Promise<AudioWin>;
 };
 
+type AudioReport = {
+  failed?: (id: string, error: unknown) => void;
+};
+
 const MAX_PARALLEL = 4;
 
-const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal): Promise<AudioWin> => {
+const firstAudio = (
+  candidates: readonly AudioCandidate[],
+  parent: AbortSignal,
+  report?: AudioReport,
+): Promise<AudioWin> => {
   if (candidates.length === 0) return Promise.reject(userError("stream.none"));
 
   return new Promise((resolve, reject) => {
@@ -111,6 +119,10 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
             controllers.delete(candidate.id);
             remember(error);
 
+            if (!settled && userKey(error) !== "stream.cancelled") {
+              report?.failed?.(candidate.id, error);
+            }
+
             if (settled) return;
 
             if (parent.aborted && !isDeadline(parent)) {
@@ -159,4 +171,4 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
 };
 
 export { firstAudio };
-export type { AudioCandidate, AudioWin };
+export type { AudioCandidate, AudioReport, AudioWin };

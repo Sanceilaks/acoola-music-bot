@@ -1,4 +1,5 @@
-import { describeError, parseUserText, text, userError, type UserText } from "../i18n/text";
+import { parseUserText, text, userError, type UserText } from "../i18n/text";
+import { failureLine } from "./stream/label";
 import { killMusicStream, reserveUdpPort, spawnMusicStream } from "./ffmpeg";
 import { queuedDropsForExtraSkips, claimSkips, withChannelLock } from "./playback-lock";
 import {
@@ -56,7 +57,7 @@ const scheduleTrackEnd = (
   }).catch((error: unknown) => {
     ctx.logger.error(
       "Failed to advance the queue",
-      describeError(error),
+      failureLine(error),
     );
   });
 };
@@ -119,8 +120,14 @@ const startMusicStream = async (
       ? createFetch(resolveMetadataProxy(options.config, "yandex"))
       : directFetch;
 
+  let opened: ResolvedAudio | null = null;
+
   try {
-    const audio: ResolvedAudio = await openTrackAudio(track, options, audioAbort.signal);
+    const audio = await openTrackAudio(track, options, audioAbort.signal, {
+      error: (message, detail) => ctx.logger.error(message, detail),
+    });
+
+    opened = audio;
 
     if (!stillCurrent() || audioAbort.signal.aborted) return cancelStart(null);
 
@@ -246,6 +253,10 @@ const startMusicStream = async (
     state.streamActive = true;
     state.streamStarting = false;
     state.playbackError = null;
+    ctx.logger.log(
+      audio.route ? `Playback started with ${audio.route}` : "Playback started",
+      playing.label,
+    );
     publishPlayerState(ctx, channelId);
 
     return text("now.playing", { label: playing.label });
@@ -259,7 +270,9 @@ const startMusicStream = async (
     state.currentTrack = null;
     state.playbackStartedAtEpochMs = null;
     state.fastFails = failedStarts + 1;
-    ctx.logger.error("Playback did not start", describeError(error));
+    const route = opened?.route ? ` (${opened.route})` : "";
+
+    ctx.logger.error(`Playback did not start${route}`, failureLine(error));
 
     const nextItem = continueAfterFailedStart(state.queue.length, state.fastFails)
       ? takeNextFromQueue(channelId)
@@ -447,6 +460,8 @@ const seekMusicStream = async (
       decryptionKey = next.decryptionKey;
       codec = next.codec;
       body = next.body ?? null;
+
+      if (next.route) ctx.logger.log(`Playback continued with ${next.route}`);
       state.preparedAudio = {
         ...audio,
         url: next.url,

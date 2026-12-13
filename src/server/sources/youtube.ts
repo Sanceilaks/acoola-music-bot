@@ -1,6 +1,7 @@
 import { Innertube, UniversalCache } from "youtubei.js";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
+import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxyKey } from "../net/fetch";
 import type { Recording } from "../match/recording";
 import { openProviderAudio } from "../stream/deliver";
@@ -201,12 +202,16 @@ const videoById = async (
 
   // Innertube often marks a public video LOGIN_REQUIRED or UNPLAYABLE. Audio
   // still comes from yt-dlp or YDLS, so that status does not reject the link.
+  let failure = "";
+
   try {
     const track = trackFromInfo(await yt.getBasicInfo(id), id);
 
     if (track) return track;
   } catch (error) {
     if (error instanceof Error && "userKey" in error) throw error;
+
+    failure = technicalDetail(error) || failure;
   }
 
   try {
@@ -215,9 +220,11 @@ const videoById = async (
     if (track) return track;
   } catch (error) {
     if (error instanceof Error && "userKey" in error) throw error;
+
+    failure = technicalDetail(error) || failure;
   }
 
-  throw userError("track.linkMissing");
+  throw userError("track.linkMissing", failure ? { detail: failure } : {});
 };
 
 const collectPlaylist = async (runtime: PlaybackRuntime, id: string): Promise<LoadedTracks> => {
@@ -380,15 +387,17 @@ const youtubeSource: MusicSource = {
     } catch (error) {
       if (error instanceof Error && "userKey" in error) throw error;
 
-      throw userError("youtube.failed");
+      const detail = technicalDetail(error);
+
+      throw userError("youtube.failed", detail ? { detail } : {});
     }
   },
-  openAudio: (track, runtime, signal) => {
+  openAudio: (track, runtime, signal, log) => {
     requireEnabled(runtime);
 
     const media = track.canonicalUrl || watchUrl(track.trackId);
 
-    return openProviderAudio(runtime.config, "youtube", media, signal);
+    return openProviderAudio(runtime.config, "youtube", media, signal, log);
   },
 };
 

@@ -1,4 +1,5 @@
 import { userError } from "../../i18n/text";
+import type { StreamLog } from "../stream/label";
 import type {
   LoadedTracks,
   MusicSource,
@@ -49,6 +50,7 @@ const openTrackAudio = async (
   track: PlayableTrack & { localFilePath?: string },
   runtime: PlaybackRuntime,
   signal: AbortSignal = new AbortController().signal,
+  log?: StreamLog,
 ): Promise<ResolvedAudio> => {
   if (track.localFilePath) {
     return {
@@ -56,6 +58,7 @@ const openTrackAudio = async (
       preview: false,
       decryptionKey: null,
       codec: track.localFilePath.endsWith(".ogg") ? "ogg" : "mp3",
+      route: "Local file",
       remove: null,
       body: null,
       reopen: null,
@@ -66,7 +69,7 @@ const openTrackAudio = async (
 
   if (!source) throw userError("source.unknown");
 
-  const audio = await source.openAudio(track, runtime, signal);
+  const audio = await source.openAudio(track, runtime, signal, log);
 
   return { ...audio, remove: audio.remove ?? null };
 };

@@ -1,4 +1,5 @@
 import type { StoredConfig } from "../config/model";
+import type { StreamLog } from "../stream/label";
 
 type MusicSourceId = "youtube" | "spotify" | "yandex";
 
@@ -27,6 +28,7 @@ type ResolvedAudio = {
   preview: boolean;
   decryptionKey: string | null;
   codec: string | null;
+  route?: string | null;
   remove?: (() => Promise<void>) | null;
   body?: AudioBody | null;
   reopen?: ((signal: AbortSignal) => Promise<ResolvedAudio>) | null;
@@ -50,6 +52,7 @@ type MusicSource = {
     track: PlayableTrack,
     runtime: PlaybackRuntime,
     signal: AbortSignal,
+    log?: StreamLog,
   ) => Promise<ResolvedAudio>;
 };
 

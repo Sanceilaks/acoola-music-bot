@@ -87,6 +87,57 @@ describe("parallel streaming", () => {
     expect(cancelled).not.toContain("slow");
   });
 
+  test("a failed option is reported and a cancelled loser is not", async () => {
+    const failed: string[] = [];
+    const winner = await firstAudio(
+      [
+        {
+          id: "broken",
+          start: async () => {
+            throw userError("stream.invalid", { detail: "HTTP 403 Forbidden" });
+          },
+        },
+        {
+          id: "kept",
+          start: async () => {
+            await wait(30);
+
+            return {
+              id: "kept",
+              codec: "m4a",
+              stream: streamOf(bytes("ID3")),
+              cancel: () => undefined,
+            };
+          },
+        },
+        {
+          id: "late",
+          start: async (signal) => {
+            await wait(200, signal);
+
+            return {
+              id: "late",
+              codec: "m4a",
+              stream: streamOf(bytes("ID3")),
+              cancel: () => undefined,
+            };
+          },
+        },
+      ],
+      new AbortController().signal,
+      {
+        failed: (id) => {
+          failed.push(id);
+        },
+      },
+    );
+
+    await wait(20);
+
+    expect(winner.id).toBe("kept");
+    expect(failed).toEqual(["broken"]);
+  });
+
   test("one of two simultaneous successes is kept and the other is cancelled", async () => {
     const cancelled: string[] = [];
     const winner = await firstAudio(

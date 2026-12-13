@@ -1,5 +1,6 @@
 import { Permission } from "@sharkord/plugin-sdk";
 import { text, userError } from "../i18n/text";
+import { failureLine } from "./stream/label";
 import { beginSkip, withChannelLock } from "./playback-lock";
 import { getExistingState, getPlayerStateSnapshot, getState, removeQueueItem } from "./player-state";
 import { signalMusicStream } from "./ffmpeg";
@@ -39,7 +40,10 @@ const registerPlayerActions = (
         "voice.play",
       );
       const options = getPlaybackSettings();
-      const loaded = await resolveMusic(payload.query, payload.source, options);
+      const loaded = await resolveMusic(payload.query, payload.source, options).catch((error: unknown) => {
+        ctx.logger.error("Music request failed", failureLine(error));
+        throw error;
+      });
       const message = await withChannelLock(channelId, () =>
         queueOrStart(ctx, channelId, loaded.tracks, invoker.userId, options),
       );

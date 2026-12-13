@@ -678,7 +678,9 @@ const playlistByLink = async (
         : await client.playlists.byUuid(parsed.uuid);
   } catch (error) {
     if (error instanceof NotFoundError) {
-      throw userError("playlist.missing");
+      const detail = technicalDetail(error);
+
+      throw userError("playlist.missing", detail ? { detail } : {});
     }
 
     throw explainYandexError(error);
@@ -715,7 +717,9 @@ const albumByLink = async (
     album = await client.albums.withTracks(albumId);
   } catch (error) {
     if (error instanceof NotFoundError) {
-      throw userError("album.missing");
+      const detail = technicalDetail(error);
+
+      throw userError("album.missing", detail ? { detail } : {});
     }
 
     throw explainYandexError(error);
