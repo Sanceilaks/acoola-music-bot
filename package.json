@@ -8,6 +8,8 @@
     "test": "bun test"
   },
   "dependencies": {
+    "i18next": "^27.2.12",
+    "react-i18next": "^18.0.3",
     "ya-music-api-ts-lib": "1.2.0"
   },
   "devDependencies": {
