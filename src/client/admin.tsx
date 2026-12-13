@@ -117,28 +117,36 @@ const useAdminConfig = () => {
 
 const TestControl = ({
   onTest,
+  before,
+  children,
 }: {
   onTest: () => Promise<{ message: { key: string; params?: Record<string, string | number> } }>;
+  before?: ReactNode;
+  children: ReactNode;
 }) => {
   const t = usePluginT();
   const [result, setResult] = useState("");
 
   return (
-    <div className="flex flex-col items-start gap-1">
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() =>
-          onTest().then(
-            (value) => setResult(t(value.message.key, value.message.params ?? {})),
-            () => setResult(t("admin.testFailed")),
-          )
-        }
-      >
-        {t("admin.test")}
-      </Button>
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <div className="flex flex-wrap items-start gap-2">
+        {before}
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            onTest().then(
+              (value) => setResult(t(value.message.key, value.message.params ?? {})),
+              () => setResult(t("admin.testFailed")),
+            )
+          }
+        >
+          {t("admin.test")}
+        </Button>
+        {children}
+      </div>
       {result ? (
-        <p role="status" className="text-sm">
+        <p role="status" className="w-full break-words text-sm">
           {result}
         </p>
       ) : null}
@@ -279,12 +287,11 @@ const ProxiesTab = () => {
                 <span className="text-sm text-muted-foreground">
                   {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
                 </span>
-                <div className="flex flex-wrap items-start gap-2">
-                  <TestControl onTest={() => callAction("testProxy", { id: proxy.id })} />
+                <TestControl onTest={() => callAction("testProxy", { id: proxy.id })}>
                   <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
                     {t("admin.delete")}
                   </Button>
-                </div>
+                </TestControl>
               </div>
             ))}
           </div>
@@ -389,33 +396,36 @@ const StreamerCard = ({
           onChange={(event) => setHeaderValue(event.target.value)}
         />
       </Field>
-      <div className="flex flex-wrap items-start gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            run(async () => {
-              const result = await callAction("saveStreamer", {
-                id: streamer.id,
-                name: streamer.name,
-                baseUrl: streamer.baseUrl,
-                headers: [...kept, { name: headerName, value: headerValue }],
-              });
+      <TestControl
+        onTest={() => callAction("testStreamer", { id: streamer.id })}
+        before={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              run(async () => {
+                const result = await callAction("saveStreamer", {
+                  id: streamer.id,
+                  name: streamer.name,
+                  baseUrl: streamer.baseUrl,
+                  headers: [...kept, { name: headerName, value: headerValue }],
+                });
 
-              setHeaderName("");
-              setHeaderValue("");
+                setHeaderName("");
+                setHeaderValue("");
 
-              return result;
-            })
-          }
-        >
-          {t("admin.add")}
-        </Button>
-        <TestControl onTest={() => callAction("testStreamer", { id: streamer.id })} />
+                return result;
+              })
+            }
+          >
+            {t("admin.add")}
+          </Button>
+        }
+      >
         <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteStreamer", { id: streamer.id }))}>
           {t("admin.delete")}
         </Button>
-      </div>
+      </TestControl>
     </div>
   );
 };
