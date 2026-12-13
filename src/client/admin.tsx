@@ -798,7 +798,7 @@ const SourcesTab = () => {
               label: t(providerLabel(item.id)),
             }))}
             onChange={(next) => {
-              if (next !== "youtube" && next !== "spotify" && next !== "yandex") return;
+              if (next !== "youtube" && next !== "spotify" && next !== "soundcloud" && next !== "yandex") return;
 
               setSelected(next);
             }}
