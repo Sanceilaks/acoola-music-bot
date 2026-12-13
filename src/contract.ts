@@ -97,7 +97,7 @@ type ProviderAvailability = Record<MusicSourceId, boolean>;
 type TSharkord = {
   actions: {
     getPlayerState: {
-      payload: void;
+      payload: { channelId: number };
       response: PlayerStateSnapshot;
     };
     getProviderAvailability: {

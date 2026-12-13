@@ -23,9 +23,10 @@ const registerPlayerActions = (
 ): void => {
   ctx.actions.register({
     name: "getPlayerState",
-    description: "Reads what is playing in the caller's voice channel",
-    executes: async (invoker) =>
-      getPlayerStateSnapshot(invoker.currentVoiceChannelId),
+    description: "Reads what is playing in the selected voice channel",
+    // The client can observe a rejoin before the invoker's voice channel is updated.
+    executes: async (_invoker, payload) =>
+      getPlayerStateSnapshot(payload.channelId),
   });
 
   ctx.actions.register({

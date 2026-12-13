@@ -88,10 +88,12 @@ const usePlayer = () => {
     yandex: true,
   });
   const [source, setSource] = useState<MusicSourceId>("yandex");
+  const playerUpdates = useRef(0);
 
   usePush<TSharkord>(({ channelId, player: pushedPlayer }) => {
     if (channelId !== currentVoiceChannelId || !pushedPlayer) return;
 
+    playerUpdates.current += 1;
     setPlayer(pushedPlayer);
   });
 
@@ -103,6 +105,7 @@ const usePlayer = () => {
     setError("");
 
     if (!currentVoiceChannelId) {
+      playerUpdates.current += 1;
       setPlayer(EMPTY_PLAYER_STATE);
 
       return;
@@ -127,9 +130,11 @@ const usePlayer = () => {
       })
       .catch(() => {});
 
-    callAction("getPlayerState")
+    const updatesAtRequest = playerUpdates.current;
+
+    callAction("getPlayerState", { channelId: currentVoiceChannelId })
       .then((state) => {
-        if (!cancelled) setPlayer(state);
+        if (!cancelled && playerUpdates.current === updatesAtRequest) setPlayer(state);
       })
       .catch(() => {});
 
@@ -147,6 +152,7 @@ const usePlayer = () => {
       try {
         const response = await call();
 
+        playerUpdates.current += 1;
         setPlayer(response.player);
         setError("");
       } catch (err) {
