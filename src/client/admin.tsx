@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@sharkord/ui";
+import { Button, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
 import type { MusicSourceId, PublicConfig, PublicProvider } from "../contract";
 import { parseUserText } from "../i18n/text";
 import { usePluginT } from "./i18n";
@@ -15,8 +15,64 @@ const AdminFrame = ({
   title: string;
   children: ReactNode;
 }) => (
-  <div style={{ display: "grid", gap: 16, padding: 16, maxWidth: 760 }}>
-    <h2 style={{ margin: 0, fontSize: 18 }}>{title}</h2>
+  <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+    <h2 className="text-lg font-semibold">{title}</h2>
+    {children}
+  </div>
+);
+
+const Field = ({
+  label,
+  hint,
+  required,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  required?: boolean;
+  children: ReactNode;
+}) => (
+  <Group label={label} description={hint} required={required}>
+    {children}
+  </Group>
+);
+
+const CheckField = ({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) => (
+  <label htmlFor={id} className="flex items-start gap-2 text-sm">
+    <input id={id} className="mt-0.5" type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    <span className="flex flex-col gap-0.5">
+      <span>{label}</span>
+      <span className="text-xs text-muted-foreground">{hint}</span>
+    </span>
+  </label>
+);
+
+const Block = ({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) => (
+  <div className="flex flex-col gap-3 border-t border-border pt-4">
+    <div className="flex flex-col gap-1">
+      <h4 className="text-sm font-semibold">{title}</h4>
+      {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
+    </div>
     {children}
   </div>
 );
@@ -138,17 +194,29 @@ const GeneralTab = () => {
 
   return (
     <AdminFrame title={t("admin.tabGeneral")}>
-      <Label htmlFor="ym-bitrate">{t("admin.generalBitrate")}</Label>
-      <Input id="ym-bitrate" value={bitrate} onChange={(event) => setBitrate(event.target.value)} />
-      <Label htmlFor="ym-global-proxy">{t("admin.generalProxy")}</Label>
-      <ChoiceSelect
-        id="ym-global-proxy"
-        label={t("admin.generalProxy")}
-        value={globalProxy}
-        options={proxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
-        onChange={setGlobalProxy}
-      />
-      <p>{t("admin.effective", { proxy: effectiveLabel(config.globalEffective, t) })}</p>
+      <SettingsSection title={t("admin.sectionPlayback")}>
+        <Field label={t("admin.generalBitrate")} hint={t("admin.bitrateHint")} required>
+          <Input
+            id="ym-bitrate"
+            aria-label={t("admin.generalBitrate")}
+            value={bitrate}
+            placeholder="128k"
+            onChange={(event) => setBitrate(event.target.value)}
+          />
+        </Field>
+      </SettingsSection>
+      <SettingsSection title={t("admin.sectionGeneralProxy")} description={t("admin.globalProxyHint")}>
+        <Field label={t("admin.generalProxy")} required>
+          <ChoiceSelect
+            id="ym-global-proxy"
+            label={t("admin.generalProxy")}
+            value={globalProxy}
+            options={proxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setGlobalProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalEffective, t) })}</p>
+      </SettingsSection>
       <Button
         type="button"
         onClick={() => run(() => callAction("saveGeneral", { bitrate, globalProxy }))}
@@ -171,45 +239,60 @@ const ProxiesTab = () => {
 
   return (
     <AdminFrame title={t("admin.tabProxies")}>
-      <p>{t("admin.proxyHelp")}</p>
-      {config.proxies.map((proxy) => (
-        <div key={proxy.id} style={{ display: "grid", gap: 8 }}>
-          <strong>{proxy.name}</strong>
-          <span>{proxy.url}</span>
-          <span>{proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</span>
-          <Button type="button" variant="outline" onClick={() => callAction("testProxy", { id: proxy.id }).then((result) => setNotice(t(result.message.key, result.message.params ?? {})), () => setNotice(t("admin.testFailed")))}>
-            {t("admin.test")}
-          </Button>
-          <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
-            {t("admin.delete")}
-          </Button>
-        </div>
-      ))}
-      <Label htmlFor="ym-proxy-name">{t("admin.name")}</Label>
-      <Input id="ym-proxy-name" value={name} onChange={(event) => setName(event.target.value)} />
-      <Label htmlFor="ym-proxy-url">{t("admin.url")}</Label>
-      <Input id="ym-proxy-url" value={url} onChange={(event) => setUrl(event.target.value)} />
-      <Label htmlFor="ym-proxy-user">{t("admin.username")}</Label>
-      <Input id="ym-proxy-user" value={username} onChange={(event) => setUsername(event.target.value)} />
-      <Label htmlFor="ym-proxy-pass">{t("admin.password")}</Label>
-      <Input id="ym-proxy-pass" type="password" value={password} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} />
-      <Button
-        type="button"
-        onClick={() =>
-          run(async () => {
-            const result = await callAction("saveProxy", { name, url, username, password });
+      {config.proxies.length > 0 ? (
+        <SettingsSection title={t("admin.sectionSavedProxies")}>
+          <div className="flex flex-col gap-3">
+            {config.proxies.map((proxy) => (
+              <div key={proxy.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                <strong>{proxy.name}</strong>
+                <span className="text-sm break-all text-muted-foreground">{proxy.url}</span>
+                <span className="text-sm text-muted-foreground">
+                  {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={() => callAction("testProxy", { id: proxy.id }).then((result) => setNotice(t(result.message.key, result.message.params ?? {})), () => setNotice(t("admin.testFailed")))}>
+                    {t("admin.test")}
+                  </Button>
+                  <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
+                    {t("admin.delete")}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </SettingsSection>
+      ) : null}
+      <SettingsSection title={t("admin.sectionAddProxy")} description={t("admin.proxyHelp")}>
+        <Field label={t("admin.name")} hint={t("admin.proxyNameHint")} required>
+          <Input id="ym-proxy-name" aria-label={t("admin.name")} value={name} placeholder="Home" onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label={t("admin.url")} hint={t("admin.proxyUrlHint")} required>
+          <Input id="ym-proxy-url" aria-label={t("admin.url")} value={url} placeholder="http://127.0.0.1:8080" onChange={(event) => setUrl(event.target.value)} />
+        </Field>
+        <Field label={t("admin.username")} hint={t("admin.proxyUserHint")}>
+          <Input id="ym-proxy-user" aria-label={t("admin.username")} value={username} placeholder="proxy-user" onChange={(event) => setUsername(event.target.value)} />
+        </Field>
+        <Field label={t("admin.password")} hint={t("admin.proxyPassHint")}>
+          <Input id="ym-proxy-pass" aria-label={t("admin.password")} type="password" value={password} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} />
+        </Field>
+        <Button
+          type="button"
+          onClick={() =>
+            run(async () => {
+              const result = await callAction("saveProxy", { name, url, username, password });
 
-            setName("");
-            setUrl("");
-            setUsername("");
-            setPassword("");
+              setName("");
+              setUrl("");
+              setUsername("");
+              setPassword("");
 
-            return result;
-          })
-        }
-      >
-        {t("admin.add")}
-      </Button>
+              return result;
+            })
+          }
+        >
+          {t("admin.add")}
+        </Button>
+      </SettingsSection>
       {notice ? <p>{notice}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
@@ -233,10 +316,14 @@ const StreamerCard = ({
   const kept = streamer.headers.map((header) => ({ name: header.name }));
 
   return (
-    <div style={{ display: "grid", gap: 8 }}>
-      <strong>{streamer.name}</strong>
-      <span>{streamer.baseUrl}</span>
-      <span>{streamer.headers.length > 0 ? streamer.headers.map((header) => header.name).join(", ") : t("admin.noHeaders")}</span>
+    <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
+      <div className="flex flex-col gap-1">
+        <strong>{streamer.name}</strong>
+        <span className="text-sm break-all text-muted-foreground">{streamer.baseUrl}</span>
+        <span className="text-sm text-muted-foreground">
+          {streamer.headers.length > 0 ? streamer.headers.map((header) => header.name).join(", ") : t("admin.noHeaders")}
+        </span>
+      </div>
       {streamer.headers.map((header) => (
         <Button
           key={header.name}
@@ -256,42 +343,56 @@ const StreamerCard = ({
           {t("admin.removeHeader")} {header.name}
         </Button>
       ))}
-      <Label htmlFor={`ym-header-name-${streamer.id}`}>{t("admin.headers")}</Label>
-      <Input id={`ym-header-name-${streamer.id}`} value={headerName} autoComplete="off" onChange={(event) => setHeaderName(event.target.value)} />
-      <Input
-        id={`ym-header-value-${streamer.id}`}
-        type="password"
-        value={headerValue}
-        autoComplete="new-password"
-        onChange={(event) => setHeaderValue(event.target.value)}
-      />
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() =>
-          run(async () => {
-            const result = await callAction("saveStreamer", {
-              id: streamer.id,
-              name: streamer.name,
-              baseUrl: streamer.baseUrl,
-              headers: [...kept, { name: headerName, value: headerValue }],
-            });
+      <Field label={t("admin.headerNameLabel")} hint={t("admin.headerNameHint")} required>
+        <Input
+          id={`ym-header-name-${streamer.id}`}
+          aria-label={t("admin.headerNameLabel")}
+          value={headerName}
+          placeholder="Authorization"
+          autoComplete="off"
+          onChange={(event) => setHeaderName(event.target.value)}
+        />
+      </Field>
+      <Field label={t("admin.headerValueLabel")} hint={t("admin.headerValueHint")} required>
+        <Input
+          id={`ym-header-value-${streamer.id}`}
+          aria-label={t("admin.headerValueLabel")}
+          type="password"
+          value={headerValue}
+          placeholder="Bearer token"
+          autoComplete="new-password"
+          onChange={(event) => setHeaderValue(event.target.value)}
+        />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            run(async () => {
+              const result = await callAction("saveStreamer", {
+                id: streamer.id,
+                name: streamer.name,
+                baseUrl: streamer.baseUrl,
+                headers: [...kept, { name: headerName, value: headerValue }],
+              });
 
-            setHeaderName("");
-            setHeaderValue("");
+              setHeaderName("");
+              setHeaderValue("");
 
-            return result;
-          })
-        }
-      >
-        {t("admin.add")}
-      </Button>
-      <Button type="button" variant="outline" onClick={() => callAction("testStreamer", { id: streamer.id }).then((result) => setNotice(t(result.message.key, result.message.params ?? {})), () => setNotice(t("admin.testFailed")))}>
-        {t("admin.test")}
-      </Button>
-      <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteStreamer", { id: streamer.id }))}>
-        {t("admin.delete")}
-      </Button>
+              return result;
+            })
+          }
+        >
+          {t("admin.add")}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => callAction("testStreamer", { id: streamer.id }).then((result) => setNotice(t(result.message.key, result.message.params ?? {})), () => setNotice(t("admin.testFailed")))}>
+          {t("admin.test")}
+        </Button>
+        <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteStreamer", { id: streamer.id }))}>
+          {t("admin.delete")}
+        </Button>
+      </div>
     </div>
   );
 };
@@ -306,65 +407,89 @@ const StreamersTab = () => {
 
   return (
     <AdminFrame title={t("admin.tabStreamers")}>
-      <p>{t("admin.streamerHelp")}</p>
-      {config.streamers.map((streamer) => (
-        <StreamerCard key={streamer.id} streamer={streamer} run={run} setNotice={setNotice} />
-      ))}
-      <Label htmlFor="ym-streamer-name">{t("admin.name")}</Label>
-      <Input id="ym-streamer-name" value={name} onChange={(event) => setName(event.target.value)} />
-      <Label htmlFor="ym-streamer-url">{t("admin.url")}</Label>
-      <Input id="ym-streamer-url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
-      <span>{t("admin.headers")}</span>
-      {headers.map((header, index) => (
-        <div key={index} style={{ display: "grid", gap: 8 }}>
+      {config.streamers.length > 0 ? (
+        <SettingsSection title={t("admin.sectionSavedStreamers")}>
+          <div className="flex flex-col gap-3">
+            {config.streamers.map((streamer) => (
+              <StreamerCard key={streamer.id} streamer={streamer} run={run} setNotice={setNotice} />
+            ))}
+          </div>
+        </SettingsSection>
+      ) : null}
+      <SettingsSection title={t("admin.sectionAddStreamer")} description={t("admin.streamerHelp")}>
+        <Field label={t("admin.name")} hint={t("admin.streamerNameHint")} required>
+          <Input id="ym-streamer-name" aria-label={t("admin.name")} value={name} placeholder="YDLS" onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label={t("admin.url")} hint={t("admin.streamerUrlHint")} required>
           <Input
-            aria-label={t("admin.headers")}
-            value={header.name}
-            autoComplete="off"
-            onChange={(event) =>
-              setHeaders((current) =>
-                current.map((item, itemIndex) => (itemIndex === index ? { ...item, name: event.target.value } : item)),
-              )
-            }
+            id="ym-streamer-url"
+            aria-label={t("admin.url")}
+            value={baseUrl}
+            placeholder="https://ydls.example/yt"
+            onChange={(event) => setBaseUrl(event.target.value)}
           />
-          <Input
-            type="password"
-            value={header.value}
-            autoComplete="new-password"
-            onChange={(event) =>
-              setHeaders((current) =>
-                current.map((item, itemIndex) => (itemIndex === index ? { ...item, value: event.target.value } : item)),
-              )
-            }
-          />
-          <Button type="button" variant="outline" onClick={() => setHeaders((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
-            {t("admin.removeHeader")}
+        </Field>
+        <Block title={t("admin.headers")}>
+          {headers.map((header, index) => (
+            <div key={index} className="flex flex-col gap-3 rounded-lg border border-border p-3">
+              <div className="text-sm font-medium">{t("admin.headerRow", { n: index + 1 })}</div>
+              <Field label={t("admin.headerNameLabel")} hint={t("admin.headerNameHint")} required>
+                <Input
+                  aria-label={t("admin.headerNameLabel")}
+                  value={header.name}
+                  placeholder="Authorization"
+                  autoComplete="off"
+                  onChange={(event) =>
+                    setHeaders((current) =>
+                      current.map((item, itemIndex) => (itemIndex === index ? { ...item, name: event.target.value } : item)),
+                    )
+                  }
+                />
+              </Field>
+              <Field label={t("admin.headerValueLabel")} hint={t("admin.headerValueHint")} required>
+                <Input
+                  aria-label={t("admin.headerValueLabel")}
+                  type="password"
+                  value={header.value}
+                  placeholder="Bearer token"
+                  autoComplete="new-password"
+                  onChange={(event) =>
+                    setHeaders((current) =>
+                      current.map((item, itemIndex) => (itemIndex === index ? { ...item, value: event.target.value } : item)),
+                    )
+                  }
+                />
+              </Field>
+              <Button type="button" variant="outline" onClick={() => setHeaders((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
+                {t("admin.removeHeader")}
+              </Button>
+            </div>
+          ))}
+          <Button type="button" variant="outline" onClick={() => setHeaders((current) => [...current, emptyHeader()])}>
+            {t("admin.add")}
           </Button>
-        </div>
-      ))}
-      <Button type="button" variant="outline" onClick={() => setHeaders((current) => [...current, emptyHeader()])}>
-        {t("admin.add")}
-      </Button>
-      <Button
-        type="button"
-        onClick={() =>
-          run(async () => {
-            const result = await callAction("saveStreamer", {
-              name,
-              baseUrl,
-              headers: headers.filter((header) => header.name.trim() || header.value),
-            });
+        </Block>
+        <Button
+          type="button"
+          onClick={() =>
+            run(async () => {
+              const result = await callAction("saveStreamer", {
+                name,
+                baseUrl,
+                headers: headers.filter((header) => header.name.trim() || header.value),
+              });
 
-            setName("");
-            setBaseUrl("");
-            setHeaders([]);
+              setName("");
+              setBaseUrl("");
+              setHeaders([]);
 
-            return result;
-          })
-        }
-      >
-        {t("admin.add")}
-      </Button>
+              return result;
+            })
+          }
+        >
+          {t("admin.add")}
+        </Button>
+      </SettingsSection>
       {notice ? <p>{notice}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
@@ -403,109 +528,146 @@ const SourceCard = ({
     setClearRefresh(false);
   }, [provider]);
 
+  const providerName = t(provider.id === "youtube" ? "provider.youtube" : provider.id === "spotify" ? "provider.spotify" : "provider.yandex");
+
   return (
-    <section style={{ display: "grid", gap: 8, padding: 12, border: "1px solid var(--border)", borderRadius: 12 }}>
-      <h3 style={{ margin: 0 }}>{t(provider.id === "youtube" ? "provider.youtube" : provider.id === "spotify" ? "provider.spotify" : "provider.yandex")}</h3>
-      <Label htmlFor={`${provider.id}-enabled`}>{t("admin.enabled")}</Label>
-      <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
-      <Label htmlFor={`${provider.id}-proxy`}>{t("admin.metadataProxy")}</Label>
-      <ChoiceSelect
-        id={`${provider.id}-proxy`}
-        label={t("admin.metadataProxy")}
-        value={proxy}
-        options={proxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
-        onChange={setProxy}
-      />
-      <p>{t("admin.effective", { proxy: effectiveLabel(provider.effective, t) })}</p>
+    <SettingsSection title={providerName}>
+      <Field label={t("admin.enabled")} hint={t("admin.enabledHint")}>
+        <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
+      </Field>
+      <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
+        <ChoiceSelect
+          id={`${provider.id}-proxy`}
+          label={t("admin.metadataProxy")}
+          value={proxy}
+          options={proxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+          onChange={setProxy}
+        />
+      </Field>
+      <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.effective, t) })}</p>
       {provider.id === "yandex" ? (
-        <>
-          <p>{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
-          <Label htmlFor="ym-yandex-token">{t("admin.token")}</Label>
-          <Input id="ym-yandex-token" type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
-        </>
+        <Block title={t("admin.sectionCredentials")}>
+          <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
+          <Field label={t("admin.token")} hint={t("admin.tokenHint")} required>
+            <Input id="ym-yandex-token" aria-label={t("admin.token")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
+          </Field>
+          <CheckField
+            id="ym-yandex-clear"
+            label={t("admin.clearSecret")}
+            hint={t("admin.clearSecretHint")}
+            checked={clearSecret}
+            onChange={setClearSecret}
+          />
+        </Block>
       ) : null}
       {provider.id === "spotify" ? (
-        <>
-          <p>{t("admin.matchingHelp")}</p>
-          <Label htmlFor="ym-spotify-match">{t("admin.matching")}</Label>
-          <Switch id="ym-spotify-match" checked={matching} onCheckedChange={setMatching} />
-          <Label htmlFor="ym-spotify-id">{t("admin.clientId")}</Label>
-          <Input id="ym-spotify-id" value={clientId} onChange={(event) => setClientId(event.target.value)} />
-          <p>{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
-          <Label htmlFor="ym-spotify-secret">{t("admin.clientSecret")}</Label>
-          <Input id="ym-spotify-secret" type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
-          <p>{t("admin.refreshHelp")}</p>
-          <p>{provider.refreshConfigured ? t("admin.refreshSaved") : t("admin.refreshEmpty")}</p>
-          <Label htmlFor="ym-spotify-refresh">{t("admin.refreshToken")}</Label>
-          <Input
-            id="ym-spotify-refresh"
-            type="password"
-            value={refresh}
-            autoComplete="new-password"
-            onChange={(event) => setRefresh(event.target.value)}
+        <Block title={t("admin.sectionCredentials")}>
+          <Field label={t("admin.matching")} hint={t("admin.matchingHelp")}>
+            <Switch id="ym-spotify-match" checked={matching} onCheckedChange={setMatching} />
+          </Field>
+          <Field label={t("admin.clientId")} hint={t("admin.clientIdHint")} required>
+            <Input
+              id="ym-spotify-id"
+              aria-label={t("admin.clientId")}
+              value={clientId}
+              placeholder="0123456789abcdef0123456789abcdef"
+              onChange={(event) => setClientId(event.target.value)}
+            />
+          </Field>
+          <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
+          <Field label={t("admin.clientSecret")} hint={t("admin.clientSecretHint")} required>
+            <Input id="ym-spotify-secret" aria-label={t("admin.clientSecret")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
+          </Field>
+          <CheckField
+            id="ym-spotify-clear-secret"
+            label={t("admin.clearSecret")}
+            hint={t("admin.clearSecretHint")}
+            checked={clearSecret}
+            onChange={setClearSecret}
           />
-          <label>
-            <input type="checkbox" checked={clearRefresh} onChange={(event) => setClearRefresh(event.target.checked)} />{" "}
-            {t("admin.clearRefresh")}
-          </label>
-        </>
+          <Field label={t("admin.refreshToken")} hint={t("admin.refreshHelp")}>
+            <p className="text-sm text-muted-foreground">{provider.refreshConfigured ? t("admin.refreshSaved") : t("admin.refreshEmpty")}</p>
+            <Input
+              id="ym-spotify-refresh"
+              aria-label={t("admin.refreshToken")}
+              type="password"
+              value={refresh}
+              autoComplete="new-password"
+              onChange={(event) => setRefresh(event.target.value)}
+            />
+          </Field>
+          <CheckField
+            id="ym-spotify-clear-refresh"
+            label={t("admin.clearRefresh")}
+            hint={t("admin.clearRefreshHint")}
+            checked={clearRefresh}
+            onChange={setClearRefresh}
+          />
+        </Block>
       ) : null}
       {provider.id !== "yandex" ? (
-        <>
-          <p>{t("admin.streamingHelp")}</p>
+        <Block title={t("admin.sectionStreaming")} hint={t("admin.streamingHelp")}>
+          {streaming === null ? <p className="text-sm text-muted-foreground">{t("admin.defaultStreamingNote")}</p> : null}
           <Button type="button" variant="outline" onClick={() => setStreaming(null)}>
             {t("admin.useDefault")}
           </Button>
           {(streaming ?? []).map((entry, index) => (
-            <div key={entry.id} style={{ display: "grid", gap: 8 }}>
-              <ChoiceSelect
-                label={t("admin.mode")}
-                value={entry.mode}
-                options={[
-                  { id: "yt-dlp", label: "yt-dlp" },
-                  { id: "ydls", label: "YDLS" },
-                ]}
-                onChange={(next) => {
-                  const mode = next === "ydls" ? "ydls" : "yt-dlp";
-
-                  setStreaming((current) =>
-                    (current ?? []).map((item, itemIndex) =>
-                      itemIndex === index ? { ...item, mode, proxy: mode === "ydls" ? "direct" : item.proxy } : item,
-                    ),
-                  );
-                }}
-              />
-              <ChoiceSelect
-                label={t("admin.generalProxy")}
-                value={entry.proxy}
-                options={proxyChoices(config, entry.mode !== "ydls", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
-                  id: choice.id,
-                  label: choiceText(choice, t),
-                }))}
-                onChange={(next) =>
-                  setStreaming((current) =>
-                    (current ?? []).map((item, itemIndex) =>
-                      itemIndex === index ? { ...item, proxy: next } : item,
-                    ),
-                  )
-                }
-              />
-              {entry.mode === "ydls" ? (
+            <div key={entry.id} className="flex flex-col gap-3 rounded-lg border border-border p-3">
+              <div className="text-sm font-medium">{t("admin.streamingEntry", { n: index + 1 })}</div>
+              <Field label={t("admin.mode")} hint={t("admin.modeHint")} required>
                 <ChoiceSelect
-                  label={t("admin.streamer")}
-                  value={entry.streamerId ?? ""}
-                  placeholder={t("admin.streamer")}
-                  options={config.streamers.map((streamer) => ({ id: streamer.id, label: streamer.name }))}
+                  label={t("admin.mode")}
+                  value={entry.mode}
+                  options={[
+                    { id: "yt-dlp", label: "yt-dlp" },
+                    { id: "ydls", label: "YDLS" },
+                  ]}
+                  onChange={(next) => {
+                    const mode = next === "ydls" ? "ydls" : "yt-dlp";
+
+                    setStreaming((current) =>
+                      (current ?? []).map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, mode, proxy: mode === "ydls" ? "direct" : item.proxy } : item,
+                      ),
+                    );
+                  }}
+                />
+              </Field>
+              <Field label={t("admin.generalProxy")} hint={t(entry.mode === "ydls" ? "admin.ydlsProxyHint" : "admin.ytdlpProxyHint")}>
+                <ChoiceSelect
+                  label={t("admin.generalProxy")}
+                  value={entry.proxy}
+                  options={proxyChoices(config, entry.mode !== "ydls", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
+                    id: choice.id,
+                    label: choiceText(choice, t),
+                  }))}
                   onChange={(next) =>
                     setStreaming((current) =>
                       (current ?? []).map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, streamerId: next } : item,
+                        itemIndex === index ? { ...item, proxy: next } : item,
                       ),
                     )
                   }
                 />
+              </Field>
+              {entry.mode === "ydls" ? (
+                <Field label={t("admin.streamer")} hint={t("admin.streamerPickHint")} required>
+                  <ChoiceSelect
+                    label={t("admin.streamer")}
+                    value={entry.streamerId ?? ""}
+                    placeholder={t("admin.streamer")}
+                    options={config.streamers.map((streamer) => ({ id: streamer.id, label: streamer.name }))}
+                    onChange={(next) =>
+                      setStreaming((current) =>
+                        (current ?? []).map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, streamerId: next } : item,
+                        ),
+                      )
+                    }
+                  />
+                </Field>
               ) : null}
-              <p>{t("admin.effective", { proxy: effectiveLabel(entry.effective, t) })}</p>
+              <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(entry.effective, t) })}</p>
               <Button
                 type="button"
                 variant="outline"
@@ -533,12 +695,8 @@ const SourceCard = ({
           >
             {t("admin.add")}
           </Button>
-        </>
+        </Block>
       ) : null}
-      <label>
-        <input type="checkbox" checked={clearSecret} onChange={(event) => setClearSecret(event.target.checked)} />{" "}
-        {t("admin.clearSecret")}
-      </label>
       <Button
         type="button"
         onClick={() =>
@@ -562,7 +720,7 @@ const SourceCard = ({
       >
         {t("admin.save")}
       </Button>
-    </section>
+    </SettingsSection>
   );
 };
 
