@@ -1,0 +1,163 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import type { EffectiveProxy } from "../config/model";
+import { userError } from "../../i18n/text";
+import { probeAudio, type ProbedBody } from "./probe";
+
+const PROXY_ENV = [
+  "http_proxy",
+  "https_proxy",
+  "all_proxy",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "no_proxy",
+  "NO_PROXY",
+] as const;
+
+const childEnv = (): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+
+  for (const name of PROXY_ENV) delete env[name];
+
+  return env;
+};
+
+const ytDlpArgs = (mediaUrl: string, proxy: EffectiveProxy): string[] => [
+  "--no-playlist",
+  "--no-warnings",
+  "--proxy",
+  proxy.kind === "direct" ? "" : proxy.endpoint,
+  "-f",
+  "bestaudio/best",
+  "-o",
+  "-",
+  mediaUrl,
+];
+
+const killGroup = (child: ChildProcess): void => {
+  const pid = child.pid;
+
+  if (!pid) return;
+
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    try {
+      child.kill("SIGTERM");
+    } catch {}
+  }
+
+  setTimeout(() => {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {}
+  }, 700);
+};
+
+const openYtDlp = async (
+  mediaUrl: string,
+  proxy: EffectiveProxy,
+  signal: AbortSignal,
+): Promise<ProbedBody> => {
+  const bin = process.env.YT_DLP_BIN?.trim() || "yt-dlp";
+  const child = spawn(bin, ytDlpArgs(mediaUrl, proxy), {
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: childEnv(),
+  });
+
+  child.stderr?.resume();
+
+  const cancel = (): void => {
+    killGroup(child);
+  };
+
+  const onAbort = (): void => cancel();
+
+  if (signal.aborted) {
+    cancel();
+    throw userError("stream.cancelled");
+  }
+
+  signal.addEventListener("abort", onAbort, { once: true });
+
+  let settled = false;
+  const failed = new Promise<never>((_, reject) => {
+    child.once("error", () => {
+      if (!settled) reject(userError("stream.ytdlpMissing"));
+    });
+    child.once("exit", (code) => {
+      if (settled) return;
+
+      if (signal.aborted) {
+        reject(userError("stream.cancelled"));
+
+        return;
+      }
+
+      if (code !== 0 && code !== null) reject(userError("stream.invalid"));
+    });
+  });
+
+  if (!child.stdout) {
+    cancel();
+    throw userError("stream.ytdlpMissing");
+  }
+
+  let closed = false;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const finish = (): void => {
+        if (closed) return;
+
+        closed = true;
+
+        try {
+          controller.close();
+        } catch {}
+      };
+
+      child.stdout.on("data", (chunk: Buffer) => {
+        if (closed) return;
+
+        try {
+          controller.enqueue(new Uint8Array(chunk));
+        } catch {
+          closed = true;
+        }
+      });
+      child.stdout.on("end", finish);
+      child.stdout.on("error", () => {
+        if (closed) return;
+
+        closed = true;
+
+        try {
+          controller.error(userError("stream.invalid"));
+        } catch {}
+      });
+    },
+    cancel() {
+      closed = true;
+      cancel();
+    },
+  });
+
+  try {
+    const result = await Promise.race([
+      probeAudio(stream, signal),
+      failed,
+    ]);
+
+    settled = true;
+
+    return result;
+  } catch (error) {
+    settled = true;
+    signal.removeEventListener("abort", onAbort);
+    cancel();
+    throw error;
+  }
+};
+
+export { childEnv, openYtDlp, ytDlpArgs };
