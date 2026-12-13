@@ -2,6 +2,7 @@ import {
   PluginSlot,
   type TPluginComponentsMapBySlotId,
 } from "@sharkord/plugin-sdk";
+import "./i18n";
 import { Player } from "./player";
 
 const components: TPluginComponentsMapBySlotId = {

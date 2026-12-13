@@ -1,4 +1,5 @@
 import { createDecipheriv, createHmac } from "crypto";
+import { userError } from "../i18n/text";
 
 // Public desktop-app values from yandex_music.utils.sign_request.
 // They sign get-file-info. They are not an account secret.
@@ -24,11 +25,11 @@ const assertYandexFileUrl = (raw: string): URL => {
   const url = new URL(raw);
 
   if (url.protocol !== "https:") {
-    throw new Error("Ссылка на файл трека должна быть https.");
+    throw userError("audio.https");
   }
 
   if (!YANDEX_HOST.test(url.hostname)) {
-    throw new Error(`Файл трека пришёл не с хоста Яндекса (${url.hostname}).`);
+    throw userError("audio.host", { host: url.hostname });
   }
 
   return url;
@@ -39,13 +40,13 @@ const createTrackDecipher = (keyHex: string) => {
   const normalized = keyHex.trim();
 
   if (!/^[0-9a-f]+$/i.test(normalized) || normalized.length % 2 !== 0) {
-    throw new Error("Ключ расшифровки трека битый.");
+    throw userError("audio.key");
   }
 
   const key = Buffer.from(normalized, "hex");
 
   if (key.length !== 16 && key.length !== 24 && key.length !== 32) {
-    throw new Error("Ключ расшифровки трека битый.");
+    throw userError("audio.key");
   }
 
   return createDecipheriv(`aes-${key.length * 8}-ctr`, key, Buffer.alloc(16, 0));
@@ -105,14 +106,14 @@ const readFileUrl = (info: Record<string, unknown>): string => {
 
   if (typeof first === "string") return first.trim();
 
-  throw new Error("Яндекс не отдал ссылку на файл трека.");
+  throw userError("audio.noUrl");
 };
 
 const parseFileInfo = (payload: unknown): TrackFile => {
   const info = readDownloadInfo(payload);
 
   if (!info) {
-    throw new Error("Яндекс отдал битый ответ с файлом трека.");
+    throw userError("audio.fileXml");
   }
 
   const url = readFileUrl(info);
@@ -125,7 +126,7 @@ const parseFileInfo = (payload: unknown): TrackFile => {
 
   if (transport === "encraw") {
     if (!key) {
-      throw new Error("Яндекс не отдал ключ для расшифровки трека.");
+      throw userError("audio.noKey");
     }
 
     return { url, codec, decryptionKey: key };
@@ -162,7 +163,7 @@ const readJson = async (response: Response): Promise<unknown> => {
   try {
     return await response.json();
   } catch {
-    throw new Error("Яндекс отдал битый ответ с файлом трека.");
+    throw userError("audio.fileXml");
   }
 };
 
@@ -174,19 +175,17 @@ const fetchTrackFile = async (token: string, trackId: string): Promise<TrackFile
   }
 
   if (encraw.status !== 401 && encraw.status !== 403) {
-    throw new Error(`Не удалось получить файл трека (HTTP ${encraw.status}).`);
+    throw userError("audio.fileHttp", { status: encraw.status });
   }
 
   const raw = await requestFileInfo(token, trackId, "raw");
 
   if (raw.status === 401 || raw.status === 403) {
-    throw new Error(
-      "Яндекс Музыка не приняла токен. Проверь OAuth в настройках плагина.",
-    );
+    throw userError("auth.rejected");
   }
 
   if (!raw.ok) {
-    throw new Error(`Не удалось получить файл трека (HTTP ${raw.status}).`);
+    throw userError("audio.fileHttp", { status: raw.status });
   }
 
   return parseFileInfo(await readJson(raw));
@@ -206,7 +205,7 @@ const downloadTrackBytes = async (
   assertYandexFileUrl(response.url || url);
 
   if (!response.ok) {
-    throw new Error(`Не удалось скачать трек (HTTP ${response.status}).`);
+    throw userError("audio.downloadHttp", { status: response.status });
   }
 
   return new Uint8Array(await response.arrayBuffer());

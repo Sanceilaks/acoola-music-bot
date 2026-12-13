@@ -7,6 +7,7 @@ import {
   searchTrack,
   trackByLink,
 } from "../yandex";
+import { userError } from "../../i18n/text";
 import type { MusicSource, PlaybackCredentials } from "./types";
 
 const YANDEX_MUSIC_HOST = /(?:^|\.)music\.yandex\.(?:ru|com|net|kz|by|uz|ua)$/i;
@@ -15,7 +16,7 @@ const requireYandexToken = (token: string): string => {
   const trimmed = token.trim();
 
   if (!trimmed) {
-    throw new Error("В настройках плагина не задан OAuth-токен Яндекс Музыки.");
+    throw userError("auth.missing");
   }
 
   return trimmed;

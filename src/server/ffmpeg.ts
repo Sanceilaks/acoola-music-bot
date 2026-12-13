@@ -2,6 +2,7 @@ import { createSocket } from "node:dgram";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
+import { describeError, userError } from "../i18n/text";
 import { assertYandexFileUrl, createTrackDecipher, decryptTrack, downloadTrackBytes } from "./decrypt";
 import { getFfmpegBinaryPath } from "./paths";
 
@@ -129,7 +130,7 @@ const reserveUdpPort = (): Promise<number> =>
 
       socket.close(() => {
         if (port <= 0) {
-          reject(new Error("Не удалось занять UDP-порт для RTP."));
+          reject(userError("ffmpeg.port"));
 
           return;
         }
@@ -179,7 +180,7 @@ const pumpDecryptedAudio = async (
   assertYandexFileUrl(response.url || url);
 
   if (!response.ok || !response.body) {
-    throw new Error(`Не удалось скачать трек (HTTP ${response.status}).`);
+    throw userError("audio.downloadHttp", { status: response.status });
   }
 
   const decipher = createTrackDecipher(key);
@@ -329,17 +330,14 @@ const spawnMusicStream = async (
     if (!stdin || typeof stdin === "number") {
       stop();
       terminateProcess(ffmpegProcess);
-      throw new Error("FFmpeg не принял расшифрованный поток.");
+      throw userError("ffmpeg.rejected");
     }
 
     void pumpDecryptedAudio(options.sourceUrl, decryptionKey, stdin, abort.signal).catch(
       (error: unknown) => {
         if (abort.signal.aborted) return;
 
-        options.error(
-          "Не удалось расшифровать трек",
-          error instanceof Error ? error.message : error,
-        );
+        options.error("Could not decrypt the track", describeError(error));
 
         try {
           void stdin.end();
@@ -374,7 +372,7 @@ const signalMusicStream = (
   process: TSpawnedStreamProcess | null,
   signal: "SIGSTOP" | "SIGCONT",
 ): void => {
-  if (!process) throw new Error("Сейчас нечего ставить на паузу.");
+  if (!process) throw userError("pause.nothing");
 
   process.ffmpeg.kill(signal);
 };

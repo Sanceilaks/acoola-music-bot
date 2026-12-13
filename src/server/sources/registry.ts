@@ -5,6 +5,7 @@ import type {
   PlaybackCredentials,
   ResolvedAudio,
 } from "./types";
+import { userError } from "../../i18n/text";
 import { yandexSource } from "./yandex";
 
 const sources = [yandexSource];
@@ -12,14 +13,14 @@ const sources = [yandexSource];
 const selectSource = (query: string, _sourceId: string | undefined): MusicSourceId => {
   const trimmed = query.trim();
 
-  if (!trimmed) throw new Error("Нужен запрос или ссылка на трек.");
+  if (!trimmed) throw userError("query.required");
 
   const owner = sources.find((source) => source.claim(trimmed));
 
   if (owner) return owner.id;
 
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
-    throw new Error("Эту ссылку я не понимаю. Нужна Яндекс Музыка.");
+    throw userError("query.unknown");
   }
 
   return yandexSource.id;
@@ -52,7 +53,7 @@ const openTrackAudio = async (
 
   const source = sources.find((candidate) => candidate.id === track.sourceId);
 
-  if (!source) throw new Error("Неизвестный источник трека.");
+  if (!source) throw userError("source.unknown");
 
   const audio = await source.openAudio(track, credentials);
 

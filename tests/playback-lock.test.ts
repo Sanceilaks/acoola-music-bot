@@ -52,7 +52,7 @@ describe("channel lock", () => {
       return withChannelLock(channelId, async () => {
         const skips = claimSkips(counter);
 
-        if (skips <= 0) return "Уже переключаю.";
+        if (skips <= 0) return "Already switching.";
 
         starts += 1;
         await new Promise<void>((resolve) => setTimeout(resolve, 10));
@@ -64,7 +64,7 @@ describe("channel lock", () => {
     const messages = await Promise.all([next(), next()]);
 
     expect(starts).toBe(1);
-    expect(messages.sort()).toEqual(["skips:2", "Уже переключаю."]);
+    expect(messages.sort()).toEqual(["Already switching.", "skips:2"]);
   });
 });
 

@@ -9,9 +9,9 @@ describe("source routing", () => {
     expect(selectSource("кино", undefined)).toBe("yandex");
     expect(selectSource("https://music.yandex.ru/album/1/track/2", "vk")).toBe("yandex");
     expect(selectSource("https://music.yandex.ru/album/1", "vk")).toBe("yandex");
-    expect(() => selectSource("   ", "yandex")).toThrow(/Нужен запрос/);
-    expect(() => selectSource("https://vk.ru/audio1_2", "yandex")).toThrow(/не понимаю/);
-    expect(() => selectSource("https://vk.com/audio-1_2", "yandex")).toThrow(/не понимаю/);
-    expect(() => selectSource("https://example.com/track/1", "yandex")).toThrow(/не понимаю/);
+    expect(() => selectSource("   ", "yandex")).toThrow(/query\.required/);
+    expect(() => selectSource("https://vk.ru/audio1_2", "yandex")).toThrow(/query\.unknown/);
+    expect(() => selectSource("https://vk.com/audio-1_2", "yandex")).toThrow(/query\.unknown/);
+    expect(() => selectSource("https://example.com/track/1", "yandex")).toThrow(/query\.unknown/);
   });
 });

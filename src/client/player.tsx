@@ -1,6 +1,8 @@
 import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip } from "@sharkord/ui";
 import { memo, useEffect, useState, type PointerEvent } from "react";
+import { parseUserText } from "../i18n/text";
 import { godGifUrl, yandexIconUrl } from "./assets/credit-assets";
+import { usePluginT } from "./i18n";
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from "./icons";
 import { Queue } from "./queue";
 import { useUserName } from "./store";
@@ -13,6 +15,7 @@ type PlayerPanelProps = {
 };
 
 const PlayerPanel = ({ controller }: PlayerPanelProps) => {
+  const t = usePluginT();
   const {
     can,
     elapsedSeconds,
@@ -69,11 +72,18 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
     setQuery("");
   };
 
+  const parsedError = error ? parseUserText(error) : null;
+  const errorText = parsedError
+    ? t(parsedError.key, parsedError.params ?? {})
+    : error || null;
+  const trackLabel = player.currentLabelKey
+    ? t(player.currentLabelKey)
+    : (player.currentSong ?? t("player.unknownTrack"));
   const title = isPlaying
-    ? (player.currentSong ?? "Неизвестный трек")
+    ? trackLabel
     : isLoading
-      ? "Запускаю…"
-      : "Тишина";
+      ? t("player.starting")
+      : t("player.silence");
 
   return (
     <div className="ym-panel">
@@ -83,8 +93,8 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           <input
             className="ym-search-input"
             value={query}
-            placeholder="Трек, альбом или плейлист"
-            aria-label="Поиск, трек, альбом или плейлист"
+            placeholder={t("player.search")}
+            aria-label={t("player.searchLabel")}
             disabled={!can.play}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -102,7 +112,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           disabled={!canSubmit}
           onClick={submit}
         >
-          {isPlaying || isLoading ? "В очередь" : "Играть"}
+          {isPlaying || isLoading ? t("player.queue") : t("player.play")}
         </button>
       </div>
 
@@ -121,15 +131,24 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           <div
             className={isPlaying ? "ym-eyebrow" : "ym-eyebrow ym-eyebrow-idle"}
           >
-            {player.paused ? "Пауза" : isPlaying ? "Сейчас играет" : "Тишина"}
+            {player.paused
+              ? t("player.paused")
+              : isPlaying
+                ? t("player.nowPlaying")
+                : t("player.silence")}
           </div>
-          <div className="ym-title">{title}</div>
+          <div className="ym-title">
+            {title}
+            {isPlaying && player.currentPreview ? (
+              <span className="ym-preview"> {t("player.preview")}</span>
+            ) : null}
+          </div>
           <div className="ym-sub">
             {!can.play
-              ? "Нет прав крутить плеер"
+              ? t("player.noPermission")
               : isPlaying && addedBy
-                ? `Включил ${addedBy}`
-                : "Напиши трек сверху или вставь ссылку на альбом или плейлист"}
+                ? t("player.addedBy", { name: addedBy })
+                : t("player.hint")}
           </div>
         </div>
       </div>
@@ -139,7 +158,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           className="ym-bar-hit"
           data-disabled={canSeek ? "false" : "true"}
           role="slider"
-          aria-label="Перемотка"
+          aria-label={t("player.seek")}
           aria-valuemin={0}
           aria-valuemax={duration ?? 0}
           aria-valuenow={shownElapsed ?? 0}
@@ -181,12 +200,12 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
       <div className="ym-controls">
         <div className="ym-transport">
-          <Tooltip content={isPlaying ? "Стоп" : "Нечего останавливать"}>
+          <Tooltip content={isPlaying ? t("player.stop") : t("player.nothingToStop")}>
             <span className="ym-tip">
               <button
                 type="button"
                 className="ym-ctrl"
-                aria-label={isPlaying ? "Остановить" : "Нечего останавливать"}
+                aria-label={isPlaying ? t("player.stop") : t("player.nothingToStop")}
                 disabled={isBusy || !isPlaying || !can.stop}
                 onClick={stop}
               >
@@ -195,12 +214,12 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
             </span>
           </Tooltip>
 
-          <Tooltip content={player.paused ? "Продолжить" : "Пауза"}>
+          <Tooltip content={player.paused ? t("player.resume") : t("player.pause")}>
             <span className="ym-tip">
               <button
                 type="button"
                 className="ym-ctrl ym-ctrl-main"
-                aria-label={player.paused ? "Продолжить" : "Пауза"}
+                aria-label={player.paused ? t("player.resume") : t("player.pause")}
                 disabled={isBusy || !isPlaying || !can.pause}
                 onClick={pause}
               >
@@ -209,12 +228,12 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
             </span>
           </Tooltip>
 
-          <Tooltip content="Следующий трек">
+          <Tooltip content={t("player.next")}>
             <span className="ym-tip">
               <button
                 type="button"
                 className="ym-ctrl"
-                aria-label="Следующий трек"
+                aria-label={t("player.next")}
                 disabled={
                   isBusy || !can.skip || (!isPlaying && player.queue.length === 0)
                 }
@@ -227,7 +246,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
         </div>
       </div>
 
-      {error ? <div className="ym-note">{error}</div> : null}
+      {errorText ? <div className="ym-note">{errorText}</div> : null}
 
       {player.queue.length > 0 ? (
         <Queue
@@ -239,18 +258,19 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           onRemove={remove}
         />
       ) : (
-        <div className="ym-empty">Очередь пустая.</div>
+        <div className="ym-empty">{t("player.emptyQueue")}</div>
       )}
 
       <div className="ym-credit">
-        <div className="ym-madeby">Made by</div>
-        <img className="ym-god" src={godGifUrl} alt="БОГ ИМГУИ" />
+        <div className="ym-madeby">{t("player.madeBy")}</div>
+        <img className="ym-god" src={godGifUrl} alt={t("credit.alt")} />
       </div>
     </div>
   );
 };
 
 const Player = memo(() => {
+  const t = usePluginT();
   const [open, setOpen] = useState(false);
   const controller = usePlayer();
 
@@ -258,12 +278,12 @@ const Player = memo(() => {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tooltip content={"Яндекс Музыка"}>
+      <Tooltip content={t("player.open")}>
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
             size="icon"
-            aria-label={"Яндекс Музыка"}
+            aria-label={t("player.open")}
             style={{ position: "relative" }}
           >
             <img

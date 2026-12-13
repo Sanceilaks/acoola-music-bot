@@ -1,4 +1,5 @@
 import { Permission } from "@sharkord/plugin-sdk";
+import { text, userError } from "../i18n/text";
 import { beginSkip, withChannelLock } from "./playback-lock";
 import { getExistingState, getPlayerStateSnapshot, getState, removeQueueItem } from "./player-state";
 import { signalMusicStream } from "./ffmpeg";
@@ -35,16 +36,15 @@ const registerPlayerActions = (
 
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
-        "Зайди в голосовой канал, потом включай.",
+        "voice.play",
       );
       const options = getPlaybackSettings();
       const loaded = await resolveMusic(payload.query, payload.source, options);
       const message = await withChannelLock(channelId, () =>
         queueOrStart(ctx, channelId, loaded.tracks, invoker.userId, options),
       );
-      const text = loaded.title ? `«${loaded.title}». ${message}` : message;
 
-      return buildActionResult(ctx, text, channelId);
+      return buildActionResult(ctx, message, channelId, loaded.title);
     },
   });
 
@@ -55,17 +55,17 @@ const registerPlayerActions = (
     executes: async (invoker, payload) => {
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
-        "Зайди в голосовой канал, чтобы править очередь.",
+        "voice.queue",
       );
       const removedItem = await withChannelLock(channelId, () =>
         removeQueueItem(channelId, payload.position),
       );
 
-      if (!removedItem) throw new Error("В очереди такого номера нет.");
+      if (!removedItem) throw userError("queue.missing");
 
       return buildActionResult(
         ctx,
-        `Убрал из очереди: ${removedItem.label}`,
+        text("queue.removed", { label: removedItem.label }),
         channelId,
       );
     },
@@ -80,7 +80,7 @@ const registerPlayerActions = (
 
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
-        "Зайди в голосовой канал, чтобы скипнуть.",
+        "voice.skip",
       );
       const options = getPlaybackSettings();
 
@@ -105,14 +105,14 @@ const registerPlayerActions = (
 
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
-        "Зайди в голосовой канал, чтобы прыгнуть по очереди.",
+        "voice.jump",
       );
       const options = getPlaybackSettings();
       const message = await withChannelLock(channelId, async () => {
         const state = getState(channelId);
         const selectedItem = removeQueueItem(channelId, payload.position);
 
-        if (!selectedItem) throw new Error("В очереди такого номера нет.");
+        if (!selectedItem) throw userError("queue.missing");
 
         state.fastFails = 0;
 
@@ -136,18 +136,18 @@ const registerPlayerActions = (
 
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
-        "Зайди в голосовой канал, чтобы перемотать.",
+        "voice.seek",
       );
       const options = getPlaybackSettings();
       const seconds = await withChannelLock(channelId, async () => {
         const state = getState(channelId);
 
         if (!state.streamActive || state.streamStarting || !state.currentTrack) {
-          throw new Error("Сейчас нечего перематывать.");
+          throw userError("seek.nothing");
         }
 
         if (!Number.isFinite(payload.seconds)) {
-          throw new Error("Не понял, куда перематывать.");
+          throw userError("seek.invalid");
         }
 
         const duration = state.currentTrack.durationSeconds;
@@ -162,7 +162,7 @@ const registerPlayerActions = (
         return target;
       });
 
-      return buildActionResult(ctx, `Перемотал на ${formatClock(seconds)}.`, channelId);
+      return buildActionResult(ctx, text("seek.done", { time: formatClock(seconds) }), channelId);
     },
   });
 
@@ -173,13 +173,13 @@ const registerPlayerActions = (
     executes: async (invoker) => {
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
-        "Зайди в голосовой канал, чтобы поставить на паузу.",
+        "voice.pause",
       );
       const message = await withChannelLock(channelId, () => {
         const state = getState(channelId);
 
         if (!state.streamActive || state.streamStarting || !state.ffmpegProcess) {
-          throw new Error("Сейчас нечего ставить на паузу.");
+          throw userError("pause.nothing");
         }
 
         if (state.paused) {
@@ -192,14 +192,14 @@ const registerPlayerActions = (
           state.paused = false;
           state.pausedAtEpochMs = null;
 
-          return "Дальше.";
+          return text("pause.resume");
         }
 
         signalMusicStream(state.ffmpegProcess, "SIGSTOP");
         state.paused = true;
         state.pausedAtEpochMs = Date.now();
 
-        return "Пауза.";
+        return text("pause.paused");
       });
 
       return buildActionResult(ctx, message, channelId);
@@ -213,7 +213,7 @@ const registerPlayerActions = (
     executes: async (invoker) => {
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
-        "Зайди в голосовой канал, чтобы остановить.",
+        "voice.stop",
       );
 
       await withChannelLock(channelId, () => {
@@ -227,7 +227,7 @@ const registerPlayerActions = (
         retireLivePlayback(ctx, channelId);
       });
 
-      return buildActionResult(ctx, "Остановил.", channelId);
+      return buildActionResult(ctx, text("stop.done"), channelId);
     },
   });
 };

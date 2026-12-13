@@ -6,8 +6,15 @@ type PlayerQueueEntry = {
   invokerUserId: number;
 };
 
+type UserText = {
+  key: string;
+  params?: Record<string, string | number>;
+};
+
 type PlayerStateSnapshot = {
   currentSong: string | null;
+  currentLabelKey: string | null;
+  currentPreview: boolean;
   currentInvokerUserId: number | null;
   currentThumbnailUrl: string | null;
   streamActive: boolean;
@@ -20,7 +27,8 @@ type PlayerStateSnapshot = {
 };
 
 type PlayerActionResponse = {
-  message: string;
+  message: UserText;
+  title: string | null;
   player: PlayerStateSnapshot;
 };
 
@@ -77,4 +85,5 @@ export type {
   PlayerQueueEntry,
   PlayerStateSnapshot,
   TSharkord,
+  UserText,
 };

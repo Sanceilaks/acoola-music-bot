@@ -1,4 +1,5 @@
-import type { PlayerActionResponse } from "../contract";
+import type { PlayerActionResponse, UserText } from "../contract";
+import { userError } from "../i18n/text";
 import { killMusicStream } from "./ffmpeg";
 import { withChannelLock } from "./playback-lock";
 import {
@@ -147,21 +148,22 @@ const requestChannelStop = (
 
 const requireVoiceChannelId = (
   channelId: number | null | undefined,
-  errorMessage: string,
+  key: string,
 ): number => {
-  if (!channelId) throw new Error(errorMessage);
+  if (!channelId) throw userError(key);
 
   return channelId;
 };
 
 const buildActionResult = (
   ctx: TMusicContext,
-  message: string,
+  message: UserText,
   channelId: number,
+  title: string | null = null,
 ): PlayerActionResponse => {
   publishPlayerState(ctx, channelId);
 
-  return { message, player: getPlayerStateSnapshot(channelId) };
+  return { message, title, player: getPlayerStateSnapshot(channelId) };
 };
 
 export {

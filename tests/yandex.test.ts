@@ -94,7 +94,7 @@ describe("download url", () => {
   test("rejects a download host that is not yandex", () => {
     expect(() =>
       buildMp3Url(XML.replace("storage.mds.yandex.net", "evil.example")),
-    ).toThrow(/не с хоста Яндекса/);
+    ).toThrow(/audio\.host/);
   });
 });
 
@@ -110,10 +110,10 @@ describe("host allowlist", () => {
       /https/,
     );
     expect(() => assertYandexUrl("https://yandex.net.evil.com/file")).toThrow(
-      /не с хоста Яндекса/,
+      /audio\.host/,
     );
     expect(() => assertYandexUrl("https://notyandex.ru/file")).toThrow(
-      /не с хоста Яндекса/,
+      /audio\.host/,
     );
   });
 
@@ -200,12 +200,12 @@ describe("queries", () => {
     expect(
       classifyQuery("https://music.yandex.ru/users/me/playlists/9"),
     ).toEqual({ kind: "playlist", owner: "me", playlistKind: "9" });
-    expect(() => classifyQuery("   ")).toThrow(/Нужен запрос/);
+    expect(() => classifyQuery("   ")).toThrow(/query\.required/);
     expect(() => classifyQuery("https://music.yandex.ru/album/nope")).toThrow(
-      /трек, альбом или плейлист/,
+      /query\.needLink/,
     );
     expect(() => classifyQuery("https://example.com/track/1")).toThrow(
-      /трек, альбом или плейлист/,
+      /query\.needLink/,
     );
   });
 });
@@ -406,7 +406,7 @@ describe("albums", () => {
   test("explains a missing album, an empty one, and a rejected token", async () => {
     await expect(
       albumByLink(clientServing({ message: "Not found" }, 404), "1"),
-    ).rejects.toThrow("Альбом не найден.");
+    ).rejects.toThrow(/album\.missing/);
     await expect(
       albumByLink(
         clientServing({
@@ -418,10 +418,10 @@ describe("albums", () => {
         }),
         "2",
       ),
-    ).rejects.toThrow("В альбоме «Gone» нет доступных треков.");
+    ).rejects.toThrow(/album\.emptyTitled/);
     await expect(
       albumByLink(clientServing({ message: "Unauthorized" }, 401), "2"),
-    ).rejects.toThrow(/не приняла токен/);
+    ).rejects.toThrow(/auth\.rejected/);
   });
 
   test("resolves an album link through the source and sends the token to the api host", async () => {
@@ -478,7 +478,7 @@ describe("albums", () => {
     try {
       await expect(
         resolveMusic(ALBUM_LINK, "yandex", { bitrate: "128k", token: " " }),
-      ).rejects.toThrow(/не задан OAuth-токен/);
+      ).rejects.toThrow(/auth\.missing/);
       expect(calls).toHaveLength(0);
     } finally {
       restore();
@@ -493,11 +493,12 @@ describe("token handling", () => {
     globalThis.fetch = originalFetch;
   };
 
-  test("redacts an oauth token that leaked into an error", () => {
+  test("does not forward an oauth token that leaked into an upstream error", () => {
     const error = explainYandexError(new Error("rejected OAuth y0_super-secret"));
 
-    expect(error.message).toContain("OAuth [redacted]");
+    expect(error.message).toContain("upstream.failed");
     expect(error.message).not.toContain("y0_super-secret");
+    expect(error.message).not.toContain("OAuth y0");
   });
 
   test("does not send the token to a non-yandex download host", async () => {
@@ -530,7 +531,7 @@ describe("token handling", () => {
       } as unknown as YandexMusicClient;
 
       await expect(resolveAudioUrl(client, "y0_secret", "1")).rejects.toThrow(
-        /не с хоста Яндекса/,
+        /audio\.host/,
       );
       expect(calls).toEqual([
         expect.stringContaining("https://api.music.yandex.net/get-file-info"),

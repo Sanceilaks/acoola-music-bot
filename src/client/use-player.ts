@@ -1,10 +1,12 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
 import { useCallback, useEffect, useState } from "react";
-import type { PlayerStateSnapshot, TSharkord } from "../contract";
+import type { PlayerActionResponse, PlayerStateSnapshot, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
   currentSong: null,
+  currentLabelKey: null,
+  currentPreview: false,
   currentInvokerUserId: null,
   currentThumbnailUrl: null,
   streamActive: false,
@@ -19,7 +21,7 @@ const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
 const getErrorMessage = (error: unknown): string =>
   error instanceof Error && error.message
     ? error.message
-    : "Что-то пошло не так.";
+    : JSON.stringify({ key: "error.generic" });
 
 const formatDuration = (totalSeconds: number | null): string => {
   if (totalSeconds === null || !Number.isFinite(totalSeconds)) return "--:--";
@@ -104,7 +106,7 @@ const usePlayer = () => {
 
   const run = useCallback(
     async (
-      call: () => Promise<{ message: string; player: PlayerStateSnapshot }>,
+      call: () => Promise<PlayerActionResponse>,
     ) => {
       setIsBusy(true);
 

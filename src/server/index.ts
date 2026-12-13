@@ -11,6 +11,7 @@ import { prepareIntroFile } from "./intro";
 import { setDataDir } from "./paths";
 import { clearAllChannelStates, getChannelIds, getExistingState } from "./player-state";
 import { registerPlayerActions } from "./register-actions";
+import { translate } from "../i18n/text";
 import { invalidatePlaybackSession } from "./session";
 
 const onLoad = async (ctx: TMusicContext) => {
@@ -32,16 +33,16 @@ const onLoad = async (ctx: TMusicContext) => {
   const settings = await ctx.settings.register([
     {
       key: "token",
-      name: "OAuth-токен",
+      name: "OAuth token",
       description:
-        "Токен аккаунта Яндекс Музыки. Уходит только на api.music.yandex.net и на CDN Яндекса, который вернул сам API.",
+        "Yandex Music account token. Sent only to api.music.yandex.net.",
       type: "secret",
       defaultValue: "",
     },
     {
       key: "bitrate",
       name: "Bitrate",
-      description: "Битрейт Opus в голосовом канале",
+      description: "Opus bitrate in the voice channel",
       type: "string",
       defaultValue: "128k",
     },
@@ -62,9 +63,9 @@ const onLoad = async (ctx: TMusicContext) => {
     name: "update-ffmpeg",
     description: "Downloads the latest ffmpeg build",
     requires: Permission.MANAGE_PLUGINS,
-    executes: async () => {
+    executes: async (invoker) => {
       if (isBinaryDownloading()) {
-        return "ffmpeg уже скачивается. Смотри логи плагина.";
+        return translate(invoker.locale, "ffmpeg.already");
       }
 
       downloadBinary(ctx.logger)
@@ -79,7 +80,7 @@ const onLoad = async (ctx: TMusicContext) => {
           );
         });
 
-      return "Качаю свежий ffmpeg. Прогресс в логах плагина.";
+      return translate(invoker.locale, "ffmpeg.started");
     },
   });
 };

@@ -12,6 +12,8 @@ import type { PlayableTrack } from "./sources/types";
 type QueueItem = PlayableTrack & {
   invokerUserId: number;
   localFilePath?: string;
+  labelKey?: string;
+  preview?: boolean;
 };
 
 type ChannelStreamState = {
@@ -152,6 +154,8 @@ const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
 
 const emptyPlayerStateSnapshot = (): PlayerStateSnapshot => ({
   currentSong: null,
+  currentLabelKey: null,
+  currentPreview: false,
   currentInvokerUserId: null,
   currentThumbnailUrl: null,
   streamActive: false,
@@ -172,6 +176,8 @@ const getPlayerStateSnapshot = (
 
   return {
     currentSong: state.currentTrack?.label ?? null,
+    currentLabelKey: state.currentTrack?.labelKey ?? null,
+    currentPreview: state.currentTrack?.preview === true,
     currentInvokerUserId: state.currentTrack?.invokerUserId ?? null,
     currentThumbnailUrl: state.currentTrack?.coverUrl ?? null,
     streamActive: state.streamActive,
