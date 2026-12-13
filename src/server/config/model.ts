@@ -53,7 +53,7 @@ type StoredConfig = {
   providers: Record<MusicProviderId, StoredProvider>;
 };
 
-type ProxyProtocol = "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h";
+type ProxyProtocol = "http" | "https" | "socks5";
 
 type EffectiveProxy =
   | { kind: "direct" }
@@ -335,14 +335,7 @@ const assertBitrate = (bitrate: string): string => {
   return trimmed;
 };
 
-const PROXY_PROTOCOLS = new Set<ProxyProtocol>([
-  "http",
-  "https",
-  "socks4",
-  "socks4a",
-  "socks5",
-  "socks5h",
-]);
+const PROXY_PROTOCOLS = new Set<ProxyProtocol>(["http", "https", "socks5"]);
 
 const parseUrl = (raw: string, key: "admin.proxyUrl" | "admin.streamerUrl"): URL => {
   try {

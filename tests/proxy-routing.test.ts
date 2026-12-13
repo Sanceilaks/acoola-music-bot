@@ -522,12 +522,12 @@ describe("yt-dlp proxy arguments", () => {
       kind: "proxy",
       id: "s",
       name: "S",
-      endpoint: "socks5h://127.0.0.1:1080",
-      protocol: "socks5h",
+      endpoint: "socks5://127.0.0.1:1080",
+      protocol: "socks5",
     });
 
     expect(args).toContain("--proxy");
-    expect(args[args.indexOf("--proxy") + 1]).toBe("socks5h://127.0.0.1:1080");
+    expect(args[args.indexOf("--proxy") + 1]).toBe("socks5://127.0.0.1:1080");
     expect(ytDlpArgs("https://example.test/a", { kind: "direct" })[ytDlpArgs("https://example.test/a", { kind: "direct" }).indexOf("--proxy") + 1]).toBe("");
   });
 

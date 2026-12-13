@@ -7,7 +7,8 @@ type ProxyFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Resp
 type BunInit = RequestInit & { proxy?: Bun.FetchProxyOption };
 
 // Bun 1.4.5 documents fetch proxies as http:// and https://, including
-// username:password and CONNECT. SOCKS throws UnsupportedProxyProtocol.
+// username:password and CONNECT. SOCKS throws UnsupportedProxyProtocol, so
+// SOCKS5 is only handed to local yt-dlp.
 // A FetchSession per endpoint keeps that proxy's connections in one pool.
 // Plain fetch reused a connection after the proxy credentials changed.
 const sessions = new Map<string, Bun.FetchSession>();

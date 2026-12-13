@@ -227,12 +227,14 @@ describe("config migration and secrets", () => {
   });
 
   test("socks is stored for local yt-dlp and rejected for metadata and YDLS", () => {
-    const stored = upsertProxy(defaultConfig(), { name: "socks", url: "socks5h://127.0.0.1:1080" });
+    const stored = upsertProxy(defaultConfig(), { name: "socks", url: "socks5://127.0.0.1:1080" });
     const id = stored.proxies[0]!.id;
 
     expect(() => saveGeneral(stored, { bitrate: "128k", globalProxy: id })).toThrow(/admin\.proxyTransport/);
     expect(() => saveProvider(stored, { id: "youtube", enabled: true, proxy: id })).toThrow(/admin\.proxyTransport/);
     expect(() => upsertProxy(defaultConfig(), { name: "bad", url: "ftp://127.0.0.1:21" })).toThrow(/admin\.proxyScheme/);
+    expect(() => upsertProxy(defaultConfig(), { name: "bad", url: "socks4://127.0.0.1:1080" })).toThrow(/admin\.proxyScheme/);
+    expect(() => upsertProxy(defaultConfig(), { name: "bad", url: "socks5h://127.0.0.1:1080" })).toThrow(/admin\.proxyScheme/);
 
     const ytdlp = saveProvider(stored, {
       id: "youtube",
@@ -242,8 +244,8 @@ describe("config migration and secrets", () => {
     });
     const plan = plansFor(ytdlp, "youtube", "https://www.youtube.com/watch?v=abc")[0];
 
-    expect(plan?.proxy).toMatchObject({ kind: "proxy", protocol: "socks5h" });
-    expect(JSON.stringify(publicConfig(ytdlp))).not.toContain("socks5h://user");
+    expect(plan?.proxy).toMatchObject({ kind: "proxy", protocol: "socks5" });
+    expect(JSON.stringify(publicConfig(ytdlp))).not.toContain("socks5://user");
 
     const withServer = upsertStreamer(stored, { name: "Y", baseUrl: "https://ydls.example/" });
     const streamerId = withServer.streamers[0]!.id;
