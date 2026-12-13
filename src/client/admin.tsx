@@ -220,6 +220,8 @@ const GeneralTab = () => {
   const { config, error, run, t } = useAdminConfig();
   const [bitrate, setBitrate] = useState("128k");
   const [globalProxy, setGlobalProxy] = useState("direct");
+  const [ytDlpCookies, setYtDlpCookies] = useState("");
+  const [clearYtDlpCookies, setClearYtDlpCookies] = useState(false);
 
   useEffect(() => {
     if (!config) return;
@@ -255,9 +257,28 @@ const GeneralTab = () => {
         </Field>
         <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalEffective, t) })}</p>
       </SettingsSection>
+      <SettingsSection title={t("admin.ytDlpCookies")} description={t("admin.ytDlpCookiesHint")}>
+        <p className="text-sm text-muted-foreground">{t(config.ytDlpCookiesConfigured ? "admin.secretConfigured" : "admin.secretEmpty")}</p>
+        <Field label={t("admin.ytDlpCookies")}>
+          <textarea
+            className="min-h-28 w-full rounded-md border border-border bg-background p-2 text-sm"
+            aria-label={t("admin.ytDlpCookies")}
+            value={ytDlpCookies}
+            onChange={(event) => setYtDlpCookies(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </Field>
+        <CheckField id="ym-clear-ytdlp-cookies" label={t("admin.clearYtDlpCookies")} hint={t("admin.clearYtDlpCookiesHint")} checked={clearYtDlpCookies} onChange={setClearYtDlpCookies} />
+      </SettingsSection>
       <Button
         type="button"
-        onClick={() => run(() => callAction("saveGeneral", { bitrate, globalProxy }))}
+        onClick={() => run(async () => {
+          const result = await callAction("saveGeneral", { bitrate, globalProxy, ytDlpCookies, clearYtDlpCookies });
+          setYtDlpCookies("");
+          setClearYtDlpCookies(false);
+          return result;
+        })}
       >
         {t("admin.save")}
       </Button>

@@ -42,6 +42,17 @@ const entry = (mode: "yt-dlp" | "ydls", ref: string, streamerId: string | null =
 });
 
 describe("proxy inheritance", () => {
+  test("yt-dlp cookies are write-only, retained on blank save, and removable", () => {
+    const cookie = "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tFALSE\t0\tsession\tsecret\n";
+    const first = saveGeneral(defaultConfig(), { bitrate: "128k", globalProxy: "direct", ytDlpCookies: cookie });
+    expect(first.ytDlpCookies).toBe(cookie);
+    expect(publicConfig(first).ytDlpCookiesConfigured).toBe(true);
+    expect(JSON.stringify(publicConfig(first))).not.toContain("session\\tsecret");
+    const retained = saveGeneral(first, { bitrate: "128k", globalProxy: "direct", ytDlpCookies: "" });
+    expect(retained.ytDlpCookies).toBe(cookie);
+    expect(saveGeneral(retained, { bitrate: "128k", globalProxy: "direct", clearYtDlpCookies: true }).ytDlpCookies).toBe("");
+    expect(() => saveGeneral(first, { bitrate: "128k", globalProxy: "direct", ytDlpCookies: "bad" })).toThrow(/admin\.invalidYtDlpCookies/);
+  });
   test("uses the global proxy when the provider and yt-dlp inherit", () => {
     const config = withProxies();
 

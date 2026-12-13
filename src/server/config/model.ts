@@ -48,6 +48,7 @@ type StoredConfig = {
   migrated: boolean;
   bitrate: string;
   globalProxy: "direct" | string;
+  ytDlpCookies: string;
   proxies: StoredProxy[];
   streamers: StoredStreamer[];
   providers: Record<MusicProviderId, StoredProvider>;
@@ -102,6 +103,7 @@ type PublicProvider = {
 type PublicConfig = {
   bitrate: string;
   globalProxy: "direct" | string;
+  ytDlpCookiesConfigured: boolean;
   globalEffective: PublicEffective;
   proxies: PublicProxy[];
   streamers: PublicStreamer[];
@@ -185,6 +187,7 @@ const defaultConfig = (): StoredConfig => ({
   migrated: false,
   bitrate: "128k",
   globalProxy: "direct",
+  ytDlpCookies: "",
   proxies: [],
   streamers: [],
   providers: {
@@ -298,6 +301,7 @@ const normalizeConfig = (value: unknown): StoredConfig => {
           ? "direct"
           : value.globalProxy.trim() || "direct"
         : "direct",
+    ytDlpCookies: asString(value.ytDlpCookies),
     proxies,
     streamers,
     providers: {
@@ -493,6 +497,7 @@ const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boole
 const publicConfig = (config: StoredConfig): PublicConfig => ({
   bitrate: config.bitrate,
   globalProxy: config.globalProxy,
+  ytDlpCookiesConfigured: config.ytDlpCookies.length > 0,
   globalEffective: toPublicEffective(resolveGlobal(config)),
   proxies: config.proxies.map((proxy) => ({
     id: proxy.id,
@@ -773,12 +778,20 @@ type ProviderInput = {
 
 const saveGeneral = (
   config: StoredConfig,
-  input: { bitrate: string; globalProxy: "direct" | string },
+  input: { bitrate: string; globalProxy: "direct" | string; ytDlpCookies?: string; clearYtDlpCookies?: boolean },
 ): StoredConfig => {
   const next = normalizeConfig(structuredClone(config));
 
   next.bitrate = assertBitrate(input.bitrate);
   next.globalProxy = input.globalProxy;
+  if (input.clearYtDlpCookies) next.ytDlpCookies = "";
+  else if (input.ytDlpCookies?.trim()) {
+    const cookies = input.ytDlpCookies.replace(/\r\n/g, "\n");
+    if (cookies.length > 1024 * 1024 || !/^# (?:Netscape )?HTTP Cookie File(?:\n|\r?\n)/.test(cookies)) {
+      throw userError("admin.invalidYtDlpCookies");
+    }
+    next.ytDlpCookies = cookies;
+  }
   assertProxyRefs(next);
 
   return next;

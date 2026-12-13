@@ -4,6 +4,7 @@ import { userError } from "../../i18n/text";
 import { redactSecrets, technicalDetail } from "../net/error-detail";
 import { isDeadline } from "./deadline";
 import { probeAudio, type ProbedBody } from "./probe";
+import { createCookieFile } from "./cookies";
 
 const PROXY_ENV = [
   "http_proxy",
@@ -61,13 +62,18 @@ const openYtDlp = async (
   proxy: EffectiveProxy,
   signal: AbortSignal,
   deadline?: AbortSignal,
+  cookies = "",
 ): Promise<ProbedBody> => {
+  const cookieFile = await createCookieFile(cookies);
   const bin = process.env.YT_DLP_BIN?.trim() || "yt-dlp";
-  const child = spawn(bin, ytDlpArgs(mediaUrl, proxy), {
+  const args = ytDlpArgs(mediaUrl, proxy);
+  if (cookieFile) args.splice(args.length - 1, 0, "--cookies", cookieFile.path);
+  const child = spawn(bin, args, {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
     env: childEnv(),
   });
+  if (cookieFile) child.once("close", () => { void cookieFile.remove(); });
 
   let stderr = "";
 

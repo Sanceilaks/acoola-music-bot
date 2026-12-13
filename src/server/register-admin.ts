@@ -51,7 +51,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
   ctx.actions.register({
     name: "saveGeneral",
-    description: "Saves bitrate and the global proxy",
+    description: "Saves bitrate, global proxy, and optional yt-dlp cookies",
     requires: Permission.MANAGE_PLUGINS,
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);

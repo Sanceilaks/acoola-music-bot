@@ -45,7 +45,7 @@ const openProviderAudio = async (
         const opened =
           plan.mode === "ydls" && plan.streamer
             ? await openYdls(plan.streamer.baseUrl, plan.streamer.headers, plan.mediaUrl, plan.proxy, child, timeout)
-            : await openYtDlp(plan.mediaUrl, plan.proxy, child, timeout);
+            : await openYtDlp(plan.mediaUrl, plan.proxy, child, timeout, config.ytDlpCookies);
 
         if (timeout.aborted && !child.aborted) {
           opened.cancel();

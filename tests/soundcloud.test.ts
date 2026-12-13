@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { access, mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defaultConfig, normalizeConfig, plansFor, publicConfig } from "../src/server/config/model";
 import { selectSource } from "../src/server/sources/registry";
-import { claimsSoundCloud, expandShortUrl, tracksFromMetadata } from "../src/server/sources/soundcloud";
+import { claimsSoundCloud, expandShortUrl, soundcloudSource, tracksFromMetadata } from "../src/server/sources/soundcloud";
 
 const track = {
   id: "293",
@@ -13,6 +16,40 @@ const track = {
 };
 
 describe("SoundCloud source", () => {
+  test("local metadata uses supplied cookies and removes its temporary jar", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "ym-sc-cookie-test-"));
+    const binary = join(directory, "yt-dlp");
+    const marker = join(directory, "cookie-path");
+    const oldBin = process.env.YT_DLP_BIN;
+    const oldMarker = process.env.YM_COOKIE_TEST_MARKER;
+    await writeFile(binary, `#!/bin/sh
+cookie=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--cookies" ]; then cookie="$2"; shift; fi
+  shift
+done
+[ -n "$cookie" ] || exit 5
+grep -q session "$cookie" || exit 6
+printf '%s' "$cookie" > "$YM_COOKIE_TEST_MARKER"
+printf '%s' '{"id":"293","title":"Flickermood","webpage_url":"https://soundcloud.com/forss/flickermood"}'
+`);
+    await chmod(binary, 0o755);
+    process.env.YT_DLP_BIN = binary;
+    process.env.YM_COOKIE_TEST_MARKER = marker;
+    try {
+      const config = defaultConfig();
+      config.ytDlpCookies = "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tFALSE\t0\tsession\tsecret\n";
+      const result = await soundcloudSource.resolve(track.webpage_url, { bitrate: "128k", config });
+      expect(result.tracks).toHaveLength(1);
+      await expect(access(await readFile(marker, "utf8"))).rejects.toThrow();
+    } finally {
+      if (oldBin === undefined) delete process.env.YT_DLP_BIN;
+      else process.env.YT_DLP_BIN = oldBin;
+      if (oldMarker === undefined) delete process.env.YM_COOKIE_TEST_MARKER;
+      else process.env.YM_COOKIE_TEST_MARKER = oldMarker;
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
   test("claims only SoundCloud links and can be selected for text searches", () => {
     expect(claimsSoundCloud(track.webpage_url)).toBe(true);
     expect(claimsSoundCloud("https://on.soundcloud.com/abc")).toBe(true);

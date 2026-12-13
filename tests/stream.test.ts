@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { looksLikeAudio, probeAudio } from "../src/server/stream/probe";
@@ -9,6 +9,45 @@ import { openYtDlp } from "../src/server/stream/ytdlp";
 import { userError, userKey } from "../src/i18n/text";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+test("local yt-dlp streaming receives a temporary cookie jar", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "ym-stream-cookie-test-"));
+  const binary = join(directory, "yt-dlp");
+  const marker = join(directory, "cookie-path");
+  const previous = process.env.YT_DLP_BIN;
+  const previousMarker = process.env.YM_COOKIE_TEST_MARKER;
+  await Bun.write(binary, `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--cookies" ]; then
+    printf '%s' "$2" > "$YM_COOKIE_TEST_MARKER"
+    grep -q session "$2" || exit 6
+  fi
+  shift
+done
+printf 'ID3'
+dd if=/dev/zero bs=1024 count=1 2>/dev/null
+`);
+  await Bun.spawn(["chmod", "+x", binary]).exited;
+  process.env.YT_DLP_BIN = binary;
+  process.env.YM_COOKIE_TEST_MARKER = marker;
+  try {
+    const opened = await openYtDlp("https://example.test/track", { kind: "direct" }, new AbortController().signal, undefined, "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tFALSE\t0\tsession\tsecret\n");
+    expect(await readFile(marker, "utf8")).toContain("ym-ytdlp-cookies-");
+    opened.cancel();
+    const cookiePath = await readFile(marker, "utf8");
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try { await access(cookiePath); } catch { break; }
+      await Bun.sleep(10);
+    }
+    await expect(access(cookiePath)).rejects.toThrow();
+  } finally {
+    if (previous === undefined) delete process.env.YT_DLP_BIN;
+    else process.env.YT_DLP_BIN = previous;
+    if (previousMarker === undefined) delete process.env.YM_COOKIE_TEST_MARKER;
+    else process.env.YM_COOKIE_TEST_MARKER = previousMarker;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 const streamOf = (chunk: Uint8Array): ReadableStream<Uint8Array> =>
   new ReadableStream({

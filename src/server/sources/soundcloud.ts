@@ -5,6 +5,7 @@ import { userError } from "../../i18n/text";
 import { createFetch, type ProxyFetch } from "../net/fetch";
 import { openProviderAudio } from "../stream/deliver";
 import { childEnv } from "../stream/ytdlp";
+import { createCookieFile } from "../stream/cookies";
 import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack } from "./types";
 
 const runFile = promisify(execFile);
@@ -236,11 +237,18 @@ const soundcloudSource: MusicSource = {
         "--proxy", proxy.kind === "direct" ? "" : proxy.endpoint, "--", url,
       ];
 
-      const { stdout } = await runFile(process.env.YT_DLP_BIN?.trim() || "yt-dlp", args, {
-        env: childEnv(),
-        timeout: count === "1" ? 20_000 : 60_000,
-        maxBuffer: 16 * 1024 * 1024,
-      });
+      const cookieFile = await createCookieFile(runtime.config.ytDlpCookies);
+      if (cookieFile) args.splice(args.length - 2, 0, "--cookies", cookieFile.path);
+      let stdout: string;
+      try {
+        ({ stdout } = await runFile(process.env.YT_DLP_BIN?.trim() || "yt-dlp", args, {
+          env: childEnv(),
+          timeout: count === "1" ? 20_000 : 60_000,
+          maxBuffer: 16 * 1024 * 1024,
+        }));
+      } finally {
+        await cookieFile?.remove();
+      }
 
       return JSON.parse(stdout) as unknown;
     };
