@@ -15,6 +15,7 @@ import {
 } from "./config/model";
 import { getConfig, updateConfig } from "./config/runtime";
 import type { TMusicContext } from "./context";
+import { exitIpCheck, streamerCheck } from "./admin/checks";
 import { proxiedFetch } from "./net/fetch";
 
 const STORAGE_KEY = "config";
@@ -28,21 +29,6 @@ const asAdmin = async (ctx: TMusicContext, userId: number): Promise<void> => {
 };
 
 const saved = (config: StoredConfig) => ({ config: publicConfig(config) });
-
-const probe = async (
-  run: () => Promise<Response>,
-): Promise<{ ok: boolean; message: ReturnType<typeof text> }> => {
-  try {
-    const response = await run();
-
-    return {
-      ok: response.status > 0 && response.status < 500,
-      message: text(response.status > 0 && response.status < 500 ? "admin.testOk" : "admin.testFailed"),
-    };
-  } catch {
-    return { ok: false, message: text("admin.testFailed") };
-  }
-};
 
 const registerAdminActions = (ctx: TMusicContext): void => {
   ctx.actions.register({
@@ -108,13 +94,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
       const effective = effectiveProxy(proxy);
 
-      if (effective.kind === "proxy" && effective.protocol !== "http" && effective.protocol !== "https") {
-        return { ok: false, message: text("admin.proxyTransport") };
-      }
-
-      return probe(() =>
-        proxiedFetch(effective, "https://example.com/", { signal: AbortSignal.timeout(8000) }),
-      );
+      return exitIpCheck((input, init) => proxiedFetch(effective, input, init), effective);
     },
   });
 
@@ -153,16 +133,10 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
       if (!streamer) return { ok: false, message: text("admin.streamerMissing") };
 
-      const headers: Record<string, string> = {};
-
-      for (const header of streamer.headers) headers[header.name] = header.value;
-
-      return probe(() =>
-        proxiedFetch({ kind: "direct" }, streamer.baseUrl, {
-          headers,
-          redirect: "manual",
-          signal: AbortSignal.timeout(8000),
-        }),
+      return streamerCheck(
+        (input, init) => proxiedFetch({ kind: "direct" }, input, init),
+        streamer.baseUrl,
+        streamer.headers,
       );
     },
   });
