@@ -134,7 +134,7 @@ const readFor = async (stream: ReadableStream<Uint8Array>, ms: number): Promise<
       const remaining = Math.max(1, deadline - Date.now());
       const result = await new Promise<
         | { kind: "timeout" }
-        | { kind: "chunk"; chunk: ReadableStreamReadResult<Uint8Array> }
+        | { kind: "chunk"; chunk: Awaited<ReturnType<typeof reader.read>> }
         | { kind: "error"; error: unknown }
       >((resolve) => {
         const timer = setTimeout(() => resolve({ kind: "timeout" }), remaining);

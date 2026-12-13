@@ -55,7 +55,7 @@ const tokenForm = (fields: Record<string, string>): string =>
     .join("&");
 
 const exchangeCode = async (
-  request: typeof fetch,
+  request: (input: string, init?: RequestInit) => Promise<Response>,
   input: { clientId: string; clientSecret: string; code: string; redirectUri: string },
 ): Promise<string> => {
   const response = await request(TOKEN_URL, {
