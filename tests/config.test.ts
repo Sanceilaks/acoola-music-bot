@@ -1,0 +1,273 @@
+import { describe, expect, test } from "bun:test";
+import {
+  applyLegacy,
+  defaultConfig,
+  deleteProxy,
+  normalizeConfig,
+  plansFor,
+  publicConfig,
+  requireAdmin,
+  resolveMetadataProxy,
+  resolveYdlsProxy,
+  resolveYtdlpProxy,
+  saveGeneral,
+  saveProvider,
+  upsertProxy,
+  upsertStreamer,
+  type StoredConfig,
+} from "../src/server/config/model";
+
+const proxy = (id: string, name: string) => ({
+  id,
+  name,
+  url: `http://${name}.example:8080/`,
+  username: "",
+  password: "",
+});
+
+const withProxies = (): StoredConfig => {
+  const config = defaultConfig();
+
+  config.proxies = [proxy("a", "A"), proxy("b", "B")];
+  config.globalProxy = "a";
+
+  return config;
+};
+
+const entry = (mode: "yt-dlp" | "ydls", ref: string, streamerId: string | null = null) => ({
+  id: `${mode}-${ref}`,
+  mode,
+  proxy: ref,
+  streamerId,
+});
+
+describe("proxy inheritance", () => {
+  test("uses the global proxy when the provider and yt-dlp inherit", () => {
+    const config = withProxies();
+
+    config.providers.youtube.streaming = [entry("yt-dlp", "inherit")];
+
+    const resolved = resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!);
+
+    expect(resolved.kind).toBe("proxy");
+    if (resolved.kind === "proxy") expect(resolved.name).toBe("A");
+  });
+
+  test("provider proxy overrides the global proxy", () => {
+    const config = withProxies();
+
+    config.providers.youtube.proxy = "b";
+    config.providers.youtube.streaming = [entry("yt-dlp", "inherit")];
+
+    const resolved = resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!);
+
+    expect(resolved.kind).toBe("proxy");
+    if (resolved.kind === "proxy") expect(resolved.name).toBe("B");
+  });
+
+  test("a streaming proxy overrides the provider proxy", () => {
+    const config = withProxies();
+
+    config.providers.youtube.proxy = "b";
+    config.providers.youtube.streaming = [entry("yt-dlp", "a")];
+
+    const resolved = resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!);
+
+    expect(resolved.kind).toBe("proxy");
+    if (resolved.kind === "proxy") expect(resolved.id).toBe("a");
+  });
+
+  test("explicit direct overrides inheritance", () => {
+    const config = withProxies();
+
+    config.providers.youtube.proxy = "b";
+    config.providers.youtube.streaming = [entry("yt-dlp", "direct")];
+
+    expect(resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!).kind).toBe("direct");
+  });
+
+  test("YDLS does not inherit the provider or global proxy", () => {
+    const config = withProxies();
+
+    config.providers.youtube.proxy = "b";
+    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/prefix", headers: [] }];
+    config.providers.youtube.streaming = [entry("ydls", "inherit", "s")];
+
+    expect(resolveYdlsProxy(config, config.providers.youtube.streaming[0]!).kind).toBe("direct");
+
+    config.providers.youtube.streaming = [entry("ydls", "a", "s")];
+
+    const resolved = resolveYdlsProxy(config, config.providers.youtube.streaming[0]!);
+
+    expect(resolved.kind).toBe("proxy");
+    if (resolved.kind === "proxy") expect(resolved.name).toBe("A");
+  });
+
+  test("Yandex direct ignores the global proxy", () => {
+    const config = withProxies();
+
+    config.providers.yandex.proxy = "direct";
+
+    expect(resolveMetadataProxy(config, "yandex").kind).toBe("direct");
+  });
+
+  test("an explicit list replaces the default and can contain two modes", () => {
+    const config = withProxies();
+
+    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/", headers: [] }];
+    const saved = saveProvider(config, {
+      id: "youtube",
+      enabled: true,
+      proxy: "inherit",
+      streaming: [entry("yt-dlp", "a"), entry("ydls", "b", "s")],
+    });
+
+    expect(plansFor(saved, "youtube", "https://www.youtube.com/watch?v=abc")).toHaveLength(2);
+    expect(publicConfig(saved).providers.find((provider) => provider.id === "youtube")?.defaultStreaming).toBe(false);
+  });
+
+  test("a missing proxy is rejected", () => {
+    const config = withProxies();
+
+    expect(() =>
+      saveProvider(config, { id: "youtube", enabled: true, proxy: "missing", streaming: null }),
+    ).toThrow(/admin\.proxyMissing/);
+  });
+
+  test("a referenced proxy cannot be deleted", () => {
+    const config = withProxies();
+
+    expect(() => deleteProxy(config, "a")).toThrow(/admin\.proxyInUse/);
+  });
+});
+
+describe("config migration and secrets", () => {
+  test("legacy settings are copied once", () => {
+    const first = applyLegacy(defaultConfig(), { token: "oauth-token", bitrate: "160k" });
+    const second = applyLegacy(first, { token: "other-token", bitrate: "96k" });
+
+    expect(first.providers.yandex.token).toBe("oauth-token");
+    expect(first.bitrate).toBe("160k");
+    expect(first.migrated).toBe(true);
+    expect(second.providers.yandex.token).toBe("oauth-token");
+    expect(second.bitrate).toBe("160k");
+  });
+
+  test("an empty password keeps the saved secret and the public view hides it", () => {
+    expect(() =>
+      upsertProxy(defaultConfig(), {
+        name: "A",
+        url: "http://user:pass@proxy.example:8080",
+      }),
+    ).toThrow(/admin\.proxyCredentials/);
+
+    const config = upsertProxy(defaultConfig(), {
+      name: "A",
+      url: "https://proxy.example:8080",
+      username: "user",
+      password: "secret",
+    });
+
+    const id = config.proxies[0]!.id;
+    const kept = upsertProxy(config, { id, name: "A", url: "https://proxy.example:8080", password: "" });
+
+    expect(kept.proxies[0]!.password).toBe("secret");
+
+    const cleared = upsertProxy(config, {
+      id,
+      name: "A",
+      url: "https://proxy.example:8080",
+      clearPassword: true,
+    });
+    const view = JSON.stringify(publicConfig(cleared));
+
+    expect(cleared.proxies[0]!.password).toBe("");
+    expect(view).not.toContain("\"password\"");
+    expect(publicConfig(kept).proxies[0]!.passwordConfigured).toBe(true);
+  });
+
+  test("admin actions require the server-side permission", () => {
+    expect(() => requireAdmin(false)).toThrow(/admin\.forbidden/);
+    expect(() => requireAdmin(true)).not.toThrow();
+  });
+
+  test("a saved YDLS token becomes one header and the value stays off the client", () => {
+    const loaded = normalizeConfig({
+      version: 1,
+      migrated: true,
+      streamers: [{ id: "s", name: "S", baseUrl: "https://ydls.example/prefix", token: "abc" }],
+    });
+
+    expect(loaded.streamers[0]?.headers).toEqual([{ name: "Authorization", value: "Bearer abc" }]);
+    expect(JSON.stringify(publicConfig(loaded))).not.toContain("abc");
+
+    const saved = upsertStreamer(loaded, {
+      id: "s",
+      name: "S",
+      baseUrl: "https://ydls.example/prefix",
+      headers: [
+        { name: "Authorization" },
+        { name: "X-Gate", value: "gate-secret" },
+      ],
+    });
+
+    expect(saved.streamers[0]?.headers).toEqual([
+      { name: "Authorization", value: "Bearer abc" },
+      { name: "X-Gate", value: "gate-secret" },
+    ]);
+    expect(JSON.stringify(publicConfig(saved))).not.toContain("gate-secret");
+    expect(() =>
+      upsertStreamer(saved, {
+        id: "s",
+        name: "S",
+        baseUrl: "https://ydls.example/prefix",
+        headers: [{ name: "Host", value: "evil.example" }],
+      }),
+    ).toThrow(/admin\.headerName/);
+  });
+
+  test("socks is stored for local yt-dlp and rejected for metadata and YDLS", () => {
+    const stored = upsertProxy(defaultConfig(), { name: "socks", url: "socks5h://127.0.0.1:1080" });
+    const id = stored.proxies[0]!.id;
+
+    expect(() => saveGeneral(stored, { bitrate: "128k", globalProxy: id })).toThrow(/admin\.proxyTransport/);
+    expect(() => saveProvider(stored, { id: "youtube", enabled: true, proxy: id })).toThrow(/admin\.proxyTransport/);
+    expect(() => upsertProxy(defaultConfig(), { name: "bad", url: "ftp://127.0.0.1:21" })).toThrow(/admin\.proxyScheme/);
+
+    const ytdlp = saveProvider(stored, {
+      id: "youtube",
+      enabled: true,
+      proxy: "direct",
+      streaming: [{ mode: "yt-dlp", proxy: id, streamerId: null }],
+    });
+    const plan = plansFor(ytdlp, "youtube", "https://www.youtube.com/watch?v=abc")[0];
+
+    expect(plan?.proxy).toMatchObject({ kind: "proxy", protocol: "socks5h" });
+    expect(JSON.stringify(publicConfig(ytdlp))).not.toContain("socks5h://user");
+
+    const withServer = upsertStreamer(stored, { name: "Y", baseUrl: "https://ydls.example/" });
+    const streamerId = withServer.streamers[0]!.id;
+
+    expect(() =>
+      saveProvider(withServer, {
+        id: "youtube",
+        enabled: true,
+        proxy: "direct",
+        streaming: [{ mode: "ydls", proxy: id, streamerId }],
+      }),
+    ).toThrow(/admin\.proxyTransport/);
+
+    let http = upsertProxy(defaultConfig(), { name: "http", url: "http://127.0.0.1:8080" });
+    const httpId = http.proxies[0]!.id;
+
+    http = saveGeneral(http, { bitrate: "128k", globalProxy: httpId });
+
+    expect(() =>
+      upsertProxy(http, { id: httpId, name: "http", url: "socks5://127.0.0.1:1080" }),
+    ).toThrow(/admin\.proxyTransport/);
+    expect(resolveMetadataProxy(http, "youtube").kind).toBe("proxy");
+    expect(resolveYdlsProxy(ytdlp, { id: "e", mode: "ydls", proxy: "direct", streamerId: null }).kind).toBe(
+      "direct",
+    );
+  });
+});

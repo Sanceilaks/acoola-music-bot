@@ -1,0 +1,902 @@
+import { userError } from "../../i18n/text";
+
+type MusicProviderId = "youtube" | "spotify" | "yandex";
+
+type ProxyRef = "inherit" | "direct" | string;
+
+type StreamMode = "yt-dlp" | "ydls";
+
+type StoredProxy = {
+  id: string;
+  name: string;
+  url: string;
+  username: string;
+  password: string;
+};
+
+type StoredHeader = {
+  name: string;
+  value: string;
+};
+
+type StoredStreamer = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  headers: StoredHeader[];
+};
+
+type StoredStreaming = {
+  id: string;
+  mode: StreamMode;
+  proxy: ProxyRef;
+  streamerId: string | null;
+};
+
+type StoredProvider = {
+  enabled: boolean;
+  proxy: ProxyRef;
+  token: string;
+  clientId: string;
+  clientSecret: string;
+  matching: boolean;
+  streaming: StoredStreaming[] | null;
+};
+
+type StoredConfig = {
+  version: 1;
+  migrated: boolean;
+  bitrate: string;
+  globalProxy: "direct" | string;
+  proxies: StoredProxy[];
+  streamers: StoredStreamer[];
+  providers: Record<MusicProviderId, StoredProvider>;
+};
+
+type ProxyProtocol = "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h";
+
+type EffectiveProxy =
+  | { kind: "direct" }
+  | { kind: "proxy"; id: string; name: string; endpoint: string; protocol: ProxyProtocol };
+
+type PublicProxy = {
+  id: string;
+  name: string;
+  url: string;
+  username: string;
+  passwordConfigured: boolean;
+};
+
+type PublicStreamer = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  headers: { name: string }[];
+};
+
+type PublicEffective =
+  | { kind: "direct" }
+  | { kind: "proxy"; id: string; name: string };
+
+type PublicStreaming = {
+  id: string;
+  mode: StreamMode;
+  proxy: ProxyRef;
+  streamerId: string | null;
+  effective: PublicEffective;
+};
+
+type PublicProvider = {
+  id: MusicProviderId;
+  enabled: boolean;
+  available: boolean;
+  proxy: ProxyRef;
+  effective: PublicEffective;
+  secretConfigured: boolean;
+  clientId: string;
+  streaming: PublicStreaming[] | null;
+  defaultStreaming: boolean;
+  matching: boolean;
+};
+
+type PublicConfig = {
+  bitrate: string;
+  globalProxy: "direct" | string;
+  globalEffective: PublicEffective;
+  proxies: PublicProxy[];
+  streamers: PublicStreamer[];
+  providers: PublicProvider[];
+};
+
+type LegacySettings = {
+  token: string;
+  bitrate: string;
+};
+
+const PROVIDER_IDS: readonly MusicProviderId[] = ["youtube", "spotify", "yandex"];
+
+const BITRATE = /^\d+(?:\.\d+)?k$/i;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const BLOCKED_HEADERS = new Set([
+  "host",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "upgrade",
+  "te",
+  "trailer",
+  "proxy-authorization",
+  "proxy-connection",
+]);
+
+const headerKey = (name: string): string => name.toLowerCase();
+
+const readableHeader = (name: string, value: string): StoredHeader | null => {
+  const trimmed = name.trim();
+
+  if (!HEADER_NAME.test(trimmed) || BLOCKED_HEADERS.has(headerKey(trimmed))) return null;
+  if (!value || /[\r\n]/.test(value) || value.length > 4096) return null;
+
+  return { name: trimmed, value };
+};
+
+const readHeaders = (entry: Record<string, unknown>): StoredHeader[] => {
+  const source = Array.isArray(entry.headers)
+    ? entry.headers.flatMap((header) => {
+        if (!isRecord(header)) return [];
+
+        const stored = readableHeader(asString(header.name), asString(header.value));
+
+        return stored ? [stored] : [];
+      })
+    : [];
+  const token = asString(entry.token).trim();
+  const migrated =
+    source.length === 0 && !Array.isArray(entry.headers) && token
+      ? readableHeader("Authorization", token.toLowerCase().startsWith("bearer ") ? token : `Bearer ${token}`)
+      : null;
+  const rows = migrated ? [migrated] : source;
+  const seen = new Set<string>();
+
+  return rows.filter((header) => {
+    const key = headerKey(header.name);
+
+    if (seen.has(key)) return false;
+
+    seen.add(key);
+
+    return true;
+  });
+};
+
+const emptyProvider = (): StoredProvider => ({
+  enabled: true,
+  proxy: "inherit",
+  token: "",
+  clientId: "",
+  clientSecret: "",
+  matching: false,
+  streaming: null,
+});
+
+const defaultConfig = (): StoredConfig => ({
+  version: 1,
+  migrated: false,
+  bitrate: "128k",
+  globalProxy: "direct",
+  proxies: [],
+  streamers: [],
+  providers: {
+    youtube: emptyProvider(),
+    spotify: emptyProvider(),
+    yandex: emptyProvider(),
+  },
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const asString = (value: unknown): string => (typeof value === "string" ? value : "");
+
+const asProxyRef = (value: unknown): ProxyRef => {
+  if (value === "inherit" || value === "direct") return value;
+  if (typeof value === "string" && value.trim()) return value.trim();
+
+  return "inherit";
+};
+
+const normalizeStreaming = (value: unknown): StoredStreaming[] | null => {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value)) return null;
+
+  return value.flatMap((entry) => {
+    if (!isRecord(entry)) return [];
+
+    const mode = entry.mode === "ydls" ? "ydls" : entry.mode === "yt-dlp" ? "yt-dlp" : null;
+
+    if (!mode || typeof entry.id !== "string" || !entry.id.trim()) return [];
+
+    return [
+      {
+        id: entry.id.trim(),
+        mode,
+        proxy: asProxyRef(entry.proxy),
+        streamerId:
+          typeof entry.streamerId === "string" && entry.streamerId.trim()
+            ? entry.streamerId.trim()
+            : null,
+      },
+    ];
+  });
+};
+
+const normalizeProvider = (value: unknown): StoredProvider => {
+  const base = emptyProvider();
+
+  if (!isRecord(value)) return base;
+
+  return {
+    enabled: value.enabled !== false,
+    proxy: asProxyRef(value.proxy),
+    token: asString(value.token),
+    clientId: asString(value.clientId).trim(),
+    clientSecret: asString(value.clientSecret),
+    matching: value.matching === true,
+    streaming: normalizeStreaming(value.streaming),
+  };
+};
+
+const normalizeConfig = (value: unknown): StoredConfig => {
+  const base = defaultConfig();
+
+  if (!isRecord(value) || value.version !== 1) return base;
+
+  const proxies = Array.isArray(value.proxies)
+    ? value.proxies.flatMap((entry) => {
+        if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id.trim()) return [];
+
+        return [
+          {
+            id: entry.id.trim(),
+            name: asString(entry.name).trim(),
+            url: asString(entry.url).trim(),
+            username: asString(entry.username),
+            password: asString(entry.password),
+          },
+        ];
+      })
+    : [];
+
+  const streamers = Array.isArray(value.streamers)
+    ? value.streamers.flatMap((entry) => {
+        if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id.trim()) return [];
+
+        return [
+          {
+            id: entry.id.trim(),
+            name: asString(entry.name).trim(),
+            baseUrl: asString(entry.baseUrl).trim(),
+            headers: readHeaders(entry),
+          },
+        ];
+      })
+    : [];
+
+  const providers = isRecord(value.providers) ? value.providers : {};
+
+  return {
+    version: 1,
+    migrated: value.migrated === true,
+    bitrate: BITRATE.test(asString(value.bitrate).trim())
+      ? asString(value.bitrate).trim().toLowerCase()
+      : "128k",
+    globalProxy:
+      value.globalProxy === "direct" || typeof value.globalProxy === "string"
+        ? value.globalProxy === "direct"
+          ? "direct"
+          : value.globalProxy.trim() || "direct"
+        : "direct",
+    proxies,
+    streamers,
+    providers: {
+      youtube: normalizeProvider(providers.youtube),
+      spotify: normalizeProvider(providers.spotify),
+      yandex: normalizeProvider(providers.yandex),
+    },
+  };
+};
+
+const applyLegacy = (config: StoredConfig, legacy: LegacySettings): StoredConfig => {
+  if (config.migrated) return config;
+
+  const next = normalizeConfig(config);
+  const token = legacy.token.trim();
+  const bitrate = legacy.bitrate.trim();
+
+  if (!next.providers.yandex.token && token) {
+    next.providers.yandex.token = token;
+  }
+
+  if (BITRATE.test(bitrate)) {
+    next.bitrate = bitrate.toLowerCase();
+  }
+
+  next.migrated = true;
+
+  return next;
+};
+
+const assertBitrate = (bitrate: string): string => {
+  const trimmed = bitrate.trim().toLowerCase();
+
+  if (!BITRATE.test(trimmed)) throw userError("admin.invalidBitrate");
+
+  return trimmed;
+};
+
+const PROXY_PROTOCOLS = new Set<ProxyProtocol>([
+  "http",
+  "https",
+  "socks4",
+  "socks4a",
+  "socks5",
+  "socks5h",
+]);
+
+const parseUrl = (raw: string, key: "admin.proxyUrl" | "admin.streamerUrl"): URL => {
+  try {
+    return new URL(raw.trim());
+  } catch {
+    throw userError(key);
+  }
+};
+
+const proxyProtocol = (raw: string): ProxyProtocol => {
+  const protocol = parseUrl(raw, "admin.proxyUrl").protocol.slice(0, -1).toLowerCase();
+
+  if (!PROXY_PROTOCOLS.has(protocol as ProxyProtocol)) throw userError("admin.proxyScheme");
+
+  return protocol as ProxyProtocol;
+};
+
+const jsProxyProtocol = (protocol: ProxyProtocol): boolean =>
+  protocol === "http" || protocol === "https";
+
+const assertProxyUrl = (raw: string): URL => {
+  const url = parseUrl(raw, "admin.proxyUrl");
+
+  proxyProtocol(url.toString());
+
+  if (url.username || url.password) throw userError("admin.proxyCredentials");
+  if (!url.hostname) throw userError("admin.proxyUrl");
+
+  return url;
+};
+
+const assertStreamerUrl = (raw: string): URL => {
+  const url = parseUrl(raw, "admin.streamerUrl");
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw userError("admin.streamerUrl");
+  if (url.username || url.password) throw userError("admin.proxyCredentials");
+  if (!url.hostname) throw userError("admin.streamerUrl");
+
+  return url;
+};
+
+const requireJsProxy = (proxy: EffectiveProxy): EffectiveProxy => {
+  if (proxy.kind === "proxy" && !jsProxyProtocol(proxy.protocol)) {
+    throw userError("admin.proxyTransport");
+  }
+
+  return proxy;
+};
+
+const publicUrl = (raw: string): string => {
+  const url = new URL(raw);
+
+  url.username = "";
+  url.password = "";
+
+  return url.toString();
+};
+
+const proxyEndpoint = (proxy: StoredProxy): string => {
+  const url = new URL(proxy.url);
+
+  url.username = "";
+  url.password = "";
+
+  if (proxy.username) url.username = proxy.username;
+  if (proxy.password) url.password = proxy.password;
+
+  return url.toString();
+};
+
+const findProxy = (config: StoredConfig, id: string): StoredProxy | undefined =>
+  config.proxies.find((proxy) => proxy.id === id);
+
+const effectiveProxy = (proxy: StoredProxy): EffectiveProxy => ({
+  kind: "proxy",
+  id: proxy.id,
+  name: proxy.name,
+  endpoint: proxyEndpoint(proxy),
+  protocol: proxyProtocol(proxy.url),
+});
+
+const namedProxy = (config: StoredConfig, id: string): EffectiveProxy => {
+  const proxy = findProxy(config, id);
+
+  if (!proxy) throw userError("admin.proxyMissing");
+
+  return effectiveProxy(proxy);
+};
+
+const resolveGlobal = (config: StoredConfig): EffectiveProxy =>
+  requireJsProxy(
+    config.globalProxy === "direct" ? { kind: "direct" } : namedProxy(config, config.globalProxy),
+  );
+
+const resolveChain = (config: StoredConfig, ref: ProxyRef, fallback: EffectiveProxy): EffectiveProxy => {
+  if (ref === "direct") return { kind: "direct" };
+  if (ref === "inherit") return fallback;
+
+  return namedProxy(config, ref);
+};
+
+const resolveMetadataProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy =>
+  requireJsProxy(resolveChain(config, config.providers[provider].proxy, resolveGlobal(config)));
+
+const resolveYtdlpProxy = (
+  config: StoredConfig,
+  provider: MusicProviderId,
+  entry: StoredStreaming,
+): EffectiveProxy => {
+  if (entry.proxy === "inherit") return resolveMetadataProxy(config, provider);
+  if (entry.proxy === "direct") return { kind: "direct" };
+
+  return namedProxy(config, entry.proxy);
+};
+
+const resolveYdlsProxy = (config: StoredConfig, entry: StoredStreaming): EffectiveProxy => {
+  if (entry.proxy === "inherit" || entry.proxy === "direct") return { kind: "direct" };
+
+  return requireJsProxy(namedProxy(config, entry.proxy));
+};
+
+const resolveEntryProxy = (
+  config: StoredConfig,
+  provider: MusicProviderId,
+  entry: StoredStreaming,
+): EffectiveProxy =>
+  entry.mode === "ydls"
+    ? resolveYdlsProxy(config, entry)
+    : resolveYtdlpProxy(config, provider, entry);
+
+const toPublicEffective = (proxy: EffectiveProxy): PublicEffective =>
+  proxy.kind === "direct" ? { kind: "direct" } : { kind: "proxy", id: proxy.id, name: proxy.name };
+
+const defaultStreaming = (): StoredStreaming[] => [
+  { id: "default-ytdlp", mode: "yt-dlp", proxy: "inherit", streamerId: null },
+];
+
+const streamingEntries = (provider: StoredProvider): StoredStreaming[] =>
+  provider.streaming ?? defaultStreaming();
+
+const usesDefaultStreaming = (provider: StoredProvider): boolean => provider.streaming === null;
+
+const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boolean => {
+  if (!provider.enabled) return false;
+  if (id === "yandex") return provider.token.trim().length > 0;
+  if (id === "spotify") {
+    return (
+      provider.clientId.trim().length > 0 &&
+      provider.clientSecret.trim().length > 0 &&
+      provider.matching
+    );
+  }
+
+  return true;
+};
+
+const publicConfig = (config: StoredConfig): PublicConfig => ({
+  bitrate: config.bitrate,
+  globalProxy: config.globalProxy,
+  globalEffective: toPublicEffective(resolveGlobal(config)),
+  proxies: config.proxies.map((proxy) => ({
+    id: proxy.id,
+    name: proxy.name,
+    url: publicUrl(proxy.url),
+    username: proxy.username,
+    passwordConfigured: proxy.password.length > 0,
+  })),
+  streamers: config.streamers.map((streamer) => ({
+    id: streamer.id,
+    name: streamer.name,
+    baseUrl: streamer.baseUrl,
+    headers: streamer.headers.map((header) => ({ name: header.name })),
+  })),
+  providers: PROVIDER_IDS.map((id) => {
+    const provider = config.providers[id];
+    const entries = id === "yandex" ? null : streamingEntries(provider);
+
+    return {
+      id,
+      enabled: provider.enabled,
+      available: providerAvailable(id, provider),
+      proxy: provider.proxy,
+      effective: toPublicEffective(resolveMetadataProxy(config, id)),
+      secretConfigured:
+        id === "yandex"
+          ? provider.token.trim().length > 0
+          : id === "spotify"
+            ? provider.clientSecret.length > 0
+            : false,
+      clientId: id === "spotify" ? provider.clientId : "",
+      streaming:
+        entries?.map((entry) => ({
+          id: entry.id,
+          mode: entry.mode,
+          proxy: entry.mode === "ydls" && entry.proxy === "inherit" ? "direct" : entry.proxy,
+          streamerId: entry.streamerId,
+          effective: toPublicEffective(resolveEntryProxy(config, id, entry)),
+        })) ?? null,
+      defaultStreaming: id !== "yandex" && usesDefaultStreaming(provider),
+      matching: id === "spotify" ? provider.matching : false,
+    };
+  }),
+});
+
+const availability = (config: StoredConfig): Record<MusicProviderId, boolean> => ({
+  youtube: providerAvailable("youtube", config.providers.youtube),
+  spotify: providerAvailable("spotify", config.providers.spotify),
+  yandex: providerAvailable("yandex", config.providers.yandex),
+});
+
+const proxyReferencedBy = (config: StoredConfig, id: string): boolean => {
+  if (config.globalProxy === id) return true;
+
+  return PROVIDER_IDS.some((providerId) => {
+    const provider = config.providers[providerId];
+
+    if (provider.proxy === id) return true;
+
+    return (provider.streaming ?? []).some((entry) => entry.proxy === id);
+  });
+};
+
+const streamerReferencedBy = (config: StoredConfig, id: string): boolean =>
+  PROVIDER_IDS.some((providerId) =>
+    (config.providers[providerId].streaming ?? []).some(
+      (entry) => entry.mode === "ydls" && entry.streamerId === id,
+    ),
+  );
+
+const assertProxyDeletable = (config: StoredConfig, id: string): void => {
+  if (!findProxy(config, id)) throw userError("admin.proxyMissing");
+  if (proxyReferencedBy(config, id)) throw userError("admin.proxyInUse");
+};
+
+const assertStreamerDeletable = (config: StoredConfig, id: string): void => {
+  if (!config.streamers.some((streamer) => streamer.id === id)) {
+    throw userError("admin.streamerMissing");
+  }
+
+  if (streamerReferencedBy(config, id)) throw userError("admin.streamerInUse");
+};
+
+const assertSelectable = (config: StoredConfig, id: string, transport: "js" | "any"): void => {
+  const proxy = findProxy(config, id);
+
+  if (!proxy) throw userError("admin.proxyMissing");
+  if (transport === "js" && !jsProxyProtocol(proxyProtocol(proxy.url))) {
+    throw userError("admin.proxyTransport");
+  }
+};
+
+const assertProxyRefs = (config: StoredConfig): void => {
+  if (config.globalProxy !== "direct") assertSelectable(config, config.globalProxy, "js");
+
+  for (const providerId of PROVIDER_IDS) {
+    const provider = config.providers[providerId];
+
+    if (provider.proxy !== "inherit" && provider.proxy !== "direct") {
+      assertSelectable(config, provider.proxy, "js");
+    }
+
+    for (const entry of provider.streaming ?? []) {
+      if (entry.proxy !== "inherit" && entry.proxy !== "direct") {
+        assertSelectable(config, entry.proxy, entry.mode === "yt-dlp" ? "any" : "js");
+      }
+
+      if (entry.mode === "ydls") {
+        if (!entry.streamerId || !config.streamers.some((streamer) => streamer.id === entry.streamerId)) {
+          throw userError("admin.streamerMissing");
+        }
+      }
+    }
+  }
+};
+
+const keepSecret = (next: string | undefined, clear: boolean | undefined, current: string): string => {
+  if (clear) return "";
+  if (next === undefined || next === "") return current;
+
+  return next;
+};
+
+const newId = (): string => crypto.randomUUID();
+
+type ProxyInput = {
+  id?: string;
+  name: string;
+  url: string;
+  username?: string;
+  password?: string;
+  clearPassword?: boolean;
+};
+
+const upsertProxy = (config: StoredConfig, input: ProxyInput): StoredConfig => {
+  const name = input.name.trim();
+  const url = assertProxyUrl(input.url);
+
+  if (!name) throw userError("admin.proxyName");
+
+  const next = normalizeConfig(structuredClone(config));
+  const existing = input.id ? findProxy(next, input.id) : undefined;
+
+  if (input.id && !existing) throw userError("admin.proxyMissing");
+
+  const stored: StoredProxy = {
+    id: existing?.id ?? newId(),
+    name,
+    url: publicUrl(url.toString()),
+    username: input.username?.trim() ?? existing?.username ?? "",
+    password: keepSecret(input.password, input.clearPassword, existing?.password ?? ""),
+  };
+
+  next.proxies = existing
+    ? next.proxies.map((proxy) => (proxy.id === stored.id ? stored : proxy))
+    : [...next.proxies, stored];
+
+  assertProxyRefs(next);
+
+  return next;
+};
+
+type HeaderInput = {
+  name: string;
+  value?: string;
+  clear?: boolean;
+};
+
+type StreamerInput = {
+  id?: string;
+  name: string;
+  baseUrl: string;
+  headers?: HeaderInput[];
+};
+
+const mergeHeaders = (existing: StoredHeader[], input: HeaderInput[] | undefined): StoredHeader[] => {
+  if (input === undefined) return existing;
+  if (input.length > 16) throw userError("admin.headerLimit");
+
+  const seen = new Set<string>();
+  const merged: StoredHeader[] = [];
+
+  for (const header of input) {
+    if (header.clear) continue;
+
+    const name = header.name.trim();
+
+    if (!HEADER_NAME.test(name) || BLOCKED_HEADERS.has(headerKey(name))) {
+      throw userError("admin.headerName");
+    }
+
+    const key = headerKey(name);
+
+    if (seen.has(key)) throw userError("admin.headerDuplicate");
+
+    seen.add(key);
+
+    const previous = existing.find((item) => headerKey(item.name) === key);
+    const raw = header.value ?? "";
+    const value = raw === "" ? (previous?.value ?? "") : raw;
+
+    if (!value || /[\r\n]/.test(value) || value.length > 4096) {
+      throw userError("admin.headerValue");
+    }
+
+    merged.push({ name, value });
+  }
+
+  return merged;
+};
+
+const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfig => {
+  const name = input.name.trim();
+
+  if (!name) throw userError("admin.streamerName");
+
+  const url = assertStreamerUrl(input.baseUrl);
+  const next = normalizeConfig(structuredClone(config));
+  const existing = input.id ? next.streamers.find((streamer) => streamer.id === input.id) : undefined;
+
+  if (input.id && !existing) throw userError("admin.streamerMissing");
+
+  const stored: StoredStreamer = {
+    id: existing?.id ?? newId(),
+    name,
+    baseUrl: publicUrl(url.toString()),
+    headers: mergeHeaders(existing?.headers ?? [], input.headers),
+  };
+
+  next.streamers = existing
+    ? next.streamers.map((streamer) => (streamer.id === stored.id ? stored : streamer))
+    : [...next.streamers, stored];
+
+  return next;
+};
+
+const deleteProxy = (config: StoredConfig, id: string): StoredConfig => {
+  assertProxyDeletable(config, id);
+
+  const next = normalizeConfig(structuredClone(config));
+
+  next.proxies = next.proxies.filter((proxy) => proxy.id !== id);
+
+  return next;
+};
+
+const deleteStreamer = (config: StoredConfig, id: string): StoredConfig => {
+  assertStreamerDeletable(config, id);
+
+  const next = normalizeConfig(structuredClone(config));
+
+  next.streamers = next.streamers.filter((streamer) => streamer.id !== id);
+
+  return next;
+};
+
+type StreamingInput = {
+  id?: string;
+  mode: StreamMode;
+  proxy: ProxyRef;
+  streamerId?: string | null;
+};
+
+type ProviderInput = {
+  id: MusicProviderId;
+  enabled: boolean;
+  proxy: ProxyRef;
+  token?: string;
+  clearToken?: boolean;
+  clientId?: string;
+  clientSecret?: string;
+  clearClientSecret?: boolean;
+  matching?: boolean;
+  streaming?: StreamingInput[] | null;
+};
+
+const saveGeneral = (
+  config: StoredConfig,
+  input: { bitrate: string; globalProxy: "direct" | string },
+): StoredConfig => {
+  const next = normalizeConfig(structuredClone(config));
+
+  next.bitrate = assertBitrate(input.bitrate);
+  next.globalProxy = input.globalProxy;
+  assertProxyRefs(next);
+
+  return next;
+};
+
+const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig => {
+  const next = normalizeConfig(structuredClone(config));
+  const current = next.providers[input.id];
+
+  current.enabled = input.enabled;
+  current.proxy = input.proxy;
+
+  if (input.id === "yandex") {
+    current.token = keepSecret(input.token, input.clearToken, current.token);
+  }
+
+  if (input.id === "spotify") {
+    if (input.clientId !== undefined) current.clientId = input.clientId.trim();
+
+    current.clientSecret = keepSecret(input.clientSecret, input.clearClientSecret, current.clientSecret);
+    current.matching = input.matching === true;
+  }
+
+  if (input.id !== "yandex") {
+    current.streaming =
+      input.streaming === null || input.streaming === undefined
+        ? input.streaming === null
+          ? null
+          : current.streaming
+        : input.streaming.map((entry) => ({
+            id: entry.id?.trim() || newId(),
+            mode: entry.mode === "ydls" ? "ydls" : "yt-dlp",
+            proxy: entry.mode === "ydls" && entry.proxy === "inherit" ? "direct" : asProxyRef(entry.proxy),
+            streamerId: entry.mode === "ydls" ? entry.streamerId?.trim() || null : null,
+          }));
+  }
+
+  assertProxyRefs(next);
+
+  return next;
+};
+
+const requireAdmin = (allowed: boolean): void => {
+  if (!allowed) throw userError("admin.forbidden");
+};
+
+type StreamingPlan = {
+  id: string;
+  mode: StreamMode;
+  proxy: EffectiveProxy;
+  mediaUrl: string;
+  streamer: { baseUrl: string; headers: StoredHeader[] } | null;
+};
+
+const plansFor = (
+  config: StoredConfig,
+  provider: "youtube" | "spotify",
+  mediaUrl: string,
+): StreamingPlan[] =>
+  streamingEntries(config.providers[provider]).map((entry) => ({
+    id: entry.id,
+    mode: entry.mode,
+    proxy: resolveEntryProxy(config, provider, entry),
+    mediaUrl,
+    streamer:
+      entry.mode === "ydls"
+        ? (() => {
+            const streamer = config.streamers.find((item) => item.id === entry.streamerId);
+
+            if (!streamer) throw userError("admin.streamerMissing");
+
+            return { baseUrl: streamer.baseUrl, headers: streamer.headers };
+          })()
+        : null,
+  }));
+
+export type {
+  EffectiveProxy,
+  LegacySettings,
+  ProxyProtocol,
+  MusicProviderId,
+  ProviderInput,
+  ProxyInput,
+  PublicConfig,
+  PublicEffective,
+  StoredConfig,
+  StoredProxy,
+  StoredStreamer,
+  StreamerInput,
+  StreamingPlan,
+};
+export {
+  applyLegacy,
+  availability,
+  defaultConfig,
+  deleteProxy,
+  deleteStreamer,
+  effectiveProxy,
+  normalizeConfig,
+  plansFor,
+  providerAvailable,
+  proxyEndpoint,
+  publicConfig,
+  requireAdmin,
+  resolveEntryProxy,
+  resolveGlobal,
+  resolveMetadataProxy,
+  resolveYdlsProxy,
+  resolveYtdlpProxy,
+  saveGeneral,
+  saveProvider,
+  upsertProxy,
+  upsertStreamer,
+};
