@@ -38,6 +38,9 @@ const noticeOf = (error: unknown): UserText => {
   return text("error.generic");
 };
 
+const continueAfterFailedStart = (queued: number, failures: number): boolean =>
+  queued > 0 && failures < FAST_FAIL_LIMIT;
+
 const scheduleTrackEnd = (
   ctx: TMusicContext,
   channelId: number,
@@ -63,6 +66,7 @@ const startMusicStream = async (
   channelId: number,
   track: QueueItem,
   options: PlaybackSettings,
+  failedStarts = 0,
 ): Promise<UserText> => {
   const state = getState(channelId);
 
@@ -250,12 +254,23 @@ const startMusicStream = async (
       return cancelStart(spawned);
     }
 
-    state.endAction = "stop";
+    if (state.ffmpegEpoch === generation) state.ffmpegEpoch += 1;
+
     state.currentTrack = null;
     state.playbackStartedAtEpochMs = null;
+    state.fastFails = failedStarts + 1;
+    ctx.logger.error("Playback did not start", describeError(error));
+
+    const nextItem = continueAfterFailedStart(state.queue.length, state.fastFails)
+      ? takeNextFromQueue(channelId)
+      : null;
+
     state.playbackError = noticeOf(error);
     releaseOwnedResources(ctx, channelId, state);
-    ctx.logger.error("Playback did not start", describeError(error));
+
+    if (nextItem) return startMusicStream(ctx, channelId, nextItem, options, state.fastFails);
+
+    state.endAction = "stop";
     throw error;
   } finally {
     clearInterval(watchAbort);
@@ -523,33 +538,20 @@ const queueOrStart = async (
     if (intro) {
       for (const track of tracks) enqueueTrack(channelId, track, invokerUserId);
 
-      try {
-        const started = await startMusicStream(ctx, channelId, intro, options);
+      const started = await startMusicStream(ctx, channelId, intro, options);
+      const label = String(started.params?.label ?? "");
 
-        return text("now.withNext", {
-          label: String(started.params?.label ?? ""),
-          next: first.label,
-          count: Math.max(0, tracks.length - 1),
-        });
-      } catch (error) {
-        ctx.logger.error(
-          "Intro failed, starting the requested track",
-          describeError(error),
-        );
-
-        const nextItem = takeNextFromQueue(channelId);
-
-        if (!nextItem) throw error;
-
-        const started = await startMusicStream(ctx, channelId, nextItem, options);
-
-        return tracks.length === 1
-          ? started
-          : text("now.withMore", {
-              label: String(started.params?.label ?? ""),
-              count: tracks.length - 1,
-            });
+      if (label !== intro.label) {
+        return state.queue.length > 0
+          ? text("now.withMore", { label, count: state.queue.length })
+          : started;
       }
+
+      return text("now.withNext", {
+        label,
+        next: first.label,
+        count: Math.max(0, tracks.length - 1),
+      });
     }
   }
 
@@ -572,6 +574,7 @@ const queueOrStart = async (
 
 export {
   consumeSkips,
+  continueAfterFailedStart,
   formatClock,
   queueOrStart,
   retireLivePlayback,
