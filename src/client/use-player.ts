@@ -1,10 +1,11 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
 import { useCallback, useEffect, useState } from "react";
-import type { PlayerActionResponse, PlayerStateSnapshot, TSharkord } from "../contract";
+import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
   currentSong: null,
+  currentProvider: null,
   currentLabelKey: null,
   currentPreview: false,
   currentInvokerUserId: null,
@@ -75,6 +76,12 @@ const usePlayer = () => {
   const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
   const [error, setError] = useState("");
   const [isBusy, setIsBusy] = useState(false);
+  const [availability, setAvailability] = useState<ProviderAvailability>({
+    youtube: true,
+    spotify: false,
+    yandex: true,
+  });
+  const [source, setSource] = useState<MusicSourceId>("yandex");
 
   usePush<TSharkord>(({ channelId, player: pushedPlayer }) => {
     if (channelId !== currentVoiceChannelId || !pushedPlayer) return;
@@ -92,6 +99,22 @@ const usePlayer = () => {
     }
 
     let cancelled = false;
+
+    callAction("getProviderAvailability")
+      .then((next) => {
+        if (cancelled) return;
+
+        setAvailability(next);
+        setSource((current) => {
+          if (next[current]) return current;
+          if (next.yandex) return "yandex";
+          if (next.youtube) return "youtube";
+          if (next.spotify) return "spotify";
+
+          return current;
+        });
+      })
+      .catch(() => {});
 
     callAction("getPlayerState")
       .then((state) => {
@@ -137,8 +160,11 @@ const usePlayer = () => {
     error,
     isBusy,
     isDisconnected: !currentVoiceChannelId,
+    availability,
     play: (query: string) =>
-      run(() => callAction("playMusic", { query, source: "yandex" })),
+      run(() => callAction("playMusic", { query, source })),
+    setSource,
+    source,
     player,
     progressPercent,
     remove: (position: number) =>

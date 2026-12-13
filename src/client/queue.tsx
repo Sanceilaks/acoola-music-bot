@@ -1,4 +1,5 @@
 import type { PlayerQueueEntry } from "../contract";
+import { providerById } from "./providers";
 import { usePluginT } from "./i18n";
 import { CloseIcon, PlayIcon } from "./icons";
 import { useUserName } from "./store";
@@ -27,6 +28,9 @@ const QueueRow = ({
     <li className="ym-row">
       <div className="ym-row-lead">
         <span className="ym-row-num">{item.position}</span>
+        {item.provider !== "local" ? (
+          <span className="ym-sr">{t(providerById(item.provider).labelKey)}</span>
+        ) : null}
         <button
           type="button"
           className="ym-ctrl ym-row-play"

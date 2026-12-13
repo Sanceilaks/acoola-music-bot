@@ -1,0 +1,65 @@
+import type { MusicSourceId } from "../contract";
+
+type ProviderAccent = {
+  id: MusicSourceId;
+  accent: string;
+  ink: string;
+  labelKey: "provider.youtube" | "provider.spotify" | "provider.yandex";
+  searchKey: "player.searchYouTube" | "player.searchSpotify" | "player.searchYandex";
+};
+
+const PROVIDERS: readonly ProviderAccent[] = [
+  {
+    id: "youtube",
+    accent: "#FF0033",
+    ink: "#ffffff",
+    labelKey: "provider.youtube",
+    searchKey: "player.searchYouTube",
+  },
+  {
+    id: "spotify",
+    accent: "#1ED760",
+    ink: "#000000",
+    labelKey: "provider.spotify",
+    searchKey: "player.searchSpotify",
+  },
+  {
+    id: "yandex",
+    accent: "#FFDB4D",
+    ink: "#000000",
+    labelKey: "provider.yandex",
+    searchKey: "player.searchYandex",
+  },
+];
+
+const providerById = (id: string | null | undefined): ProviderAccent =>
+  PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[2]!;
+
+const washOf = (accent: string): string => {
+  const value = Number.parseInt(accent.slice(1), 16);
+  const channel = (shift: number): string =>
+    Math.round(((value >> shift) & 255) * 0.1 + 0x12 * 0.9)
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${channel(16)}${channel(8)}${channel(0)}`;
+};
+
+const accentVars = (
+  searchId: MusicSourceId,
+  playingId: string | null,
+): Record<string, string> => {
+  const search = providerById(searchId);
+  const playing = playingId ? providerById(playingId) : null;
+
+  return {
+    "--ym-search": search.accent,
+    "--ym-search-ink": search.ink,
+    "--ym-wash": washOf(search.accent),
+    "--ym-play": playing?.accent ?? "#ffffff",
+    "--ym-tab": String(Math.max(0, PROVIDERS.findIndex((provider) => provider.id === search.id))),
+  };
+};
+
+export { PROVIDERS, accentVars, providerById };
+export type { ProviderAccent };

@@ -7,6 +7,7 @@ import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from ".
 import { Queue } from "./queue";
 import { useUserName } from "./store";
 import { panelStyle } from "./styles";
+import { PROVIDERS, accentVars, providerById } from "./providers";
 import { formatDuration, usePlayer } from "./use-player";
 
 
@@ -28,6 +29,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
     remove,
     seek,
     skip,
+    source,
     stop,
   } = controller;
   const [query, setQuery] = useState("");
@@ -37,7 +39,9 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
   const addedBy = useUserName(player.currentInvokerUserId);
   const isPlaying = player.streamActive;
   const isLoading = player.streamStarting;
-  const canSubmit = query.trim() !== "" && !isBusy && can.play;
+  const selected = providerById(source);
+  const playing = providerById(player.currentProvider);
+  const canSubmit = query.trim() !== "" && !isBusy && can.play && controller.availability[source];
   const duration = player.currentTrackDurationSeconds;
   const canSeek =
     isPlaying && !isBusy && can.seek && duration !== null && duration > 0;
@@ -86,14 +90,35 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
       : t("player.silence");
 
   return (
-    <div className="ym-panel">
+    <div className="ym-panel" style={accentVars(source, player.currentProvider)}>
+      <div className="ym-providers" role="tablist" aria-label={t("player.providerLabel")}>
+        <span className="ym-provider-glide" aria-hidden="true" />
+        {PROVIDERS.map((provider) => {
+          const enabled = controller.availability[provider.id];
+
+          return (
+            <button
+              key={provider.id}
+              type="button"
+              role="tab"
+              className="ym-provider"
+              aria-selected={source === provider.id}
+              aria-disabled={!enabled}
+              disabled={!enabled}
+              onClick={() => controller.setSource(provider.id)}
+            >
+              {t(provider.labelKey)}
+            </button>
+          );
+        })}
+      </div>
       <div className="ym-search">
         <div className="ym-search-field">
           <SearchIcon />
           <input
             className="ym-search-input"
             value={query}
-            placeholder={t("player.search")}
+            placeholder={t(selected.searchKey)}
             aria-label={t("player.searchLabel")}
             disabled={!can.play}
             onChange={(event) => setQuery(event.target.value)}
@@ -134,7 +159,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
             {player.paused
               ? t("player.paused")
               : isPlaying
-                ? t("player.nowPlaying")
+                ? t("player.playingFrom", { provider: t(playing.labelKey) })
                 : t("player.silence")}
           </div>
           <div className="ym-title">
@@ -284,7 +309,7 @@ const Player = memo(() => {
             variant="ghost"
             size="icon"
             aria-label={t("player.open")}
-            style={{ position: "relative" }}
+            style={{ position: "relative", ...accentVars(controller.source, controller.player.currentProvider) }}
           >
             <img
               src={yandexIconUrl}
@@ -294,12 +319,24 @@ const Player = memo(() => {
               draggable={false}
               style={{ display: "block", objectFit: "contain" }}
             />
-            {controller.player.streamActive ? <span className="ym-dot" /> : null}
+            {controller.player.streamActive ? (
+              <span className="ym-dot">
+                <span className="ym-sr">
+                  {t("player.playingFrom", {
+                    provider: t(providerById(controller.player.currentProvider).labelKey),
+                  })}
+                </span>
+              </span>
+            ) : null}
           </Button>
         </PopoverTrigger>
       </Tooltip>
 
-      <PopoverContent align="end" style={panelStyle}>
+      <PopoverContent
+        align="end"
+        className="ym-popover"
+        style={{ ...panelStyle, ...accentVars(controller.source, controller.player.currentProvider) }}
+      >
         <PlayerPanel controller={controller} />
       </PopoverContent>
     </Popover>
