@@ -47,55 +47,91 @@ const openYdls = async (
   mediaUrl: string,
   proxy: EffectiveProxy,
   signal: AbortSignal,
+  deadline?: AbortSignal,
 ): Promise<ProbedBody> => {
   let current = buildYdlsUrl(baseUrl, mediaUrl);
   const started = current;
   let forwardCustom = true;
+  let settled = false;
+  const attempt = new AbortController();
 
-  const aborted = (): Error => {
-    if (!isDeadline(signal)) return userError("stream.cancelled");
-
-    return userError("stream.timeout", { detail: "YDLS did not answer before the start deadline" });
+  const stopAttempt = (): void => {
+    if (!attempt.signal.aborted) attempt.abort(signal.aborted ? signal.reason : deadline?.reason);
   };
 
-  for (let hop = 0; hop < 4; hop += 1) {
-    if (signal.aborted) throw aborted();
+  const onParent = (): void => stopAttempt();
 
-    const response = await proxiedFetch(proxy, current, {
-      signal,
-      headers: requestHeaders(customHeaders, forwardCustom),
-      redirect: "manual",
-    }).catch((error: unknown) => {
-      if (signal.aborted) throw aborted();
+  const onDeadline = (): void => {
+    if (!settled) stopAttempt();
+  };
 
-      const detail = technicalDetail(error);
+  if (signal.aborted) stopAttempt();
+  else signal.addEventListener("abort", onParent, { once: true });
 
-      throw detail ? userError("stream.invalid", { detail }) : error;
-    });
+  if (deadline?.aborted) onDeadline();
+  else deadline?.addEventListener("abort", onDeadline, { once: true });
 
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location");
-
-      if (!location) throw userError("stream.invalid", { detail: `HTTP ${response.status} redirect without Location` });
-
-      const next = new URL(location, current).toString();
-
-      if (!sameOrigin(started, next)) forwardCustom = false;
-
-      current = next;
-      continue;
+  const aborted = (): Error => {
+    if (isDeadline(signal) || (deadline?.aborted && !signal.aborted)) {
+      return userError("stream.timeout", { detail: "YDLS did not answer before the start deadline" });
     }
 
-    if (!response.ok || !response.body) {
-      const body = response.body ? redactSecrets(await response.text()).slice(0, 180) : "";
+    return userError("stream.cancelled");
+  };
 
-      throw userError("stream.invalid", { detail: redactSecrets(`HTTP ${response.status} ${body}`).slice(0, 400) });
+  try {
+    for (let hop = 0; hop < 4; hop += 1) {
+      if (attempt.signal.aborted) throw aborted();
+
+      const response = await proxiedFetch(proxy, current, {
+        signal: attempt.signal,
+        headers: requestHeaders(customHeaders, forwardCustom),
+        redirect: "manual",
+      }).catch((error: unknown) => {
+        if (attempt.signal.aborted) throw aborted();
+
+        const detail = technicalDetail(error);
+
+        throw detail ? userError("stream.invalid", { detail }) : error;
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+
+        if (!location) throw userError("stream.invalid", { detail: `HTTP ${response.status} redirect without Location` });
+
+        const next = new URL(location, current).toString();
+
+        if (!sameOrigin(started, next)) forwardCustom = false;
+
+        current = next;
+        continue;
+      }
+
+      if (!response.ok || !response.body) {
+        const body = response.body ? redactSecrets(await response.text()).slice(0, 180) : "";
+
+        throw userError("stream.invalid", { detail: redactSecrets(`HTTP ${response.status} ${body}`).slice(0, 400) });
+      }
+
+      const body = await probeAudio(response.body, attempt.signal);
+
+      settled = true;
+      deadline?.removeEventListener("abort", onDeadline);
+
+      return body;
     }
 
-    return probeAudio(response.body, signal);
+    throw userError("stream.invalid");
+  } catch (error) {
+    settled = true;
+    deadline?.removeEventListener("abort", onDeadline);
+    signal.removeEventListener("abort", onParent);
+
+    if (!attempt.signal.aborted) attempt.abort();
+
+    throw error;
   }
-
-  throw userError("stream.invalid");
 };
 
 export { buildYdlsUrl, openYdls };

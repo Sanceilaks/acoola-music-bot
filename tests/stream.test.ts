@@ -216,6 +216,108 @@ describe("stream deadline", () => {
     }
   });
 
+  test("a start deadline does not cut audio that already started", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "ym-ytdlp-"));
+    const file = join(directory, "yt-dlp");
+
+    await Bun.write(
+      file,
+      "#!/bin/sh\nprintf 'ID3'\ndd if=/dev/zero bs=61 count=1 2>/dev/null\ni=0\nwhile [ \"$i\" -lt 40 ]; do\n  dd if=/dev/zero bs=200 count=1 2>/dev/null\n  i=$((i + 1))\n  sleep 0.05\ndone\n",
+    );
+    await Bun.spawn(["chmod", "+x", file]).exited;
+
+    const previous = process.env.YT_DLP_BIN;
+
+    process.env.YT_DLP_BIN = file;
+
+    const parent = new AbortController();
+
+    try {
+      const opened = await openYtDlp(
+        "https://www.youtube.com/watch?v=abc",
+        { kind: "direct" },
+        parent.signal,
+        AbortSignal.timeout(80),
+      );
+
+      await Bun.sleep(250);
+
+      const reader = opened.stream.getReader();
+      let total = 0;
+      const readUntil = Date.now() + 500;
+
+      while (total < 1200 && Date.now() < readUntil) {
+        const chunk = await reader.read();
+
+        if (chunk.done) break;
+
+        total += chunk.value?.byteLength ?? 0;
+      }
+
+      expect(total).toBeGreaterThan(1200);
+      opened.cancel();
+    } finally {
+      if (previous === undefined) delete process.env.YT_DLP_BIN;
+      else process.env.YT_DLP_BIN = previous;
+
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("a start deadline does not cut a YDLS body that already started", async () => {
+    const ydls = Bun.serve({
+      port: 0,
+      fetch() {
+        let sent = 0;
+
+        return new Response(
+          new ReadableStream({
+            pull(controller) {
+              const chunk = new Uint8Array(200);
+
+              if (sent === 0) chunk.set(new TextEncoder().encode("ID3"));
+
+              sent += 1;
+              controller.enqueue(chunk);
+
+              if (sent > 40) controller.close();
+            },
+          }),
+        );
+      },
+    });
+    const parent = new AbortController();
+
+    try {
+      const opened = await openYdls(
+        `http://127.0.0.1:${ydls.port}/ydls`,
+        [],
+        "https://www.youtube.com/watch?v=abc",
+        { kind: "direct" },
+        parent.signal,
+        AbortSignal.timeout(40),
+      );
+
+      await Bun.sleep(80);
+
+      const reader = opened.stream.getReader();
+      let total = 0;
+
+      while (total < 1200) {
+        const chunk = await reader.read();
+
+        if (chunk.done) break;
+
+        total += chunk.value?.byteLength ?? 0;
+      }
+
+      expect(total).toBeGreaterThan(1200);
+      opened.cancel();
+    } finally {
+      ydls.stop(true);
+    }
+  });
+
   test("a yt-dlp deadline keeps stderr", async () => {
     const directory = await mkdtemp(join(tmpdir(), "ym-ytdlp-"));
     const file = join(directory, "yt-dlp");

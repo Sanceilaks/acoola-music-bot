@@ -60,6 +60,7 @@ const openYtDlp = async (
   mediaUrl: string,
   proxy: EffectiveProxy,
   signal: AbortSignal,
+  deadline?: AbortSignal,
 ): Promise<ProbedBody> => {
   const bin = process.env.YT_DLP_BIN?.trim() || "yt-dlp";
   const child = spawn(bin, ytDlpArgs(mediaUrl, proxy), {
@@ -96,6 +97,18 @@ const openYtDlp = async (
   signal.addEventListener("abort", onAbort, { once: true });
 
   let settled = false;
+
+  const onDeadline = (): void => {
+    if (!settled) cancel();
+  };
+
+  if (deadline?.aborted) {
+    cancel();
+    throw deadlineError();
+  }
+
+  deadline?.addEventListener("abort", onDeadline, { once: true });
+
   const failed = new Promise<never>((_, reject) => {
     child.once("error", (error: unknown) => {
       if (!settled) reject(userError("stream.ytdlpMissing", { detail: technicalDetail(error) }));
@@ -105,6 +118,12 @@ const openYtDlp = async (
 
       if (signal.aborted) {
         reject(isDeadline(signal) ? deadlineError() : userError("stream.cancelled"));
+
+        return;
+      }
+
+      if (deadline?.aborted) {
+        reject(deadlineError());
 
         return;
       }
@@ -161,18 +180,21 @@ const openYtDlp = async (
 
   try {
     const result = await Promise.race([
-      probeAudio(stream, signal),
+      probeAudio(stream, deadline ? AbortSignal.any([signal, deadline]) : signal),
       failed,
     ]);
 
     settled = true;
+    deadline?.removeEventListener("abort", onDeadline);
 
     return result;
   } catch (error) {
     settled = true;
+    deadline?.removeEventListener("abort", onDeadline);
     signal.removeEventListener("abort", onAbort);
     cancel();
 
+    if (deadline?.aborted && !signal.aborted) throw deadlineError();
     if (isDeadline(signal)) throw deadlineError();
 
     throw error;

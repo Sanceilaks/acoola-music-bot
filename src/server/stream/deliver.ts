@@ -22,13 +22,15 @@ const openProviderAudio = async (
       id: plan.id,
       start: async (child) => {
         const timeout = AbortSignal.timeout(START_TIMEOUT_MS);
-        const limited = AbortSignal.any([child, timeout]);
         const opened =
           plan.mode === "ydls" && plan.streamer
-            ? await openYdls(plan.streamer.baseUrl, plan.streamer.headers, plan.mediaUrl, plan.proxy, limited)
-            : await openYtDlp(plan.mediaUrl, plan.proxy, limited);
+            ? await openYdls(plan.streamer.baseUrl, plan.streamer.headers, plan.mediaUrl, plan.proxy, child, timeout)
+            : await openYtDlp(plan.mediaUrl, plan.proxy, child, timeout);
 
-        if (timeout.aborted && !child.aborted) throw userError("stream.timeout");
+        if (timeout.aborted && !child.aborted) {
+          opened.cancel();
+          throw userError("stream.timeout");
+        }
 
         return {
           id: plan.id,
