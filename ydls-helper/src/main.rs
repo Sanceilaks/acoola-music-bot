@@ -1,112 +1,117 @@
 //! YDLS yt-dlp wrapper. Build and Compose are in `README.md`.
 //!
-//! YDLS stops a request with SIGKILL. The supervisor keeps the request
-//! directory locked and, when that parent disappears, SIGINTs the yt-dlp
-//! session, waits two seconds, then SIGKILLs it. The jar is merged only if
-//! the session exited in time.
-//!
-//! YouTube uses anonymous visionos unless `YDLS_YOUTUBE_AUTH=mweb`. Cookies
-//! on visionos return no media, so they are sent only on the mweb attempt.
-//! SoundCloud gets the jar immediately. HTTPS and HTTP stay on yt-dlp's
-//! native downloader. `ERROR:` lines are held until the attempt YDLS should see.
+//! YDLS stops a request with SIGKILL. A separate supervisor owns the request
+//! lock and gives yt-dlp two seconds to exit after SIGINT before killing it.
 
 mod cookies;
+mod request;
 mod supervisor;
+mod yt_dlp;
 
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::process::CommandExt;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
-use std::thread;
 
-use supervisor::RequestDir;
-
-struct Attempt {
-    code: i32,
-    stdout_bytes: u64,
-    held_errors: Vec<String>,
-}
+use request::RequestDir;
+use yt_dlp::{AttemptOptions, PlayerClient};
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-
     if args.first().is_some_and(|arg| arg == "--ydls-supervise") {
         std::process::exit(supervisor::supervise(&args[1..]));
     }
 
-    let code = run(&args).unwrap_or_else(|err| {
-        let _ = writeln!(io::stderr(), "ydls-wrapper: {err}");
+    let code = run(&args).unwrap_or_else(|error| {
+        let _ = writeln!(io::stderr(), "ydls-wrapper: {error}");
         1
     });
     std::process::exit(code);
 }
 
-fn run(ydl_args: &[String]) -> io::Result<i32> {
+fn run(args: &[String]) -> io::Result<i32> {
     unsafe {
         umask(0o077);
     }
 
-    let real = env::var("YDLS_REAL_BIN").unwrap_or_else(|_| "/usr/local/bin/yt-dlp".to_string());
-    let jar_dir =
-        PathBuf::from(env::var("YDLS_JAR_DIR").unwrap_or_else(|_| "/cookies".to_string()));
+    let real = env::var("YDLS_REAL_BIN").unwrap_or_else(|_| "/usr/local/bin/yt-dlp".into());
+    let jar_dir = PathBuf::from(env::var("YDLS_JAR_DIR").unwrap_or_else(|_| "/cookies".into()));
     let request = RequestDir::create(Path::new("/tmp"), &jar_dir)?;
-    let (url_line, stdin_path) = read_url_line(batch_on_stdin(ydl_args), &request)?;
+    let input = Input::read(args, &request)?;
     let jar = jar_dir.join("cookies.txt");
-    let can_merge = copy_jar(&jar, &request.cookie(), &request.snap());
+    let can_merge = prepare_cookie_snapshot(&jar, &request.cookie(), &request.snap());
     let (mut parent_end, supervisor_end) = request.open_fifo()?;
-    let mut supervisor =
-        request.spawn_supervisor(&jar, can_merge, stdin_path.as_deref(), supervisor_end)?;
-    let youtube = is_youtube(&url_line, ydl_args);
+    let mut supervisor = request.spawn_supervisor(&jar, can_merge, supervisor_end)?;
+
+    let youtube = is_youtube(&input.url, args);
     let force_mweb = youtube && force_youtube_auth();
     let cookie = request.cookie();
-    let mut attempt = run_attempt(
-        &real,
-        if force_mweb { "mweb" } else { "visionos" },
-        if youtube && !force_mweb {
-            None
+    let pidfile = request.pidfile();
+    let mut attempt = yt_dlp::run(AttemptOptions {
+        real: &real,
+        player_client: if force_mweb {
+            PlayerClient::Mweb
         } else {
-            Some(cookie.as_path())
+            PlayerClient::VisionOs
         },
-        ydl_args,
-        stdin_path.as_deref(),
-        &request.pidfile(),
-    )?;
+        cookies: (!youtube || force_mweb).then_some(cookie.as_path()),
+        args,
+        stdin_path: input.path.as_deref(),
+        pidfile: &pidfile,
+    })?;
 
-    if !force_mweb
-        && youtube
-        && attempt.code != 0
-        && attempt.code < 128
-        && attempt.stdout_bytes == 0
-    {
-        attempt = run_attempt(
-            &real,
-            "mweb",
-            Some(cookie.as_path()),
-            ydl_args,
-            stdin_path.as_deref(),
-            &request.pidfile(),
-        )?;
+    if youtube && !force_mweb && attempt.retry_with_cookies() {
+        attempt = yt_dlp::run(AttemptOptions {
+            real: &real,
+            player_client: PlayerClient::Mweb,
+            cookies: Some(cookie.as_path()),
+            args,
+            stdin_path: input.path.as_deref(),
+            pidfile: &pidfile,
+        })?;
     }
 
-    if attempt.code != 0 {
-        let mut err = io::stderr().lock();
-
-        for line in &attempt.held_errors {
-            let _ = writeln!(err, "{line}");
-        }
-    }
-
+    attempt.report_errors();
     if can_merge {
-        cookies::merge_if_valid(&request.snap(), &request.cookie(), &jar);
+        cookies::merge_if_valid(&request.snap(), &cookie, &jar);
     }
 
     let _ = parent_end.write_all(b"done\n");
     drop(parent_end);
     let _ = supervisor.wait();
-
     Ok(attempt.code)
+}
+
+struct Input {
+    url: String,
+    path: Option<PathBuf>,
+}
+
+impl Input {
+    fn read(args: &[String], request: &RequestDir) -> io::Result<Self> {
+        if !batch_on_stdin(args) {
+            return Ok(Self {
+                url: String::new(),
+                path: None,
+            });
+        }
+
+        let mut url = String::new();
+        io::stdin().read_line(&mut url)?;
+        if url.ends_with('\n') {
+            url.pop();
+            if url.ends_with('\r') {
+                url.pop();
+            }
+        }
+        let path = request.stdin_file();
+        fs::write(&path, format!("{url}\n"))?;
+
+        Ok(Self {
+            url,
+            path: Some(path),
+        })
+    }
 }
 
 fn force_youtube_auth() -> bool {
@@ -116,7 +121,7 @@ fn force_youtube_auth() -> bool {
     )
 }
 
-fn copy_jar(jar: &Path, cookie: &Path, snap: &Path) -> bool {
+fn prepare_cookie_snapshot(jar: &Path, cookie: &Path, snap: &Path) -> bool {
     if jar.is_file() && fs::copy(jar, cookie).is_ok() && fs::copy(jar, snap).is_ok() {
         return true;
     }
@@ -126,171 +131,28 @@ fn copy_jar(jar: &Path, cookie: &Path, snap: &Path) -> bool {
     false
 }
 
-fn run_attempt(
-    real: &str,
-    player_client: &str,
-    cookies: Option<&Path>,
-    ydl_args: &[String],
-    stdin_path: Option<&Path>,
-    pidfile: &Path,
-) -> io::Result<Attempt> {
-    let mut cmd = Command::new(real);
-    cmd.arg("--socket-timeout")
-        .arg("30")
-        .arg("--retries")
-        .arg("5")
-        .arg("--extractor-args")
-        .arg("youtubepot-bgutilhttp:base_url=http://bgutil-provider:4416")
-        .arg("--extractor-args")
-        .arg(format!("youtube:player_client={player_client}"))
-        .arg("--use-extractors")
-        .arg("(?i).*(youtube|soundcloud).*");
-
-    if let Some(path) = cookies {
-        cmd.arg("--cookies").arg(path);
-    }
-
-    cmd.args(ydl_args)
-        .arg("--downloader")
-        .arg("https:native")
-        .arg("--downloader")
-        .arg("http:native")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    if let Some(path) = stdin_path {
-        cmd.stdin(Stdio::from(File::open(path)?));
-    }
-
-    unsafe {
-        cmd.pre_exec(|| {
-            if setsid() < 0 {
-                return Err(io::Error::last_os_error());
-            }
-
-            Ok(())
-        });
-    }
-
-    let mut child = cmd.spawn()?;
-    let _ = fs::write(pidfile, format!("{}\n", child.id()));
-    let child_out = child.stdout.take();
-    let child_err = child.stderr.take();
-    let stdout_thread = thread::spawn(move || copy_stdout(child_out));
-    let stderr_thread = thread::spawn(move || forward_stderr(child_err));
-    let status = child.wait()?;
-    let stdout_bytes = stdout_thread.join().unwrap_or(0);
-    let held_errors = stderr_thread.join().unwrap_or_default();
-    supervisor::reap_group(child.id());
-
-    Ok(Attempt {
-        code: exit_code(&status),
-        stdout_bytes,
-        held_errors,
-    })
-}
-
-fn copy_stdout(child_out: Option<impl Read>) -> u64 {
-    let Some(mut input) = child_out else {
-        return 0;
-    };
-    let mut output = io::stdout();
-    let mut buf = [0u8; 65536];
-    let mut total = 0u64;
-
-    loop {
-        match input.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                total += n as u64;
-
-                if output.write_all(&buf[..n]).is_err() || output.flush().is_err() {
-                    break;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-
-    let _ = output.flush();
-    total
-}
-
-fn forward_stderr(child_err: Option<impl Read>) -> Vec<String> {
-    let Some(input) = child_err else {
-        return Vec::new();
-    };
-    let mut held = Vec::new();
-    let mut err = io::stderr();
-
-    for line in BufReader::new(input).lines() {
-        let Ok(line) = line else {
-            break;
-        };
-
-        if line.starts_with("ERROR:") {
-            held.push(line);
-        } else if writeln!(err, "{line}").is_err() {
-            break;
-        }
-    }
-
-    held
-}
-
-fn exit_code(status: &ExitStatus) -> i32 {
-    use std::os::unix::process::ExitStatusExt;
-
-    if let Some(code) = status.code() {
-        return code;
-    }
-
-    if let Some(sig) = status.signal() {
-        return 128 + sig;
-    }
-
-    1
-}
-
 fn batch_on_stdin(args: &[String]) -> bool {
-    let mut previous = "";
-
-    for arg in args {
-        if previous == "--batch-file" {
-            if arg == "-" {
-                return true;
-            }
-
-            previous = "";
-            continue;
-        }
-
-        if arg == "--batch-file=-" {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--batch-file=-"
+            || (arg == "--batch-file" && args.next().is_some_and(|value| value == "-"))
+        {
             return true;
         }
-
-        previous = if arg == "--batch-file" {
-            "--batch-file"
-        } else {
-            ""
-        };
     }
-
     false
 }
 
-fn is_youtube(url_line: &str, args: &[String]) -> bool {
-    if looks_like_youtube(url_line) {
+fn is_youtube(url: &str, args: &[String]) -> bool {
+    if looks_like_youtube(url) {
         return true;
     }
 
     let mut previous = "";
-
     for arg in args {
         if looks_like_youtube(arg) {
             return true;
         }
-
         if previous == "--load-info"
             && let Ok(text) = fs::read_to_string(arg)
             && (text.contains("\"webpage_url_domain\": \"youtube.com\"")
@@ -299,14 +161,12 @@ fn is_youtube(url_line: &str, args: &[String]) -> bool {
         {
             return true;
         }
-
         previous = if arg == "--load-info" {
             "--load-info"
         } else {
             ""
         };
     }
-
     false
 }
 
@@ -316,31 +176,8 @@ fn looks_like_youtube(text: &str) -> bool {
         || text.contains("youtube-nocookie.com")
 }
 
-fn read_url_line(batch: bool, request: &RequestDir) -> io::Result<(String, Option<PathBuf>)> {
-    if !batch {
-        return Ok((String::new(), None));
-    }
-
-    let mut line = String::new();
-    let _ = io::stdin().read_line(&mut line);
-
-    if line.ends_with('\n') {
-        line.pop();
-
-        if line.ends_with('\r') {
-            line.pop();
-        }
-    }
-
-    let path = request.stdin_file();
-    fs::write(&path, format!("{line}\n"))?;
-
-    Ok((line, Some(path)))
-}
-
 unsafe extern "C" {
     fn umask(mask: u32) -> u32;
-    fn setsid() -> i32;
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::File;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
@@ -7,8 +7,6 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 const LOCK_EX: i32 = 2;
-const LOCK_UN: i32 = 8;
-
 unsafe extern "C" {
     fn flock(fd: i32, op: i32) -> i32;
 }
@@ -106,24 +104,21 @@ fn cookie_key(line: &str) -> Option<CookieKey> {
     Some(CookieKey { domain, path, name })
 }
 
+#[derive(Default)]
 struct JarSide {
     order: Vec<CookieKey>,
     lines: HashMap<CookieKey, String>,
 }
 
 fn parse_side(text: &str) -> JarSide {
-    let mut side = JarSide {
-        order: Vec::new(),
-        lines: HashMap::new(),
-    };
-    let mut seen = HashSet::new();
+    let mut side = JarSide::default();
 
     for line in text.lines() {
         let Some(key) = cookie_key(line) else {
             continue;
         };
 
-        if seen.insert(key.clone()) {
+        if !side.lines.contains_key(&key) {
             side.order.push(key.clone());
         }
 
@@ -134,40 +129,35 @@ fn parse_side(text: &str) -> JarSide {
 }
 
 fn merge_jars(snap: &Path, mine: &Path, jar: &Path) -> io::Result<()> {
-    let lock_path = lock_path(jar);
     let lock = OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
-        .open(&lock_path)?;
+        .open(lock_path(jar))?;
 
     if unsafe { flock(lock.as_raw_fd(), LOCK_EX) } != 0 {
         return Err(io::Error::last_os_error());
     }
 
-    let result = (|| {
-        let parent = jar.parent().unwrap_or_else(|| Path::new("."));
-        let out_path = merge_temp(parent)?;
-        let merged = render_merge(
-            &fs::read_to_string(snap).unwrap_or_default(),
-            &fs::read_to_string(mine).unwrap_or_default(),
-            &fs::read_to_string(jar).unwrap_or_default(),
-        );
-        fs::write(&out_path, &merged)?;
-        let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(0o660));
-        let same = fs::read(jar).ok().as_deref() == Some(merged.as_bytes());
-
-        if same || fs::rename(&out_path, jar).is_err() {
-            let _ = fs::remove_file(&out_path);
-        }
-
-        Ok(())
-    })();
-
-    unsafe {
-        flock(lock.as_raw_fd(), LOCK_UN);
+    let merged = render_merge(
+        &fs::read_to_string(snap).unwrap_or_default(),
+        &fs::read_to_string(mine).unwrap_or_default(),
+        &fs::read_to_string(jar).unwrap_or_default(),
+    );
+    if fs::read(jar).ok().as_deref() == Some(merged.as_bytes()) {
+        return Ok(());
     }
-    result
+
+    let parent = jar.parent().unwrap_or_else(|| Path::new("."));
+    let out_path = merge_temp(parent)?;
+    fs::write(&out_path, &merged)?;
+    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(0o660));
+    if fs::rename(&out_path, jar).is_err() {
+        let _ = fs::remove_file(&out_path);
+    }
+
+    // The open file keeps the advisory lock until it is dropped.
+    Ok(())
 }
 
 fn merge_temp(dir: &Path) -> io::Result<PathBuf> {
@@ -203,40 +193,33 @@ fn render_merge(snap: &str, mine: &str, live: &str) -> String {
     let base = parse_side(snap);
     let mine = parse_side(mine);
     let live = parse_side(live);
-    let mut seen = HashSet::new();
     let mut out = String::from(HEADER);
 
     for key in &live.order {
-        if !seen.insert(key.clone()) {
-            continue;
-        }
-
-        let base_line = base.lines.get(key).map(String::as_str).unwrap_or("");
-        let mine_line = mine.lines.get(key).map(String::as_str).unwrap_or("");
-        let live_line = live.lines.get(key).map(String::as_str).unwrap_or("");
+        let base_line = base.lines.get(key).map(String::as_str);
+        let mine_line = mine.lines.get(key).map(String::as_str);
+        let live_line = live.lines.get(key).map(String::as_str);
         push_cookie(&mut out, chosen_line(base_line, mine_line, live_line));
     }
 
     for key in &mine.order {
-        if seen.contains(key) {
+        if live.lines.contains_key(key) || base.lines.contains_key(key) {
             continue;
         }
 
-        let base_line = base.lines.get(key).map(String::as_str).unwrap_or("");
-        let mine_line = mine.lines.get(key).map(String::as_str).unwrap_or("");
-
-        if mine_line.is_empty() || mine_line == base_line || !base_line.is_empty() {
-            continue;
+        if let Some(line) = mine.lines.get(key) {
+            push_cookie(&mut out, Some(line));
         }
-
-        push_cookie(&mut out, mine_line);
-        seen.insert(key.clone());
     }
 
     out
 }
 
-fn chosen_line<'a>(base: &'a str, mine: &'a str, live: &'a str) -> &'a str {
+fn chosen_line<'a>(
+    base: Option<&'a str>,
+    mine: Option<&'a str>,
+    live: Option<&'a str>,
+) -> Option<&'a str> {
     if mine == base || live != base {
         return live;
     }
@@ -244,13 +227,11 @@ fn chosen_line<'a>(base: &'a str, mine: &'a str, live: &'a str) -> &'a str {
     mine
 }
 
-fn push_cookie(out: &mut String, line: &str) {
-    if line.is_empty() {
-        return;
+fn push_cookie(out: &mut String, line: Option<&str>) {
+    if let Some(line) = line {
+        out.push_str(line);
+        out.push('\n');
     }
-
-    out.push_str(line);
-    out.push('\n');
 }
 
 #[cfg(test)]
