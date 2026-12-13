@@ -8,9 +8,11 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@spotify/web-api-ts-sdk": "^1.2.0",
     "i18next": "^27.2.12",
     "react-i18next": "^18.0.3",
-    "ya-music-api-ts-lib": "1.2.0"
+    "ya-music-api-ts-lib": "1.2.0",
+    "youtubei.js": "^18.3.0"
   },
   "devDependencies": {
     "@types/bun": "latest",
