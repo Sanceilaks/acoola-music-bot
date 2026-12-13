@@ -5,7 +5,7 @@ import type {
   Router,
   TExternalStreamHandle,
 } from "@sharkord/plugin-sdk";
-import type { PlayerQueueEntry, PlayerStateSnapshot } from "../contract";
+import type { PlayerQueueEntry, PlayerStateSnapshot, UserText } from "../contract";
 import type { TSpawnedStreamProcess } from "./ffmpeg";
 import type { ProxyFetch } from "./net/fetch";
 import type { AudioBody, PlayableTrack, ResolvedAudio } from "./sources/types";
@@ -37,6 +37,7 @@ type ChannelStreamState = {
   queue: QueueItem[];
   endAction: "none" | "next" | "stop";
   fastFails: number;
+  playbackError: UserText | null;
   ffmpegEpoch: number;
   preparedAudio: PreparedAudio | null;
   audioSsrc: number | null;
@@ -76,6 +77,7 @@ const createInitialState = (): ChannelStreamState => ({
   queue: [],
   endAction: "none",
   fastFails: 0,
+  playbackError: null,
   ffmpegEpoch: 0,
   preparedAudio: null,
   audioSsrc: null,
@@ -171,6 +173,7 @@ const emptyPlayerStateSnapshot = (): PlayerStateSnapshot => ({
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
   queue: [],
+  playbackError: null,
 });
 
 const getPlayerStateSnapshot = (
@@ -194,6 +197,7 @@ const getPlayerStateSnapshot = (
     playbackStartedAtEpochMs: state.playbackStartedAtEpochMs,
     currentTrackDurationSeconds: state.currentTrack?.durationSeconds ?? null,
     queue: buildQueueEntries(state),
+    playbackError: state.streamActive ? null : state.playbackError,
   };
 };
 

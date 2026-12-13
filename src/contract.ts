@@ -34,6 +34,7 @@ type PlayerStateSnapshot = {
   playbackStartedAtEpochMs: number | null;
   currentTrackDurationSeconds: number | null;
   queue: PlayerQueueEntry[];
+  playbackError: UserText | null;
 };
 
 type PlayerActionResponse = {

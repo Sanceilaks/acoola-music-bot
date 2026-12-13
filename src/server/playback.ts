@@ -1,4 +1,4 @@
-import { describeError, text, userError, type UserText } from "../i18n/text";
+import { describeError, parseUserText, text, userError, type UserText } from "../i18n/text";
 import { killMusicStream, reserveUdpPort, spawnMusicStream } from "./ffmpeg";
 import { queuedDropsForExtraSkips, claimSkips, withChannelLock } from "./playback-lock";
 import {
@@ -27,6 +27,16 @@ import type { PlaybackSettings, TCleanupContext, TMusicContext } from "./context
 import { currentPlaybackSession } from "./session";
 
 const FAST_FAIL_LIMIT = 3;
+
+const noticeOf = (error: unknown): UserText => {
+  if (error instanceof Error) {
+    const parsed = parseUserText(error.message);
+
+    if (parsed) return parsed;
+  }
+
+  return text("error.generic");
+};
 
 const scheduleTrackEnd = (
   ctx: TMusicContext,
@@ -231,6 +241,7 @@ const startMusicStream = async (
     state.playbackStartedAtEpochMs = Date.now();
     state.streamActive = true;
     state.streamStarting = false;
+    state.playbackError = null;
     publishPlayerState(ctx, channelId);
 
     return text("now.playing", { label: playing.label });
@@ -242,6 +253,7 @@ const startMusicStream = async (
     state.endAction = "stop";
     state.currentTrack = null;
     state.playbackStartedAtEpochMs = null;
+    state.playbackError = noticeOf(error);
     releaseOwnedResources(ctx, channelId, state);
     ctx.logger.error("Playback did not start", describeError(error));
     throw error;

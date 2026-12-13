@@ -57,9 +57,14 @@ const registerPlayerActions = (
         invoker.currentVoiceChannelId,
         "voice.queue",
       );
-      const removedItem = await withChannelLock(channelId, () =>
-        removeQueueItem(channelId, payload.position),
-      );
+      const removedItem = await withChannelLock(channelId, () => {
+        const removed = removeQueueItem(channelId, payload.position);
+        const state = getExistingState(channelId);
+
+        if (state && state.queue.length === 0) state.playbackError = null;
+
+        return removed;
+      });
 
       if (!removedItem) throw userError("queue.missing");
 
@@ -224,6 +229,7 @@ const registerPlayerActions = (
         state.skipWaiters = 0;
         state.queue = [];
         state.fastFails = 0;
+        state.playbackError = null;
         retireLivePlayback(ctx, channelId);
       });
 

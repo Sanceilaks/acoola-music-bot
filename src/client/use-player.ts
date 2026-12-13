@@ -1,5 +1,5 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
@@ -17,6 +17,7 @@ const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
   queue: [],
+  playbackError: null,
 };
 
 const getErrorMessage = (error: unknown): string =>
@@ -75,6 +76,10 @@ const usePlayer = () => {
   };
   const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
   const [error, setError] = useState("");
+  const queuedBefore = useRef(0);
+  const queueCleared = queuedBefore.current > 0 && player.queue.length === 0 && !player.playbackError;
+
+  queuedBefore.current = player.queue.length;
   const [isBusy, setIsBusy] = useState(false);
   const [availability, setAvailability] = useState<ProviderAvailability>({
     youtube: true,
@@ -88,6 +93,10 @@ const usePlayer = () => {
 
     setPlayer(pushedPlayer);
   });
+
+  useEffect(() => {
+    if (player.streamActive || queueCleared) setError("");
+  }, [player.streamActive, player.playbackStartedAtEpochMs, queueCleared]);
 
   useEffect(() => {
     setError("");
@@ -147,6 +156,10 @@ const usePlayer = () => {
     [],
   );
 
+  const shownError =
+    player.streamActive || queueCleared
+      ? ""
+      : error || (player.playbackError ? JSON.stringify(player.playbackError) : "");
   const elapsedSeconds = useElapsedSeconds(player);
   const duration = player.currentTrackDurationSeconds;
   const progressPercent =
@@ -157,7 +170,7 @@ const usePlayer = () => {
   return {
     can,
     elapsedSeconds,
-    error,
+    error: shownError,
     isBusy,
     isDisconnected: !currentVoiceChannelId,
     availability,
