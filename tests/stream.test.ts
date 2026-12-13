@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { looksLikeAudio, probeAudio } from "../src/server/stream/probe";
 import { firstAudio } from "../src/server/stream/race";
 import { buildYdlsUrl, openYdls } from "../src/server/stream/ydls";
-import { userKey } from "../src/i18n/text";
+import { openYtDlp } from "../src/server/stream/ytdlp";
+import { userError, userKey } from "../src/i18n/text";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -136,6 +140,44 @@ describe("parallel streaming", () => {
     expect(userKey(await pending.catch((error: unknown) => error))).toBe("stream.cancelled");
   });
 
+  test("a start deadline keeps each entry's error", async () => {
+    const pending = firstAudio(
+      [
+        {
+          id: "ydls",
+          start: (signal) =>
+            new Promise((_, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => reject(userError("stream.timeout", { detail: "HTTP 502 bad gateway" })),
+                { once: true },
+              );
+            }),
+        },
+        {
+          id: "ytdlp",
+          start: (signal) =>
+            new Promise((_, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => reject(userError("stream.timeout", { detail: "yt-dlp: ERROR: Sign in to confirm" })),
+                { once: true },
+              );
+            }),
+        },
+      ],
+      AbortSignal.timeout(40),
+    );
+
+    await expect(pending).rejects.toThrow(/stream\.timeout/);
+    const error = await pending.catch((caught: unknown) => caught);
+
+    expect(userKey(error)).toBe("stream.timeout");
+    expect(JSON.stringify(error)).toContain("HTTP 502 bad gateway");
+    expect(JSON.stringify(error)).toContain("yt-dlp: ERROR: Sign in to confirm");
+    expect(JSON.stringify(error)).not.toContain("stream.cancelled");
+  });
+
   test("every candidate failing is one error", async () => {
     await expect(
       firstAudio(
@@ -146,6 +188,56 @@ describe("parallel streaming", () => {
         new AbortController().signal,
       ),
     ).rejects.toThrow(/stream\.allFailed/);
+  });
+});
+
+describe("stream deadline", () => {
+  test("a stalled YDLS request reports the deadline instead of a cancel", async () => {
+    const stalled = Bun.serve({
+      port: 0,
+      fetch() {
+        return new Response(new ReadableStream({ start() {} }));
+      },
+    });
+
+    try {
+      const pending = openYdls(
+        `http://127.0.0.1:${stalled.port}/ydls`,
+        [],
+        "https://www.youtube.com/watch?v=abc",
+        { kind: "direct" },
+        AbortSignal.timeout(50),
+      );
+
+      await expect(pending).rejects.toThrow(/YDLS did not answer before the start deadline/);
+      expect(userKey(await pending.catch((error: unknown) => error))).toBe("stream.timeout");
+    } finally {
+      stalled.stop(true);
+    }
+  });
+
+  test("a yt-dlp deadline keeps stderr", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "ym-ytdlp-"));
+    const file = join(directory, "yt-dlp");
+
+    await Bun.write(file, "#!/bin/sh\necho 'ERROR: Sign in to confirm you are not a bot' >&2\nsleep 30\n");
+    await Bun.spawn(["chmod", "+x", file]).exited;
+
+    const previous = process.env.YT_DLP_BIN;
+
+    process.env.YT_DLP_BIN = file;
+
+    try {
+      const pending = openYtDlp("https://www.youtube.com/watch?v=abc", { kind: "direct" }, AbortSignal.timeout(400));
+
+      await expect(pending).rejects.toThrow(/Sign in to confirm you are not a bot/);
+      expect(userKey(await pending.catch((error: unknown) => error))).toBe("stream.timeout");
+    } finally {
+      if (previous === undefined) delete process.env.YT_DLP_BIN;
+      else process.env.YT_DLP_BIN = previous;
+
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 

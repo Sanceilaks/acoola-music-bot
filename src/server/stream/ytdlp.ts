@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import type { EffectiveProxy } from "../config/model";
 import { userError } from "../../i18n/text";
 import { redactSecrets, technicalDetail } from "../net/error-detail";
+import { isDeadline } from "./deadline";
 import { probeAudio, type ProbedBody } from "./probe";
 
 const PROXY_ENV = [
@@ -77,11 +78,19 @@ const openYtDlp = async (
     killGroup(child);
   };
 
+  const deadlineError = (): Error => {
+    const detail = redactSecrets(stderr).trim();
+
+    return userError("stream.timeout", {
+      detail: (detail ? `yt-dlp: ${detail}` : "yt-dlp produced no output before the start deadline").slice(0, 400),
+    });
+  };
+
   const onAbort = (): void => cancel();
 
   if (signal.aborted) {
     cancel();
-    throw userError("stream.cancelled");
+    throw isDeadline(signal) ? deadlineError() : userError("stream.cancelled");
   }
 
   signal.addEventListener("abort", onAbort, { once: true });
@@ -95,7 +104,7 @@ const openYtDlp = async (
       if (settled) return;
 
       if (signal.aborted) {
-        reject(userError("stream.cancelled"));
+        reject(isDeadline(signal) ? deadlineError() : userError("stream.cancelled"));
 
         return;
       }
@@ -163,6 +172,9 @@ const openYtDlp = async (
     settled = true;
     signal.removeEventListener("abort", onAbort);
     cancel();
+
+    if (isDeadline(signal)) throw deadlineError();
+
     throw error;
   }
 };

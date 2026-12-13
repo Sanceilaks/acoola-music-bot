@@ -2,6 +2,7 @@ import type { EffectiveProxy } from "../config/model";
 import { userError } from "../../i18n/text";
 import { redactSecrets, technicalDetail } from "../net/error-detail";
 import { proxiedFetch } from "../net/fetch";
+import { isDeadline } from "./deadline";
 import { probeAudio, type ProbedBody } from "./probe";
 
 const buildYdlsUrl = (baseUrl: string, mediaUrl: string): string => {
@@ -51,15 +52,21 @@ const openYdls = async (
   const started = current;
   let forwardCustom = true;
 
+  const aborted = (): Error => {
+    if (!isDeadline(signal)) return userError("stream.cancelled");
+
+    return userError("stream.timeout", { detail: "YDLS did not answer before the start deadline" });
+  };
+
   for (let hop = 0; hop < 4; hop += 1) {
-    if (signal.aborted) throw userError("stream.cancelled");
+    if (signal.aborted) throw aborted();
 
     const response = await proxiedFetch(proxy, current, {
       signal,
       headers: requestHeaders(customHeaders, forwardCustom),
       redirect: "manual",
     }).catch((error: unknown) => {
-      if (signal.aborted) throw userError("stream.cancelled");
+      if (signal.aborted) throw aborted();
 
       const detail = technicalDetail(error);
 

@@ -1,5 +1,6 @@
 import { userError, userKey } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
+import { isDeadline } from "./deadline";
 
 type AudioWin = {
   id: string;
@@ -42,9 +43,20 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
         ...(details.length > 0 ? { details: details.join(" | ").slice(0, 400) } : {}),
       });
 
-    const stopLosers = (keep: string | null): void => {
+    const deadlineFailure = (): Error =>
+      userError("stream.timeout", {
+        ...(details.length > 0 ? { detail: details.join(" | ").slice(0, 400) } : {}),
+      });
+
+    const giveUp = (): Error => {
+      if (!parent.aborted) return allFailed();
+
+      return isDeadline(parent) ? deadlineFailure() : userError("stream.cancelled");
+    };
+
+    const stopLosers = (keep: string | null, reason?: unknown): void => {
       for (const [id, controller] of controllers) {
-        if (id !== keep) controller.abort();
+        if (id !== keep) controller.abort(reason);
       }
     };
 
@@ -52,7 +64,7 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
       if (settled) return;
 
       settled = true;
-      stopLosers(null);
+      stopLosers(null, isDeadline(parent) ? parent.reason : undefined);
       reject(error);
     };
 
@@ -80,7 +92,12 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
 
             if (settled || parent.aborted || controller.signal.aborted) {
               result.cancel();
-              launch();
+
+              if (!settled && pending === 0 && (parent.aborted || cursor >= candidates.length)) {
+                finish(giveUp());
+              } else {
+                launch();
+              }
 
               return;
             }
@@ -96,7 +113,7 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
 
             if (settled) return;
 
-            if (parent.aborted) {
+            if (parent.aborted && !isDeadline(parent)) {
               finish(userError("stream.cancelled"));
 
               return;
@@ -104,22 +121,30 @@ const firstAudio = (candidates: readonly AudioCandidate[], parent: AbortSignal):
 
             launch();
 
-            if (pending === 0 && cursor >= candidates.length) {
-              finish(allFailed());
+            if (pending === 0 && (cursor >= candidates.length || parent.aborted)) {
+              finish(giveUp());
             }
           });
       }
 
       if (!settled && pending === 0 && cursor >= candidates.length) {
-        finish(parent.aborted ? userError("stream.cancelled") : allFailed());
+        finish(giveUp());
       }
     };
 
     const onParent = (): void => {
       if (settled) return;
 
-      stopLosers(null);
-      finish(userError("stream.cancelled"));
+      if (!isDeadline(parent)) {
+        stopLosers(null);
+        finish(userError("stream.cancelled"));
+
+        return;
+      }
+
+      stopLosers(null, parent.reason);
+
+      if (pending === 0) finish(deadlineFailure());
     };
 
     if (parent.aborted) {
