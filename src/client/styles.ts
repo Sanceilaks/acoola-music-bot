@@ -43,9 +43,9 @@ const CSS = `
 }
 .ym-provider-glide {
   position: absolute; top: 12px; bottom: 0; left: 12px; z-index: 1;
-  width: calc((100% - 24px - 12px) / 3);
+  width: calc((100% - 24px - 18px) / 4);
   border-radius: 999px; background: var(--ym-search); pointer-events: none;
-  transform: translateX(calc(var(--ym-tab, 2) * (100% + 6px)));
+  transform: translateX(calc(var(--ym-tab, 3) * (100% + 6px)));
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ym-provider {

@@ -1,4 +1,4 @@
-type MusicSourceId = "youtube" | "spotify" | "yandex";
+type MusicSourceId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
 type PlayerQueueEntry = {
   position: number;

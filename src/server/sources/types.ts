@@ -1,7 +1,7 @@
 import type { StoredConfig } from "../config/model";
 import type { StreamLog } from "../stream/label";
 
-type MusicSourceId = "youtube" | "spotify" | "yandex";
+type MusicSourceId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
 type PlayableOrigin = "search" | "link" | "playlist" | "album";
 

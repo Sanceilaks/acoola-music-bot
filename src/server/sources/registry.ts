@@ -9,13 +9,14 @@ import type {
   ResolvedAudio,
 } from "./types";
 import { spotifySource } from "./spotify";
+import { soundcloudSource } from "./soundcloud";
 import { yandexSource } from "./yandex";
 import { youtubeSource } from "./youtube";
 
-const sources: MusicSource[] = [youtubeSource, spotifySource, yandexSource];
+const sources: MusicSource[] = [youtubeSource, spotifySource, soundcloudSource, yandexSource];
 
 const isProvider = (value: string | undefined): value is MusicSourceId =>
-  value === "youtube" || value === "spotify" || value === "yandex";
+  value === "youtube" || value === "spotify" || value === "soundcloud" || value === "yandex";
 
 const selectSource = (query: string, sourceId: string | undefined): MusicSourceId => {
   const trimmed = query.trim();

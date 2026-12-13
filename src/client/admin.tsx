@@ -558,7 +558,7 @@ const SourceCard = ({
     setClearRefresh(false);
   }, [provider]);
 
-  const providerName = t(provider.id === "youtube" ? "provider.youtube" : provider.id === "spotify" ? "provider.spotify" : "provider.yandex");
+  const providerName = t(providerLabel(provider.id));
 
   return (
     <SettingsSection title={providerName}>
@@ -754,7 +754,7 @@ const SourceCard = ({
 };
 
 const providerLabel = (id: MusicSourceId): string =>
-  id === "youtube" ? "provider.youtube" : id === "spotify" ? "provider.spotify" : "provider.yandex";
+  `provider.${id}`;
 
 const SourcesTab = () => {
   const { config, error, run, t } = useAdminConfig();
@@ -790,7 +790,7 @@ const SourcesTab = () => {
   );
 };
 
-type DiagnosticProvider = "youtube" | "spotify" | "yandex";
+type DiagnosticProvider = MusicSourceId;
 
 type DiagnosticRow = {
   id: DiagnosticStepId;
@@ -815,7 +815,7 @@ const diagnosticPlan = (provider: DiagnosticProvider, enabled: boolean): Diagnos
 
   steps.push("connection");
 
-  if (provider !== "youtube") steps.push("auth");
+  if (provider === "spotify" || provider === "yandex") steps.push("auth");
 
   steps.push("api");
 
@@ -850,12 +850,12 @@ const DiagnosticTab = () => {
             id="ym-diagnostic-service"
             label={t("diag.service")}
             value={provider}
-            options={(["youtube", "spotify", "yandex"] as const).map((id) => ({
+            options={(["youtube", "spotify", "soundcloud", "yandex"] as const).map((id) => ({
               id,
               label: t(providerLabel(id)),
             }))}
             onChange={(next) => {
-              if (next !== "youtube" && next !== "spotify" && next !== "yandex") return;
+              if (next !== "youtube" && next !== "spotify" && next !== "soundcloud" && next !== "yandex") return;
 
               generation.current += 1;
               setRunning(false);

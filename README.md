@@ -3,30 +3,31 @@
 > [!WARNING]
 > This project is slopware. No line of it, including this warning, was written by a person.
 
-A Sharkord plugin that plays YouTube, Spotify metadata, and Yandex Music into a voice channel. Plugin SDK v2.
+A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex Music into a voice channel. Plugin SDK v2.
 
-Yandex Music uses `ya-music-api-ts-lib` and the existing native download and decryption path. YouTube and YouTube Music metadata use `youtubei.js`. Spotify metadata uses `@spotify/web-api-ts-sdk` with client credentials. Audio for YouTube and Spotify is either local yt-dlp or a YDLS-compatible HTTP server. Yandex is never sent through yt-dlp or YDLS.
+Yandex Music uses `ya-music-api-ts-lib` and the existing native download and decryption path. YouTube and YouTube Music metadata use `youtubei.js`. Spotify metadata uses `@spotify/web-api-ts-sdk` with client credentials. SoundCloud metadata uses local yt-dlp without an API key or SoundCloud SDK. Audio for YouTube, Spotify, and SoundCloud is either local yt-dlp or a YDLS-compatible HTTP server. Yandex is never sent through yt-dlp or YDLS.
 
 There is no separate music backend. Configuration lives in Sharkord plugin storage and is edited from the plugin's General, Sources, Proxies, and YDLS tabs.
 
 ## Providers
 
 - **YouTube / YouTube Music.** Text search, video and song links, playlists, YouTube Music albums and playlists, and `youtu.be` links. Metadata does not request download formats.
-- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Playback is not Spotify audio. It is off until an administrator turns on YouTube Music matching. That switch is not a compliant Spotify playback feature. Spotify's developer policy does not allow mixing Spotify content with another service's streams. Leave matching off unless you have authorization to do it.
+- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Playback matches a YouTube Music recording and uses Spotify's configured streaming entries; it is not Spotify audio. Spotify's developer policy does not allow mixing Spotify content with another service's streams.
+- **SoundCloud.** Text search, track links, albums and playlists, user profiles and uploads, public likes, and `on.soundcloud.com` or `snd.sc` short links. Metadata uses local yt-dlp even when audio is configured for remote YDLS. Flat collection entries with a title and SoundCloud URL need no further request; entries missing that information are resolved individually. Flat profile and likes entries may omit artwork and duration. Collections are capped at 500 tracks.
 - **Yandex Music.** Search, track, album, and playlist links. The OAuth token is sent only to `https://api.music.yandex.net`.
 
 A text query uses the provider selected in the player. A recognized URL uses the provider that owns it. The choice is per viewer. There is no server-wide default provider.
 
 ## Administration
 
-Open the plugin in server settings. The tabs are General, Sources, Proxies, and YDLS. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
+Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
 - **General.** Opus bitrate, default `128k`. Global proxy, default Direct.
 - **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Passwords are write-only. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
 - **YDLS.** Named YDLS-compatible servers. The base URL may include a path prefix. YDLS itself has no authentication. Each server can have several custom request headers when the deployment requires them. Header values are write-only. No hostname is built in.
-- **Sources.** Enable a provider, pick its metadata proxy, and set credentials. YouTube needs no Google API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube and Spotify have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
+- **Sources.** Enable a provider, pick its metadata proxy, and set credentials. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube, Spotify, and SoundCloud have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
 
-An empty streaming list is not implied. If the list has never been saved, YouTube and Spotify use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
+An empty streaming list is not implied. If the list has never been saved, YouTube, Spotify, and SoundCloud use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
 
 Streaming entries run at the same time. The first one that produces real audio wins, and the others are cancelled. A successful HTTP status or a spawned process is not enough. HTML, JSON, and empty bodies lose. Skip, stop, seek, and unload cancel the race. One track never opens two RTP streams.
 
@@ -73,13 +74,13 @@ Build the plugin and put the `yandex-music-bot` directory in Sharkord's plugin d
 
 `SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. The Rust helper in `ydls-helper/` is not called by the plugin.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud always needs local `yt-dlp` for metadata, including when its audio uses remote YDLS. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. The Rust helper in `ydls-helper/` is not called by the plugin.
 
 ## Player
 
 The note button is in the top bar while you are in a voice channel.
 
-YouTube, Spotify, and Yandex are tabs above the search field. YouTube is red (`#FF0033`), Spotify is green (`#1ED760`), and Yandex is yellow (`#FFDB4D`). The tab colors the search controls. The track that is actually playing colors the indicator and the progress bar. Switching tabs does not recolor the current track. A Spotify item that is played through YouTube Music stays green.
+YouTube, Spotify, SoundCloud, and Yandex are tabs above the search field. YouTube is red (`#FF0033`), Spotify is green (`#1ED760`), SoundCloud is orange (`#FF5500`), and Yandex is yellow (`#FFDB4D`). The tab colors the search controls. The track that is actually playing colors the indicator and the progress bar. Switching tabs does not recolor the current track. A Spotify item that is played through YouTube Music stays green.
 
 The first available provider is Yandex when Yandex is configured, otherwise the first provider that is available. A disabled or unconfigured provider does not accept a request.
 

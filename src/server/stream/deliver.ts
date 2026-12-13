@@ -10,7 +10,7 @@ const START_TIMEOUT_MS = 20_000;
 
 const optionLabel = (
   config: StoredConfig,
-  provider: Extract<MusicProviderId, "youtube" | "spotify">,
+  provider: Extract<MusicProviderId, "youtube" | "spotify" | "soundcloud">,
   plan: ReturnType<typeof plansFor>[number],
 ): string => {
   const saved = config.providers[provider].streaming?.find((entry) => entry.id === plan.id) ?? null;
@@ -27,7 +27,7 @@ const optionLabel = (
 
 const openProviderAudio = async (
   config: StoredConfig,
-  provider: Extract<MusicProviderId, "youtube" | "spotify">,
+  provider: Extract<MusicProviderId, "youtube" | "spotify" | "soundcloud">,
   mediaUrl: string,
   signal: AbortSignal,
   log?: StreamLog,

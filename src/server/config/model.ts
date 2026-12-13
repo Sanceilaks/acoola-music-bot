@@ -1,6 +1,6 @@
 import { userError } from "../../i18n/text";
 
-type MusicProviderId = "youtube" | "spotify" | "yandex";
+type MusicProviderId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
 type ProxyRef = "inherit" | "direct" | string;
 
@@ -113,7 +113,7 @@ type LegacySettings = {
   bitrate: string;
 };
 
-const PROVIDER_IDS: readonly MusicProviderId[] = ["youtube", "spotify", "yandex"];
+const PROVIDER_IDS: readonly MusicProviderId[] = ["youtube", "spotify", "soundcloud", "yandex"];
 
 const BITRATE = /^\d+(?:\.\d+)?k$/i;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -190,6 +190,7 @@ const defaultConfig = (): StoredConfig => ({
   providers: {
     youtube: emptyProvider(),
     spotify: emptyProvider(),
+    soundcloud: emptyProvider(),
     yandex: emptyProvider(),
   },
 });
@@ -302,6 +303,7 @@ const normalizeConfig = (value: unknown): StoredConfig => {
     providers: {
       youtube: normalizeProvider(providers.youtube),
       spotify: normalizeProvider(providers.spotify),
+      soundcloud: normalizeProvider(providers.soundcloud),
       yandex: normalizeProvider(providers.yandex),
     },
   };
@@ -539,6 +541,7 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
 const availability = (config: StoredConfig): Record<MusicProviderId, boolean> => ({
   youtube: providerAvailable("youtube", config.providers.youtube),
   spotify: providerAvailable("spotify", config.providers.spotify),
+  soundcloud: providerAvailable("soundcloud", config.providers.soundcloud),
   yandex: providerAvailable("yandex", config.providers.yandex),
 });
 
@@ -832,7 +835,7 @@ type StreamingPlan = {
 
 const plansFor = (
   config: StoredConfig,
-  provider: "youtube" | "spotify",
+  provider: "youtube" | "spotify" | "soundcloud",
   mediaUrl: string,
 ): StreamingPlan[] =>
   streamingEntries(config.providers[provider]).map((entry) => ({

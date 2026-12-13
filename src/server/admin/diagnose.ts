@@ -12,6 +12,7 @@ import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxiedFetch } from "../net/fetch";
 import { searchSongItems } from "../sources/youtube";
 import { spotifyClient } from "../sources/spotify";
+import { soundcloudSource } from "../sources/soundcloud";
 import { assertYandexUrl, createClient, resolveAudioUrl, searchTrack } from "../yandex";
 import { openProviderAudio } from "../stream/deliver";
 import { parseExitIp } from "./checks";
@@ -55,6 +56,7 @@ type DiagnosticDeps = {
   youtubeSearch: (config: StoredConfig) => Promise<Found>;
   spotifyAuth: (config: StoredConfig) => Promise<void>;
   spotifySearch: (config: StoredConfig) => Promise<Found>;
+  soundcloudSearch: (config: StoredConfig) => Promise<Found>;
   yandexAuth: (config: StoredConfig) => Promise<void>;
   yandexSearch: (config: StoredConfig) => Promise<Found>;
   stream: (config: StoredConfig, provider: MusicProviderId, found: Found) => Promise<StepOutcome>;
@@ -124,7 +126,7 @@ const failureLines = (error: unknown, provider: MusicProviderId): UserText[] => 
 const routeLine = (proxy: EffectiveProxy): UserText =>
   proxy.kind === "direct" ? text("diag.viaDirect") : text("diag.viaProxy", { name: proxy.name });
 
-const entryLine = (config: StoredConfig, provider: "youtube" | "spotify", plan: StreamingPlan): UserText => {
+const entryLine = (config: StoredConfig, provider: "youtube" | "spotify" | "soundcloud", plan: StreamingPlan): UserText => {
   const saved = config.providers[provider].streaming?.find((entry) => entry.id === plan.id) ?? null;
   const streamer = saved?.streamerId
     ? config.streamers.find((item) => item.id === saved.streamerId)
@@ -267,6 +269,17 @@ const liveDeps = (): DiagnosticDeps => ({
       trackId: first?.id ?? null,
     };
   },
+  soundcloudSearch: async (config) => {
+    const found = await soundcloudSource.resolve(SAMPLE_QUERY, { config, bitrate: config.bitrate });
+    const first = found.tracks[0];
+
+    return {
+      count: found.tracks.length,
+      title: first?.label ?? "",
+      mediaUrl: first?.canonicalUrl ?? null,
+      trackId: first?.trackId ?? null,
+    };
+  },
   yandexAuth: async (config) => {
     const token = config.providers.yandex.token.trim();
 
@@ -353,7 +366,7 @@ const diagnosticSteps = (provider: MusicProviderId, enabled: boolean): Diagnosti
 
   steps.push("connection");
 
-  if (provider !== "youtube") steps.push("auth");
+  if (provider === "spotify" || provider === "yandex") steps.push("auth");
 
   steps.push("api");
 
@@ -450,7 +463,7 @@ const runDiagnosticStep = async (
   if (step === "auth") {
     try {
       if (provider === "spotify") await deps.spotifyAuth(config);
-      else await deps.yandexAuth(config);
+      else if (provider === "yandex") await deps.yandexAuth(config);
 
       return finish({
         ok: true,
@@ -474,7 +487,9 @@ const runDiagnosticStep = async (
           ? await deps.youtubeSearch(config)
           : provider === "spotify"
             ? await deps.spotifySearch(config)
-            : await deps.yandexSearch(config);
+            : provider === "soundcloud"
+              ? await deps.soundcloudSearch(config)
+              : await deps.yandexSearch(config);
       const outcome = describeFound(resolveMetadataProxy(config, routeProvider), found);
 
       return finish(

@@ -4,8 +4,8 @@ type ProviderAccent = {
   id: MusicSourceId;
   accent: string;
   ink: string;
-  labelKey: "provider.youtube" | "provider.spotify" | "provider.yandex";
-  searchKey: "player.searchYouTube" | "player.searchSpotify" | "player.searchYandex";
+  labelKey: "provider.youtube" | "provider.spotify" | "provider.soundcloud" | "provider.yandex";
+  searchKey: "player.searchYouTube" | "player.searchSpotify" | "player.searchSoundCloud" | "player.searchYandex";
 };
 
 const PROVIDERS: readonly ProviderAccent[] = [
@@ -24,6 +24,13 @@ const PROVIDERS: readonly ProviderAccent[] = [
     searchKey: "player.searchSpotify",
   },
   {
+    id: "soundcloud",
+    accent: "#FF5500",
+    ink: "#ffffff",
+    labelKey: "provider.soundcloud",
+    searchKey: "player.searchSoundCloud",
+  },
+  {
     id: "yandex",
     accent: "#FFDB4D",
     ink: "#000000",
@@ -33,7 +40,7 @@ const PROVIDERS: readonly ProviderAccent[] = [
 ];
 
 const providerById = (id: string | null | undefined): ProviderAccent =>
-  PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[2]!;
+  PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[3]!;
 
 const washOf = (accent: string): string => {
   const value = Number.parseInt(accent.slice(1), 16);

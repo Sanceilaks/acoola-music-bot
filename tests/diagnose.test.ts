@@ -32,6 +32,7 @@ const depsFor = (
     youtubeSearch?: (config: StoredConfig) => Promise<Found>;
     spotifyAuth?: (config: StoredConfig) => Promise<void>;
     spotifySearch?: (config: StoredConfig) => Promise<Found>;
+    soundcloudSearch?: (config: StoredConfig) => Promise<Found>;
     yandexAuth?: (config: StoredConfig) => Promise<void>;
     yandexSearch?: (config: StoredConfig) => Promise<Found>;
     stream?: (config: StoredConfig, provider: string, found: Found) => Promise<{ ok: boolean; lines: UserText[] }>;
@@ -42,6 +43,7 @@ const depsFor = (
   youtubeSearch: overrides.youtubeSearch ?? (async () => found("Rick Astley")),
   spotifyAuth: overrides.spotifyAuth ?? (async () => undefined),
   spotifySearch: overrides.spotifySearch ?? (async () => found("Rick Astley", null)),
+  soundcloudSearch: overrides.soundcloudSearch ?? (async () => found("Flickermood", "https://soundcloud.com/forss/flickermood")),
   yandexAuth: overrides.yandexAuth ?? (async () => undefined),
   yandexSearch: overrides.yandexSearch ?? (async () => found("Rick Astley", null)),
   stream:
@@ -136,6 +138,21 @@ describe("provider diagnostics", () => {
       "diag.step.stream",
     ]);
     expect(report.steps[3]?.lines.at(-1)?.key).toBe("diag.streamStopped");
+  });
+
+  test("soundcloud searches without auth and streams the found track", async () => {
+    const streamed: string[] = [];
+    const report = await runDiagnostic(defaultConfig(), "soundcloud", depsFor({
+      stream: async (_config, provider) => {
+        streamed.push(provider);
+
+        return { ok: true, lines: [{ key: "diag.streamStopped" }] };
+      },
+    }));
+
+    expect(titles(report)).toEqual(["diag.step.connection", "diag.step.api", "diag.step.stream"]);
+    expect(streamed).toEqual(["soundcloud"]);
+    expect(report.ok).toBe(true);
   });
 
   test("a disabled service is reported and the remaining checks still run", async () => {

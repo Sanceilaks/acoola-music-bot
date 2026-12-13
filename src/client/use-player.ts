@@ -84,6 +84,7 @@ const usePlayer = () => {
   const [availability, setAvailability] = useState<ProviderAvailability>({
     youtube: true,
     spotify: false,
+    soundcloud: true,
     yandex: true,
   });
   const [source, setSource] = useState<MusicSourceId>("yandex");
@@ -119,6 +120,7 @@ const usePlayer = () => {
           if (next.yandex) return "yandex";
           if (next.youtube) return "youtube";
           if (next.spotify) return "spotify";
+          if (next.soundcloud) return "soundcloud";
 
           return current;
         });
