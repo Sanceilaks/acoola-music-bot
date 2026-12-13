@@ -8,12 +8,15 @@ import {
   type DownloadInfo,
   type Playlist,
 } from "ya-music-api-ts-lib";
+import { userError, userKey } from "../i18n/text";
+import { directFetch, type ProxyFetch } from "./net/fetch";
 import { fetchTrackFile } from "./decrypt";
-import type {
-  LoadedTracks,
-  PlayableOrigin,
-  PlayableTrack,
-  ResolvedAudio,
+import {
+  blankTrack,
+  type LoadedTracks,
+  type PlayableOrigin,
+  type PlayableTrack,
+  type ResolvedAudio,
 } from "./sources/types";
 
 const YANDEX_MUSIC_API_BASE_URL = "https://api.music.yandex.net";
@@ -37,9 +40,13 @@ type DownloadVariant = {
   preview?: boolean;
 };
 
-const createClient = (token: string): YandexMusicClient =>
+const createClient = (
+  token: string,
+  fetchImpl: ProxyFetch = directFetch,
+): YandexMusicClient =>
   new YandexMusicClient({
     oauthToken: token,
+    fetch: fetchImpl,
     defaultHeaders: {
       Accept: "application/json",
       "X-Yandex-Music-Client": CLIENT_HEADER,
@@ -47,30 +54,22 @@ const createClient = (token: string): YandexMusicClient =>
   });
 
 const explainYandexError = (error: unknown): Error => {
-  if (error instanceof UnauthorizedError) {
-    return new Error(
-      "Яндекс Музыка не приняла токен. Проверь OAuth в настройках плагина.",
-    );
-  }
+  if (error instanceof UnauthorizedError) return userError("auth.rejected");
 
-  if (error instanceof NotFoundError) {
-    return new Error("Трек в Яндекс Музыке не найден.");
-  }
+  if (error instanceof NotFoundError) return userError("track.notFound");
 
-  const message = error instanceof Error ? error.message : "Яндекс Музыка не ответила.";
-
-  return new Error(message.replace(/OAuth\s+\S+/gi, "OAuth [redacted]"));
+  return userError("upstream.failed");
 };
 
 const assertYandexUrl = (raw: string): URL => {
   const url = new URL(raw);
 
   if (url.protocol !== "https:") {
-    throw new Error("Ссылка на файл трека должна быть https.");
+    throw userError("audio.https");
   }
 
   if (!YANDEX_HOST.test(url.hostname)) {
-    throw new Error(`Файл трека пришёл не с хоста Яндекса (${url.hostname}).`);
+    throw userError("audio.host", { host: url.hostname });
   }
 
   return url;
@@ -97,7 +96,7 @@ const buildMp3Url = (xml: string): string => {
   const salt = xmlText(xml, "s");
 
   if (!host || !path || !ts || !salt) {
-    throw new Error("Яндекс отдал битый ответ со ссылкой на файл.");
+    throw userError("audio.xml");
   }
 
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -140,7 +139,7 @@ const pickDownloadVariant = (
   );
 
   if (withUrl.length === 0) {
-    throw new Error("Яндекс не отдал вариантов файла для этого трека.");
+    throw userError("audio.noVariants");
   }
 
   const full = withUrl.filter((variant) => variant.preview !== true);
@@ -154,7 +153,7 @@ const pickDownloadVariant = (
   const best = ranked[0];
 
   if (!best?.downloadInfoUrl) {
-    throw new Error("Яндекс не отдал вариантов файла для этого трека.");
+    throw userError("audio.noVariants");
   }
 
   return best;
@@ -195,16 +194,18 @@ const playableFromTrack = (
   const trackId =
     albumId !== undefined && albumId !== null ? `${id}:${albumId}` : String(id);
   const artists = track.artistsNames.join(", ");
-  const title = track.displayTitle ?? "Без названия";
+  const title = track.displayTitle ?? "Untitled";
 
-  return {
+  return blankTrack({
     sourceId: "yandex",
     trackId,
     label: artists ? `${artists} — ${title}` : title,
     coverUrl: track.getCoverUrl("200x200"),
     durationSeconds: track.durationSeconds,
     source,
-  };
+    artists: [...track.artistsNames],
+    album: track.albums?.[0]?.title ?? null,
+  });
 };
 
 const playableFromRaw = (
@@ -236,7 +237,7 @@ const playableFromRaw = (
   const title =
     typeof track.title === "string" && track.title.trim()
       ? track.title.trim()
-      : "Без названия";
+      : "Untitled";
   const artists = Array.isArray(track.artists)
     ? track.artists
         .map((artist) => {
@@ -253,14 +254,16 @@ const playableFromRaw = (
       ? track.durationMs
       : null;
 
-  return {
+  return blankTrack({
     sourceId: "yandex",
     trackId,
     label: artists ? `${artists} — ${title}` : title,
     coverUrl: coverUri ? coverUrlFromUri(coverUri) : null,
     durationSeconds: durationMs === null ? null : Math.max(0, Math.floor(durationMs / 1000)),
     source,
-  };
+    artists: artists ? artists.split(", ") : [],
+    album: typeof album?.title === "string" ? album.title : null,
+  });
 };
 
 const tracksFromPlaylistItems = (items: readonly unknown[]): PlayableTrack[] =>
@@ -475,7 +478,7 @@ const classifyQuery = (query: string): ParsedQuery => {
   const trimmed = query.trim();
 
   if (!trimmed) {
-    throw new Error("Нужен запрос или ссылка на трек.");
+    throw userError("query.required");
   }
 
   if (/^https?:\/\//i.test(trimmed)) {
@@ -491,9 +494,7 @@ const classifyQuery = (query: string): ParsedQuery => {
 
     if (playlist) return playlist;
 
-    throw new Error(
-      "Нужна ссылка на трек, альбом или плейлист: music.yandex.ru/album/…/track/…, music.yandex.ru/album/… или music.yandex.ru/users/…/playlists/…",
-    );
+    throw userError("query.needLink");
   }
 
   return { kind: "search", text: trimmed };
@@ -505,9 +506,10 @@ const apiTrackId = (trackId: string, albumId: string | null): string =>
 const fetchDownloadXml = async (
   infoUrl: string,
   token: string,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<string> => {
   const url = assertYandexUrl(infoUrl);
-  const response = await fetch(url, {
+  const response = await fetchImpl(url, {
     headers: {
       Accept: "application/xml, text/xml, */*",
       Authorization: `OAuth ${token}`,
@@ -515,9 +517,7 @@ const fetchDownloadXml = async (
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Не удалось получить ссылку на файл (HTTP ${response.status}).`,
-    );
+    throw userError("audio.infoHttp", { status: response.status });
   }
 
   return response.text();
@@ -527,6 +527,7 @@ const resolveDownloadInfoAudio = async (
   client: YandexMusicClient,
   token: string,
   trackId: string,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<ResolvedAudio> => {
   let variants: readonly DownloadInfo[];
 
@@ -540,7 +541,7 @@ const resolveDownloadInfoAudio = async (
   const infoUrl = variant.downloadInfoUrl;
 
   if (!infoUrl) {
-    throw new Error("Яндекс не отдал ссылку на файл трека.");
+    throw userError("audio.noUrl");
   }
 
   if (isReadyAudioUrl(infoUrl)) {
@@ -552,7 +553,7 @@ const resolveDownloadInfoAudio = async (
     };
   }
 
-  const xml = await fetchDownloadXml(infoUrl, token);
+  const xml = await fetchDownloadXml(infoUrl, token, fetchImpl);
 
   return {
     url: buildMp3Url(xml),
@@ -562,17 +563,20 @@ const resolveDownloadInfoAudio = async (
   };
 };
 
-const hostViolation = (error: unknown): boolean =>
-  error instanceof Error &&
-  (/не с хоста Яндекса/.test(error.message) || /должна быть https/.test(error.message));
+const hostViolation = (error: unknown): boolean => {
+  const key = userKey(error);
+
+  return key === "audio.https" || key === "audio.host";
+};
 
 const resolveAudioUrl = async (
   client: YandexMusicClient,
   token: string,
   trackId: string,
+  fetchImpl: ProxyFetch = directFetch,
 ): Promise<ResolvedAudio> => {
   try {
-    const file = await fetchTrackFile(token, trackId);
+    const file = await fetchTrackFile(token, trackId, fetchImpl);
 
     return {
       url: file.url,
@@ -584,11 +588,11 @@ const resolveAudioUrl = async (
     if (hostViolation(fileError)) throw fileError;
 
     try {
-      return await resolveDownloadInfoAudio(client, token, trackId);
+      return await resolveDownloadInfoAudio(client, token, trackId, fetchImpl);
     } catch (downloadError) {
       if (
         fileError instanceof Error &&
-        /токен/i.test(fileError.message) &&
+        userKey(fileError) === "auth.rejected" &&
         downloadError instanceof Error
       ) {
         throw fileError;
@@ -615,13 +619,13 @@ const searchTrack = async (
   const track = items.find((item) => item.available !== false) ?? items[0];
 
   if (!track) {
-    throw new Error(`Ничего не нашлось: ${text}`);
+    throw userError("search.empty", { text });
   }
 
   const playable = playableFromTrack(track, "search");
 
   if (!playable) {
-    throw new Error(`Ничего доступного не нашлось: ${text}`);
+    throw userError("search.unavailable", { text });
   }
 
   return playable;
@@ -643,13 +647,13 @@ const trackByLink = async (
   const track = tracks[0];
 
   if (!track) {
-    throw new Error("Трек по ссылке не найден.");
+    throw userError("track.linkMissing");
   }
 
   const playable = playableFromTrack(track, "link");
 
   if (!playable) {
-    throw new Error("Трек по ссылке недоступен для этого аккаунта.");
+    throw userError("track.linkUnavailable");
   }
 
   return playable;
@@ -670,7 +674,7 @@ const playlistByLink = async (
         : await client.playlists.byUuid(parsed.uuid);
   } catch (error) {
     if (error instanceof NotFoundError) {
-      throw new Error("Плейлист не найден или он закрыт.");
+      throw userError("playlist.missing");
     }
 
     throw explainYandexError(error);
@@ -680,9 +684,9 @@ const playlistByLink = async (
   const tracks = await loadPlaylistTracks(client, playlist.tracks ?? []);
 
   if (tracks.length === 0) {
-    throw new Error(
-      title ? `В плейлисте «${title}» нет доступных треков.` : "В плейлисте нет доступных треков.",
-    );
+    throw title
+      ? userError("playlist.emptyTitled", { title })
+      : userError("playlist.empty");
   }
 
   return { title, tracks };
@@ -707,7 +711,7 @@ const albumByLink = async (
     album = await client.albums.withTracks(albumId);
   } catch (error) {
     if (error instanceof NotFoundError) {
-      throw new Error("Альбом не найден.");
+      throw userError("album.missing");
     }
 
     throw explainYandexError(error);
@@ -725,11 +729,9 @@ const albumByLink = async (
   });
 
   if (tracks.length === 0) {
-    throw new Error(
-      title
-        ? `В альбоме «${title}» нет доступных треков.`
-        : "В альбоме нет доступных треков.",
-    );
+    throw title
+      ? userError("album.emptyTitled", { title })
+      : userError("album.empty");
   }
 
   return { title, tracks };

@@ -1,0 +1,16 @@
+[package]
+name = "yt-dlp-wrapper"
+version = "0.1.0"
+edition = "2024"
+publish = false
+default-run = "yt-dlp-wrapper"
+
+[[bin]]
+name = "yt-dlp-wrapper"
+path = "src/main.rs"
+
+[[bin]]
+name = "fake-yt-dlp"
+path = "src/bin/fake-yt-dlp.rs"
+test = false
+bench = false

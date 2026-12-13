@@ -1,3 +1,4 @@
+import { describeError, text, userError, type UserText } from "../i18n/text";
 import { killMusicStream, reserveUdpPort, spawnMusicStream } from "./ffmpeg";
 import { queuedDropsForExtraSkips, claimSkips, withChannelLock } from "./playback-lock";
 import {
@@ -11,6 +12,8 @@ import {
 import { introQueueItem } from "./intro";
 import { yandexIconUrl } from "./logo-url";
 import { shouldPrefixIntro } from "./intro-plan";
+import { resolveMetadataProxy } from "./config/model";
+import { createFetch, directFetch } from "./net/fetch";
 import { openTrackAudio } from "./sources/registry";
 import type { PlayableTrack, ResolvedAudio } from "./sources/types";
 import {
@@ -40,7 +43,7 @@ const scheduleTrackEnd = (
   }).catch((error: unknown) => {
     ctx.logger.error(
       "Failed to advance the queue",
-      error instanceof Error ? error.message : error,
+      describeError(error),
     );
   });
 };
@@ -50,11 +53,11 @@ const startMusicStream = async (
   channelId: number,
   track: QueueItem,
   options: PlaybackSettings,
-): Promise<string> => {
+): Promise<UserText> => {
   const state = getState(channelId);
 
   if (channelHasLivePlayback(state)) {
-    throw new Error("В этом канале уже что-то играет.");
+    throw userError("channel.busy");
   }
 
   const session = currentPlaybackSession();
@@ -76,7 +79,7 @@ const startMusicStream = async (
 
   const cancelStart = (
     running: Awaited<ReturnType<typeof spawnMusicStream>> | null,
-  ): string => {
+  ): UserText => {
     if (running && state.ffmpegProcess !== running) {
       killMusicStream(running);
     }
@@ -87,23 +90,31 @@ const startMusicStream = async (
     state.currentTrack = null;
     state.playbackStartedAtEpochMs = null;
 
-    return "Запуск отменён.";
+    return text("start.cancelled");
   };
 
   let spawned: Awaited<ReturnType<typeof spawnMusicStream>> | null = null;
+  const audioAbort = new AbortController();
+  const watchAbort = setInterval(() => {
+    if (!stillCurrent() || state.skipWaiters > 0 || state.endAction === "stop") {
+      audioAbort.abort();
+    }
+  }, 40);
+  const request =
+    track.sourceId === "yandex"
+      ? createFetch(resolveMetadataProxy(options.config, "yandex"))
+      : directFetch;
 
   try {
-    const audio: ResolvedAudio = await openTrackAudio(track, options);
+    const audio: ResolvedAudio = await openTrackAudio(track, options, audioAbort.signal);
 
-    if (!stillCurrent()) return cancelStart(null);
+    if (!stillCurrent() || audioAbort.signal.aborted) return cancelStart(null);
 
     const playing = audio.preview
       ? {
           ...track,
           durationSeconds: Math.min(track.durationSeconds ?? 30, 30),
-          label: track.label.includes("(отрывок)")
-            ? track.label
-            : `${track.label} (отрывок)`,
+          preview: true,
         }
       : track;
 
@@ -164,6 +175,9 @@ const startMusicStream = async (
       decryptionKey: audio.decryptionKey,
       codec: audio.codec,
       remove: audio.remove ?? null,
+      body: audio.body ?? null,
+      fetchImpl: request,
+      reopen: audio.reopen ?? null,
     };
     state.audioSsrc = audioSsrc;
     state.rtpHost = ip;
@@ -184,6 +198,8 @@ const startMusicStream = async (
       audioRtpPort: transport.tuple.localPort,
       localRtpPort: state.audioLocalPort,
       bitrate: options.bitrate,
+      fetchImpl: request,
+      body: audio.body ?? null,
       log: ctx.logger.log,
       error: ctx.logger.error,
       debug: ctx.logger.debug,
@@ -217,15 +233,20 @@ const startMusicStream = async (
     state.streamStarting = false;
     publishPlayerState(ctx, channelId);
 
-    return `Сейчас играет: ${playing.label}`;
+    return text("now.playing", { label: playing.label });
   } catch (error) {
-    if (!stillCurrent()) return cancelStart(spawned);
+    if (!stillCurrent() || audioAbort.signal.aborted || state.skipWaiters > 0) {
+      return cancelStart(spawned);
+    }
 
     state.endAction = "stop";
     state.currentTrack = null;
     state.playbackStartedAtEpochMs = null;
     releaseOwnedResources(ctx, channelId, state);
+    ctx.logger.error("Playback did not start", describeError(error));
     throw error;
+  } finally {
+    clearInterval(watchAbort);
   }
 };
 
@@ -288,13 +309,13 @@ const playNextInQueue = async (
   ctx: TMusicContext,
   channelId: number,
   options: PlaybackSettings,
-): Promise<string> => {
+): Promise<UserText> => {
   const nextItem = takeNextFromQueue(channelId);
 
   if (!nextItem) {
     publishPlayerState(ctx, channelId);
 
-    return "Очередь пустая.";
+    return text("queue.empty");
   }
 
   return startMusicStream(ctx, channelId, nextItem, options);
@@ -315,11 +336,11 @@ const consumeSkips = async (
   ctx: TMusicContext,
   channelId: number,
   options: PlaybackSettings,
-): Promise<string> => {
+): Promise<UserText> => {
   const state = getState(channelId);
   const skips = claimSkips(state);
 
-  if (skips <= 0) return "Уже переключаю.";
+  if (skips <= 0) return text("skip.busy");
 
   state.fastFails = 0;
 
@@ -363,7 +384,7 @@ const seekMusicStream = async (
     !rtpHost ||
     localRtpPort === null
   ) {
-    throw new Error("Сейчас нечего перематывать.");
+    throw userError("seek.nothing");
   }
 
   state.paused = false;
@@ -385,12 +406,37 @@ const seekMusicStream = async (
   if (previous) await previous.ffmpeg.exited;
 
   let spawned: Awaited<ReturnType<typeof spawnMusicStream>> | null = null;
+  let sourceUrl = audio.url;
+  let decryptionKey = audio.decryptionKey;
+  let codec = audio.codec;
+  let body: PreparedAudio["body"] = null;
+  const fetchImpl = audio.fetchImpl ?? directFetch;
 
   try {
+    if (audio.reopen) {
+      const next = await audio.reopen(new AbortController().signal);
+
+      sourceUrl = next.url;
+      decryptionKey = next.decryptionKey;
+      codec = next.codec;
+      body = next.body ?? null;
+      state.preparedAudio = {
+        ...audio,
+        url: next.url,
+        decryptionKey: next.decryptionKey,
+        codec: next.codec,
+        body: next.body ?? null,
+        remove: next.remove ?? null,
+        reopen: next.reopen ?? null,
+      };
+    } else if (audio.body) {
+      throw userError("seek.unsupported");
+    }
+
     spawned = await spawnMusicStream({
-      sourceUrl: audio.url,
-      decryptionKey: audio.decryptionKey,
-      codec: audio.codec,
+      sourceUrl,
+      decryptionKey,
+      codec,
       seekSeconds: seconds,
       audioPayloadType: 111,
       audioSsrc,
@@ -398,6 +444,8 @@ const seekMusicStream = async (
       audioRtpPort: transport.tuple.localPort,
       localRtpPort,
       bitrate: options.bitrate,
+      fetchImpl,
+      body,
       log: ctx.logger.log,
       error: ctx.logger.error,
       debug: ctx.logger.debug,
@@ -410,7 +458,7 @@ const seekMusicStream = async (
       state.ffmpegEpoch !== generation
     ) {
       killMusicStream(spawned);
-      throw new Error("Сейчас нечего перематывать.");
+      throw userError("seek.nothing");
     }
 
     state.ffmpegProcess = spawned;
@@ -434,21 +482,21 @@ const queueOrStart = async (
   tracks: readonly PlayableTrack[],
   invokerUserId: number,
   options: PlaybackSettings,
-): Promise<string> => {
+): Promise<UserText> => {
   const state = getState(channelId);
   const [first, ...rest] = tracks;
 
-  if (!first) throw new Error("Нечего ставить в очередь.");
+  if (!first) throw userError("queue.nothing");
 
   if (state.streamActive || state.streamStarting) {
     const positions = tracks.map(
       (track) => enqueueTrack(channelId, track, invokerUserId),
     );
-    const last = positions.at(-1) ?? positions[0];
+    const last = positions.at(-1) ?? positions[0] ?? 1;
 
     return tracks.length === 1
-      ? `В очереди (#${last}): ${first.label}`
-      : `В очереди ${tracks.length} треков, последний #${last}.`;
+      ? text("queue.added", { position: last, label: first.label })
+      : text("queue.addedMany", { count: tracks.length, position: last });
   }
 
   const prefixIntro = shouldPrefixIntro(state.queue.length);
@@ -465,14 +513,16 @@ const queueOrStart = async (
 
       try {
         const started = await startMusicStream(ctx, channelId, intro, options);
-        const extra =
-          tracks.length > 1 ? ` В очереди ещё ${tracks.length - 1}.` : "";
 
-        return `${started} Дальше: ${first.label}.${extra}`;
+        return text("now.withNext", {
+          label: String(started.params?.label ?? ""),
+          next: first.label,
+          count: Math.max(0, tracks.length - 1),
+        });
       } catch (error) {
         ctx.logger.error(
           "Intro failed, starting the requested track",
-          error instanceof Error ? error.message : error,
+          describeError(error),
         );
 
         const nextItem = takeNextFromQueue(channelId);
@@ -483,7 +533,10 @@ const queueOrStart = async (
 
         return tracks.length === 1
           ? started
-          : `${started} В очереди ещё ${tracks.length - 1}.`;
+          : text("now.withMore", {
+              label: String(started.params?.label ?? ""),
+              count: tracks.length - 1,
+            });
       }
     }
   }
@@ -497,7 +550,12 @@ const queueOrStart = async (
     options,
   );
 
-  return rest.length === 0 ? started : `${started} В очереди ещё ${rest.length}.`;
+  return rest.length === 0
+    ? started
+    : text("now.withMore", {
+        label: String(started.params?.label ?? ""),
+        count: rest.length,
+      });
 };
 
 export {

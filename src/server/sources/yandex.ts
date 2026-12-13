@@ -1,3 +1,6 @@
+import { userError } from "../../i18n/text";
+import { resolveMetadataProxy } from "../config/model";
+import { createFetch } from "../net/fetch";
 import {
   albumByLink,
   classifyQuery,
@@ -7,18 +10,23 @@ import {
   searchTrack,
   trackByLink,
 } from "../yandex";
-import type { MusicSource, PlaybackCredentials } from "./types";
+import type { MusicSource, PlaybackRuntime } from "./types";
 
 const YANDEX_MUSIC_HOST = /(?:^|\.)music\.yandex\.(?:ru|com|net|kz|by|uz|ua)$/i;
 
-const requireYandexToken = (token: string): string => {
-  const trimmed = token.trim();
+const requireYandex = (runtime: PlaybackRuntime): { token: string; fetchImpl: ReturnType<typeof createFetch> } => {
+  const provider = runtime.config.providers.yandex;
 
-  if (!trimmed) {
-    throw new Error("В настройках плагина не задан OAuth-токен Яндекс Музыки.");
-  }
+  if (!provider.enabled) throw userError("source.disabled");
 
-  return trimmed;
+  const token = provider.token.trim();
+
+  if (!token) throw userError("auth.missing");
+
+  return {
+    token,
+    fetchImpl: createFetch(resolveMetadataProxy(runtime.config, "yandex")),
+  };
 };
 
 const claimsYandex = (query: string): boolean => {
@@ -32,9 +40,9 @@ const claimsYandex = (query: string): boolean => {
 const yandexSource: MusicSource = {
   id: "yandex",
   claim: claimsYandex,
-  resolve: async (query, credentials) => {
-    const token = requireYandexToken(credentials.token);
-    const client = createClient(token);
+  resolve: async (query, runtime) => {
+    const { token, fetchImpl } = requireYandex(runtime);
+    const client = createClient(token, fetchImpl);
     const parsed = classifyQuery(query);
 
     if (parsed.kind === "search") {
@@ -54,12 +62,11 @@ const yandexSource: MusicSource = {
 
     return playlistByLink(client, parsed);
   },
-  openAudio: async (track, credentials) => {
-    const token = requireYandexToken(credentials.token);
+  openAudio: async (track, runtime) => {
+    const { token, fetchImpl } = requireYandex(runtime);
 
-    return resolveAudioUrl(createClient(token), token, track.trackId);
+    return resolveAudioUrl(createClient(token, fetchImpl), token, track.trackId, fetchImpl);
   },
 };
 
 export { claimsYandex, yandexSource };
-export type { PlaybackCredentials };

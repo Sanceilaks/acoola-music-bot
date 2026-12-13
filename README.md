@@ -1,75 +1,103 @@
-# Yandex Music
+# Sharkord music bot
 
 > [!WARNING]
-> # ДАННЫЙ ПРОЕКТ ЯВЛЯЕТСЯ SLOPWARE
->
-> **Ровно 0 строк кода было написано человеком, включая это предупреждение.**
+> This project is slopware. No line of it, including this warning, was written by a person.
 
-Плагин Sharkord, который стримит Яндекс Музыку в голосовой канал: поиск, прямая ссылка на трек, альбом и плейлист. SDK плагинов v2. YouTube и yt-dlp здесь нет.
+A Sharkord plugin that plays YouTube, Spotify metadata, and Yandex Music into a voice channel. Plugin SDK v2.
 
-Аудио идёт через ffmpeg в RTP (Opus) того же голосового транспорта, что и у music-bot. Источник — это модуль, который разбирает запрос в треки и в момент старта отдаёт файл или ссылку. Плеер, пауза, скип и перемотка от сервиса не зависят. Сейчас источник один: `src/server/sources/yandex.ts`.
+Yandex Music uses `ya-music-api-ts-lib` and the existing native download and decryption path. YouTube and YouTube Music metadata use `youtubei.js`. Spotify metadata uses `@spotify/web-api-ts-sdk` with client credentials. Audio for YouTube and Spotify is either local yt-dlp or a YDLS-compatible HTTP server. Yandex is never sent through yt-dlp or YDLS.
 
-## Откуда API и куда уходит токен
+There is no separate music backend. Configuration lives in Sharkord plugin storage and is edited from the plugin's General, Sources, Proxies, and YDLS tabs.
 
-Клиент — [`ya-music-api-ts-lib`](https://github.com/Stmol/yandex-music-api-ts-lib) `1.2.0`, MIT, ноль runtime-зависимостей.
+## Providers
 
-Проверен распакованный `dist` этой версии:
+- **YouTube / YouTube Music.** Text search, video and song links, playlists, YouTube Music albums and playlists, and `youtu.be` links. Metadata does not request download formats.
+- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Playback is not Spotify audio. It is off until an administrator turns on YouTube Music matching. That switch is not a compliant Spotify playback feature. Spotify's developer policy does not allow mixing Spotify content with another service's streams. Leave matching off unless you have authorization to do it.
+- **Yandex Music.** Search, track, album, and playlist links. The OAuth token is sent only to `https://api.music.yandex.net`.
 
-- единственный хост в коде библиотеки — `https://api.music.yandex.net`;
-- ресурсы ходят относительными путями, их клеят к этому base URL;
-- токен уходит только заголовком `Authorization: OAuth …`;
-- HTTP-логирование выключено. Если его включить, библиотека вырезает `Authorization`, `Cookie` и `X-OAuth-Token`. У этого плагина оно не включается, и свой `baseUrl` клиенту не передаётся;
-- скриптов `preinstall` / `install` / `postinstall` / `prepare` у пакета нет.
+A text query uses the provider selected in the player. A recognized URL uses the provider that owns it. The choice is per viewer. There is no server-wide default provider.
 
-Свой код плагина после `download-info` ходит за XML только на `api.music.yandex.net`. Готовый mp3 ffmpeg качает с CDN, который вернул сам Яндекс. Хост обязан быть `yandex.ru`, `yandex.com`, `yandex.net`, `yandex.kz`, `yandex.by`, `yandex.uz` или `yandex.ua` (включая поддомены), схема только `https`. На CDN токен не отправляется. Чужой хост отбрасывается до запроса.
+## Administration
 
-`tests/library-hosts.test.ts` проверяет это по установленному пакету.
+Open the plugin in server settings. The tabs are General, Sources, Proxies, and YDLS. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
-## Токен
+- **General.** Opus bitrate, default `128k`. Global proxy, default Direct.
+- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Passwords are write-only. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
+- **YDLS.** Named YDLS-compatible servers. The base URL may include a path prefix. YDLS itself has no authentication. Each server can have several custom request headers when the deployment requires them. Header values are write-only. No hostname is built in.
+- **Sources.** Enable a provider, pick its metadata proxy, and set credentials. YouTube needs no Google API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube and Spotify have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
 
-Один токен на весь сервер, в секретной настройке плагина. Плейлист читается этим аккаунтом: закрытый чужой плейлист API не отдаст. Поле секрета обратно в админку не отдаётся, в логи токен не пишется.
+An empty streaming list is not implied. If the list has never been saved, YouTube and Spotify use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
 
-Получить токен через implicit flow публичного клиента Яндекс Музыки (отдельного `client_secret` нет):
+Streaming entries run at the same time. The first one that produces real audio wins, and the others are cancelled. A successful HTTP status or a spawned process is not enough. HTML, JSON, and empty bodies lose. Skip, stop, seek, and unload cancel the race. One track never opens two RTP streams.
+
+Secrets are not returned to the client, written into player state, or logged. `ctx.storage` is server storage, not an encrypted vault. Ordinary users only learn which providers are available.
+
+## Proxy inheritance
+
+Metadata and provider API requests:
+
+`provider proxy → global proxy → direct`
+
+Local yt-dlp:
+
+`streaming proxy → provider proxy → global proxy → direct`
+
+Remote YDLS:
+
+`streaming proxy → direct`
+
+YDLS does not inherit the provider or global proxy. The value Direct always means direct, including for Yandex when the global proxy is something else. A missing proxy id is rejected.
+
+Direct mode sets Bun's `proxy: false`, so environment proxies are not used. The proxy is applied per request. It is not a process-wide setting. Local yt-dlp gets the proxy on its own `--proxy` argument. Its environment does not inherit the process proxy variables. Remote YDLS uses the same HTTP transport as provider requests.
+
+## Yandex token and hosts
+
+The client is [`ya-music-api-ts-lib`](https://github.com/Stmol/yandex-music-api-ts-lib) 1.2.0.
+
+- The only host in that library is `https://api.music.yandex.net`.
+- The token is sent as `Authorization: OAuth …` and only to that host.
+- HTTP logging is off.
+- After `download-info`, track files must be `https` on `yandex.ru`, `yandex.com`, `yandex.net`, `yandex.kz`, `yandex.by`, `yandex.uz`, or `yandex.ua`, including subdomains. The token is not sent to the CDN.
+
+Create a token with the public Yandex Music client (there is no separate client secret):
 
 `https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d`
 
-После редиректа `access_token` лежит во фрагменте URL (`#access_token=…`). В настройки плагина вставляется само значение, без слова `OAuth`.
+Paste the `access_token` value only. Without Yandex Plus the API often returns a 30 second preview. The player marks that preview.
 
-Без Яндекс Плюс API часто отдаёт ~30-секундный отрывок. Плагин его играет и дописывает к названию «(отрывок)».
+`tests/library-hosts.test.ts` checks the installed package.
 
-## Установка
+## Install
 
-Собрать плагин и положить папку `yandex-music-bot` в каталог плагинов Sharkord, обычно `~/.config/sharkord/plugins`. См. [Data Dir](https://sharkord.com/docs/data-dir).
+Build the plugin and put the `yandex-music-bot` directory in Sharkord's plugin directory, usually `~/.config/sharkord/plugins`. See [Data Dir](https://sharkord.com/docs/data-dir).
 
-Либо задать `SHARKORD_PLUGINS_PATH` в `.env`: `bun run build` сам скопирует сборку туда.
+`SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-При первом запуске плагин скачивает ffmpeg в свой data dir (`plugin-data/yandex-music-bot/bin`) из [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). Повторно качать не нужно, каталог переживает обновление плагина.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. The Rust helper in `ydls-helper/` is not called by the plugin.
 
-## Как пользоваться
+## Player
 
-Кнопка с нотой в верхней панели, пока ты в голосовом канале.
+The note button is in the top bar while you are in a voice channel.
 
-- **Поиск, трек, альбом или плейлист.** На пустом канале первый трек сразу играет, остальные встают в очередь. Если уже что-то идёт, всё встаёт в очередь. Ссылки: `music.yandex.ru/album/…/track/…`, `music.yandex.ru/track/…`, альбом целиком `music.yandex.ru/album/…`, плейлист `music.yandex.ru/users/…/playlists/…` или `music.yandex.ru/playlists/…`. Диски альбома идут по порядку. Недоступные треки пропускаются.
-- **Стоп** останавливает канал и чистит очередь.
-- **Скип** переходит к следующему.
-- **Перемотка.** Клик или протяжка по полоске времени. FFmpeg стартует трек заново с этого места. На зашифрованном файле перед прыжком он скачивается целиком, так что первый рывок может занять секунду.
-- Громкость стрима не крутится: ffmpeg отдаёт трек как есть. Свою громкость каждый ставит у себя, на карточке стрима в голосовом канале.
-- Наведение на строку очереди: играть сейчас или убрать.
+YouTube, Spotify, and Yandex are tabs above the search field. YouTube is red (`#FF0033`), Spotify is green (`#1ED760`), and Yandex is yellow (`#FFDB4D`). The tab colors the search controls. The track that is actually playing colors the indicator and the progress bar. Switching tabs does not recolor the current track. A Spotify item that is played through YouTube Music stays green.
 
-## Права
+The first available provider is Yandex when Yandex is configured, otherwise the first provider that is available. A disabled or unconfigured provider does not accept a request.
 
-Все действия требуют `JOIN_VOICE_CHANNELS`. Кнопка в топбаре видна тем же ролям. Сервер проверяет право на каждом вызове. `useCanUseAction` только гасит кнопку в интерфейсе.
+Stop clears that channel's queue. Skip moves forward. Seek restarts ffmpeg on the same RTP port. Encrypted Yandex audio is written to a temp file before a seek. A pipe that cannot be reopened is not presented as seekable.
 
-`/update-ffmpeg` требует `MANAGE_PLUGINS`. Команда отвечает сразу и качает в фоне. Готовый бинарник подменяется только после успешной загрузки.
+## Permissions
 
-## Настройки
+Player actions require `JOIN_VOICE_CHANNELS`. The server checks that on every call. Administration requires `MANAGE_PLUGINS` on the action and a second `userCan` check.
 
-- **OAuth-токен** — секрет Яндекс Музыки, см. выше.
-- **Bitrate** — битрейт Opus, по умолчанию `128k`.
+`/update-ffmpeg` requires `MANAGE_PLUGINS`.
 
-## Разработка
+## Localization
 
-Пакеты `@sharkord/*` в npm под этот SDK не ставятся (`workspace:*` из монорепы). После `bun install` их нужно слинковать с соседнего чекаута music-bot:
+English catalog: `src/i18n/locales/en/plugin.json`. It is the source and the fallback. The other catalog is `src/i18n/locales/ru/plugin.json`. Player text follows the viewer's language. Shared playback state stores message keys, not translated sentences.
+
+## Development
+
+`@sharkord/*` is not published for this SDK. After `bun install`, link it from a Sharkord checkout:
 
 ```sh
 mkdir -p node_modules/@sharkord
@@ -79,4 +107,4 @@ ln -sfn ../../../music-bot/.repos/sharkord/packages/shared node_modules/@sharkor
 ln -sfn ../../../music-bot/.repos/sharkord/packages/ui node_modules/@sharkord/ui
 ```
 
-`bun test` — разбор ссылок, подпись mp3, allowlist хостов, выбор источника и проверка самой библиотеки Яндекса. `bun run build` собирает плагин. Клики по живому Sharkord отсюда не прогонялись.
+`bun test` covers routing, proxy inheritance, matching, the streaming race, and the Yandex host checks. It does not open Sharkord or play audio. `bunx tsc --noEmit` typechecks. `bun run build` builds the plugin.

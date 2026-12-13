@@ -1,0 +1,14 @@
+#!/bin/sh
+# rustc passes -no-pie to force a non-PIE static musl executable. With this
+# clang and lld, -static already selects that layout and clang ignores -no-pie.
+for arg do
+    if [ "$arg" = "-no-pie" ]; then
+        shift
+        continue
+    fi
+
+    set -- "$@" "$arg"
+    shift
+done
+
+exec /usr/bin/clang "$@"

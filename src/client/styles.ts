@@ -1,19 +1,67 @@
 import type { CSSProperties } from "react";
 
-const ACCENT = "#ffdb4d";
-const ACCENT_HOVER = "#ffcc00";
-
 const CSS = `
-.ym-panel { color: #fff; font-size: 13px; }
+@property --ym-search {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffdb4d;
+}
+@property --ym-search-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #000000;
+}
+@property --ym-wash {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2a2614;
+}
+@property --ym-play {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffdb4d;
+}
+
+.ym-popover {
+  background: linear-gradient(180deg, var(--ym-wash) 0%, #141414 38%, #121212 100%);
+  transition: --ym-wash 0.45s ease;
+}
+.ym-panel {
+  color: #fff; font-size: 13px;
+  transition:
+    --ym-search 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    --ym-search-ink 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
 .ym-panel *, .ym-panel *::before, .ym-panel *::after { box-sizing: border-box; }
 
+.ym-providers {
+  position: relative; display: flex; gap: 6px; padding: 12px 12px 0;
+}
+.ym-providers::before {
+  content: ""; position: absolute; top: 12px; right: 12px; bottom: 0; left: 12px;
+  border-radius: 999px; background: #242424;
+}
+.ym-provider-glide {
+  position: absolute; top: 12px; bottom: 0; left: 12px; z-index: 1;
+  width: calc((100% - 24px - 12px) / 3);
+  border-radius: 999px; background: var(--ym-search); pointer-events: none;
+  transform: translateX(calc(var(--ym-tab, 2) * (100% + 6px)));
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ym-provider {
+  position: relative; z-index: 2; flex: 1; min-height: 32px; border: 0; border-radius: 999px;
+  background: transparent; color: #fff; font: inherit; font-weight: 700;
+  cursor: pointer; transition: color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ym-provider[aria-selected="true"] { color: var(--ym-search-ink); }
+.ym-provider:disabled { opacity: 0.35; cursor: not-allowed; }
 .ym-search { display: flex; align-items: center; gap: 8px; padding: 12px; }
 .ym-search-field {
   flex: 1; display: flex; align-items: center; gap: 10px; height: 38px;
   padding: 0 14px; border-radius: 999px; background: #242424;
   transition: background 0.15s ease, box-shadow 0.15s ease;
 }
-.ym-search-field:focus-within { background: #2a2a2a; box-shadow: inset 0 0 0 1px #4d4d4d; }
+.ym-search-field:focus-within { background: #2a2a2a; box-shadow: inset 0 0 0 1px var(--ym-search); }
 .ym-search-field svg { color: #a7a7a7; flex: none; }
 .ym-search-input {
   flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
@@ -24,11 +72,11 @@ const CSS = `
 
 .ym-add {
   flex: none; height: 38px; padding: 0 18px; border: 0; border-radius: 999px;
-  background: ${ACCENT}; color: #000; font: inherit; font-weight: 700;
+  background: var(--ym-search); color: var(--ym-search-ink); font: inherit; font-weight: 700;
   letter-spacing: 0.02em; cursor: pointer;
-  transition: transform 0.1s ease, background 0.15s ease;
+  transition: transform 0.1s ease, filter 0.15s ease;
 }
-.ym-add:hover:not(:disabled) { background: ${ACCENT_HOVER}; transform: scale(1.04); }
+.ym-add:hover:not(:disabled) { filter: brightness(0.92); transform: scale(1.04); }
 .ym-add:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .ym-hero {
@@ -45,7 +93,7 @@ const CSS = `
 
 .ym-eyebrow {
   font-size: 10px; font-weight: 700; letter-spacing: 0.12em;
-  text-transform: uppercase; color: ${ACCENT};
+  text-transform: uppercase; color: var(--ym-play);
 }
 .ym-eyebrow-idle { color: #a7a7a7; }
 .ym-title {
@@ -64,7 +112,7 @@ const CSS = `
   transition: width 1s linear, background 0.15s ease;
 }
 .ym-bar-fill-scrub { transition: none; }
-.ym-panel:hover .ym-bar-fill { background: ${ACCENT}; }
+.ym-panel:hover .ym-bar-fill { background: var(--ym-play); }
 .ym-times {
   display: flex; justify-content: space-between; margin-top: 6px;
   font-size: 11px; color: #a7a7a7; font-variant-numeric: tabular-nums;
@@ -154,16 +202,17 @@ const CSS = `
 
 .ym-dot {
   position: absolute; right: 6px; top: 6px; width: 7px; height: 7px;
-  border-radius: 50%; background: ${ACCENT};
+  border-radius: 50%; background: var(--ym-play);
   animation: ym-pulse 1.8s ease-in-out infinite;
 }
 @keyframes ym-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ym-dot, .ym-panel *, .ym-panel *::before, .ym-panel *::after {
+  .ym-popover, .ym-dot, .ym-panel, .ym-panel *, .ym-panel *::before, .ym-panel *::after {
     animation-duration: 0.01ms !important; transition-duration: 0.01ms !important;
   }
 }
+.ym-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
 `;
 
 const STYLE_ID = "yandex-music-player-styles";
@@ -182,8 +231,8 @@ const panelStyle: CSSProperties = {
   padding: 0,
   border: "1px solid #2a2a2a",
   borderRadius: 14,
-  background: "linear-gradient(180deg, #2a2614 0%, #141414 38%, #121212 100%)",
+  background: "linear-gradient(180deg, var(--ym-wash, #2a2614) 0%, #141414 38%, #121212 100%)",
   overflow: "hidden",
 };
 
-export { ACCENT, panelStyle };
+export { panelStyle };

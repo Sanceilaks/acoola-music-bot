@@ -1,13 +1,22 @@
-type MusicSourceId = "yandex";
+type MusicSourceId = "youtube" | "spotify" | "yandex";
 
 type PlayerQueueEntry = {
   position: number;
   label: string;
+  provider: MusicSourceId | "local";
   invokerUserId: number;
+};
+
+type UserText = {
+  key: string;
+  params?: Record<string, string | number>;
 };
 
 type PlayerStateSnapshot = {
   currentSong: string | null;
+  currentProvider: MusicSourceId | "local" | null;
+  currentLabelKey: string | null;
+  currentPreview: boolean;
   currentInvokerUserId: number | null;
   currentThumbnailUrl: string | null;
   streamActive: boolean;
@@ -20,15 +29,135 @@ type PlayerStateSnapshot = {
 };
 
 type PlayerActionResponse = {
-  message: string;
+  message: UserText;
+  title: string | null;
   player: PlayerStateSnapshot;
 };
+
+type ProxyRef = "inherit" | "direct" | string;
+
+type PublicEffective =
+  | { kind: "direct" }
+  | { kind: "proxy"; id: string; name: string };
+
+type PublicStreaming = {
+  id: string;
+  mode: "yt-dlp" | "ydls";
+  proxy: ProxyRef;
+  streamerId: string | null;
+  effective: PublicEffective;
+};
+
+type PublicProvider = {
+  id: MusicSourceId;
+  enabled: boolean;
+  available: boolean;
+  proxy: ProxyRef;
+  effective: PublicEffective;
+  secretConfigured: boolean;
+  clientId: string;
+  streaming: PublicStreaming[] | null;
+  defaultStreaming: boolean;
+  matching: boolean;
+};
+
+type PublicConfig = {
+  bitrate: string;
+  globalProxy: "direct" | string;
+  globalEffective: PublicEffective;
+  proxies: {
+    id: string;
+    name: string;
+    url: string;
+    username: string;
+    passwordConfigured: boolean;
+  }[];
+  streamers: {
+    id: string;
+    name: string;
+    baseUrl: string;
+    headers: { name: string }[];
+  }[];
+  providers: PublicProvider[];
+};
+
+type AdminResult = { config: PublicConfig };
+
+type ProviderAvailability = Record<MusicSourceId, boolean>;
 
 type TSharkord = {
   actions: {
     getPlayerState: {
       payload: void;
       response: PlayerStateSnapshot;
+    };
+    getProviderAvailability: {
+      payload: void;
+      response: ProviderAvailability;
+    };
+    getAdminConfig: {
+      payload: void;
+      response: PublicConfig;
+    };
+    saveGeneral: {
+      payload: { bitrate: string; globalProxy: "direct" | string };
+      response: AdminResult;
+    };
+    saveProxy: {
+      payload: {
+        id?: string;
+        name: string;
+        url: string;
+        username?: string;
+        password?: string;
+        clearPassword?: boolean;
+      };
+      response: AdminResult;
+    };
+    deleteProxy: {
+      payload: { id: string };
+      response: AdminResult;
+    };
+    testProxy: {
+      payload: { id: string };
+      response: { ok: boolean; message: UserText };
+    };
+    saveStreamer: {
+      payload: {
+        id?: string;
+        name: string;
+        baseUrl: string;
+        headers?: { name: string; value?: string; clear?: boolean }[];
+      };
+      response: AdminResult;
+    };
+    deleteStreamer: {
+      payload: { id: string };
+      response: AdminResult;
+    };
+    testStreamer: {
+      payload: { id: string };
+      response: { ok: boolean; message: UserText };
+    };
+    saveSource: {
+      payload: {
+        id: MusicSourceId;
+        enabled: boolean;
+        proxy: ProxyRef;
+        token?: string;
+        clearToken?: boolean;
+        clientId?: string;
+        clientSecret?: string;
+        clearClientSecret?: boolean;
+        matching?: boolean;
+        streaming?: {
+          id?: string;
+          mode: "yt-dlp" | "ydls";
+          proxy: ProxyRef;
+          streamerId?: string | null;
+        }[] | null;
+      };
+      response: AdminResult;
     };
     playMusic: {
       payload: { query: string; source?: MusicSourceId };
@@ -72,9 +201,14 @@ type TSharkord = {
 };
 
 export type {
+  AdminResult,
   MusicSourceId,
   PlayerActionResponse,
   PlayerQueueEntry,
   PlayerStateSnapshot,
+  ProviderAvailability,
+  PublicConfig,
+  PublicProvider,
   TSharkord,
+  UserText,
 };

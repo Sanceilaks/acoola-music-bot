@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
+import { translate } from "../i18n/text";
 import { introMp3Base64 } from "./intro-asset";
 import { getDataDir } from "./paths";
 import type { QueueItem } from "./player-state";
 
-const INTRO_LABEL = "Следующая ахуенная песня звучит специально для пацанов";
+const INTRO_LABEL_KEY = "intro.dedication";
 const INTRO_SECONDS = 7.04;
 
 let introFilePath: string | null = null;
@@ -25,10 +26,15 @@ const introQueueItem = (invokerUserId: number): QueueItem | null => {
   return {
     sourceId: "local",
     trackId: "local:intro",
-    label: INTRO_LABEL,
+    label: translate("en", INTRO_LABEL_KEY),
+    labelKey: INTRO_LABEL_KEY,
     coverUrl: null,
     durationSeconds: INTRO_SECONDS,
     source: "link",
+    artists: [],
+    album: null,
+    isrc: null,
+    canonicalUrl: null,
     invokerUserId,
     localFilePath: introFilePath,
   };

@@ -7,11 +7,14 @@ import type {
 } from "@sharkord/plugin-sdk";
 import type { PlayerQueueEntry, PlayerStateSnapshot } from "../contract";
 import type { TSpawnedStreamProcess } from "./ffmpeg";
-import type { PlayableTrack } from "./sources/types";
+import type { ProxyFetch } from "./net/fetch";
+import type { AudioBody, PlayableTrack, ResolvedAudio } from "./sources/types";
 
 type QueueItem = PlayableTrack & {
   invokerUserId: number;
   localFilePath?: string;
+  labelKey?: string;
+  preview?: boolean;
 };
 
 type ChannelStreamState = {
@@ -46,6 +49,9 @@ type PreparedAudio = {
   decryptionKey: string | null;
   codec: string | null;
   remove: (() => Promise<void>) | null;
+  body: AudioBody | null;
+  fetchImpl: ProxyFetch | null;
+  reopen: ResolvedAudio["reopen"];
 };
 
 const channelStreams = new Map<number, ChannelStreamState>();
@@ -147,11 +153,15 @@ const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
   state.queue.map((item, index) => ({
     position: index + 1,
     label: item.label,
+    provider: item.sourceId,
     invokerUserId: item.invokerUserId,
   }));
 
 const emptyPlayerStateSnapshot = (): PlayerStateSnapshot => ({
-  currentSong: null,
+    currentSong: null,
+    currentProvider: null,
+    currentLabelKey: null,
+  currentPreview: false,
   currentInvokerUserId: null,
   currentThumbnailUrl: null,
   streamActive: false,
@@ -172,6 +182,9 @@ const getPlayerStateSnapshot = (
 
   return {
     currentSong: state.currentTrack?.label ?? null,
+    currentProvider: state.currentTrack?.sourceId ?? null,
+    currentLabelKey: state.currentTrack?.labelKey ?? null,
+    currentPreview: state.currentTrack?.preview === true,
     currentInvokerUserId: state.currentTrack?.invokerUserId ?? null,
     currentThumbnailUrl: state.currentTrack?.coverUrl ?? null,
     streamActive: state.streamActive,

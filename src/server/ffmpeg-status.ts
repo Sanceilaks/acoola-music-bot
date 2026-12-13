@@ -1,4 +1,5 @@
 import type { PluginContext } from "@sharkord/plugin-sdk";
+import { userError } from "../i18n/text";
 import { ensureFfmpeg, ffmpegIsPresent } from "./downloads";
 
 type TFfmpegLogger = Pick<PluginContext["logger"], "log" | "error">;
@@ -23,7 +24,7 @@ const prepareFfmpeg = (logger: TFfmpegLogger): void => {
 
 const assertFfmpegReady = async (): Promise<void> => {
   if (ffmpegInitError) {
-    throw new Error(`ffmpeg не подготовился: ${ffmpegInitError.message}`);
+    throw userError("ffmpeg.failed", { detail: ffmpegInitError.message });
   }
 
   if (ffmpegReady || (await ffmpegIsPresent())) {
@@ -32,7 +33,7 @@ const assertFfmpegReady = async (): Promise<void> => {
     return;
   }
 
-  throw new Error("ffmpeg ещё скачивается. Попробуй через минуту.");
+  throw userError("ffmpeg.downloading");
 };
 
 const noteFfmpegDownloadFinished = async (): Promise<void> => {
