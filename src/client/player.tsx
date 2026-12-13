@@ -39,6 +39,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
   const addedBy = useUserName(player.currentInvokerUserId);
   const isPlaying = player.streamActive;
   const isLoading = player.streamStarting;
+  const canStopNow = can.stop && (isPlaying || isLoading || player.queue.length > 0);
   const selected = providerById(source);
   const playing = providerById(player.currentProvider);
   const canSubmit = query.trim() !== "" && !isBusy && can.play && controller.availability[source];
@@ -225,13 +226,13 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
       <div className="ym-controls">
         <div className="ym-transport">
-          <Tooltip content={isPlaying ? t("player.stop") : t("player.nothingToStop")}>
+          <Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
             <span className="ym-tip">
               <button
                 type="button"
                 className="ym-ctrl"
-                aria-label={isPlaying ? t("player.stop") : t("player.nothingToStop")}
-                disabled={isBusy || !isPlaying || !can.stop}
+                aria-label={canStopNow ? t("player.stop") : t("player.nothingToStop")}
+                disabled={isBusy || !canStopNow}
                 onClick={stop}
               >
                 <StopIcon size={22} />
