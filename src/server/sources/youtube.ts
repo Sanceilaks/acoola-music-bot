@@ -169,19 +169,21 @@ const searchOne = async (runtime: PlaybackRuntime, text: string): Promise<Playab
   return track;
 };
 
-const videoById = async (
-  runtime: PlaybackRuntime,
+const trackFromInfo = (
+  info: {
+    basic_info: {
+      id?: string;
+      title?: string;
+      author?: string;
+      duration?: number;
+      thumbnail?: { url?: string }[];
+    };
+  },
   id: string,
-): Promise<PlayableTrack> => {
-  const yt = await youtubeClient(runtime.config);
-  const info = await yt.getBasicInfo(id);
-
-  if (info.playability_status && info.playability_status.status !== "OK") {
-    throw userError("track.linkUnavailable");
-  }
-
+): PlayableTrack | null => {
   const basic = info.basic_info;
-  const track = trackFromVideo(
+
+  return trackFromVideo(
     basic.id || id,
     basic.title?.trim() || "",
     basic.author ? [basic.author] : [],
@@ -189,10 +191,33 @@ const videoById = async (
     artwork(basic.thumbnail),
     "link",
   );
+};
 
-  if (!track) throw userError("track.linkMissing");
+const videoById = async (
+  runtime: PlaybackRuntime,
+  id: string,
+): Promise<PlayableTrack> => {
+  const yt = await youtubeClient(runtime.config);
 
-  return track;
+  // Innertube often marks a public video LOGIN_REQUIRED or UNPLAYABLE. Audio
+  // still comes from yt-dlp or YDLS, so that status does not reject the link.
+  try {
+    const track = trackFromInfo(await yt.getBasicInfo(id), id);
+
+    if (track) return track;
+  } catch (error) {
+    if (error instanceof Error && "userKey" in error) throw error;
+  }
+
+  try {
+    const track = trackFromInfo(await yt.music.getInfo(id), id);
+
+    if (track) return track;
+  } catch (error) {
+    if (error instanceof Error && "userKey" in error) throw error;
+  }
+
+  throw userError("track.linkMissing");
 };
 
 const collectPlaylist = async (runtime: PlaybackRuntime, id: string): Promise<LoadedTracks> => {
