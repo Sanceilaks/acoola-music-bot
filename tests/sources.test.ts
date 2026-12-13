@@ -8,6 +8,7 @@ describe("source routing", () => {
     expect(selectSource("кино", "spotify")).toBe("yandex");
     expect(selectSource("кино", undefined)).toBe("yandex");
     expect(selectSource("https://music.yandex.ru/album/1/track/2", "vk")).toBe("yandex");
+    expect(selectSource("https://music.yandex.ru/album/1", "vk")).toBe("yandex");
     expect(() => selectSource("   ", "yandex")).toThrow(/Нужен запрос/);
     expect(() => selectSource("https://vk.ru/audio1_2", "yandex")).toThrow(/не понимаю/);
     expect(() => selectSource("https://vk.com/audio-1_2", "yandex")).toThrow(/не понимаю/);

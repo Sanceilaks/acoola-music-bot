@@ -7,6 +7,7 @@ import { useUserName } from "./store";
 import { panelStyle } from "./styles";
 import { formatDuration, usePlayer } from "./use-player";
 
+
 type PlayerPanelProps = {
   controller: ReturnType<typeof usePlayer>;
 };
@@ -82,8 +83,8 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           <input
             className="ym-search-input"
             value={query}
-            placeholder="Поиск, трек или плейлист"
-            aria-label="Поиск, трек или плейлист"
+            placeholder="Трек, альбом или плейлист"
+            aria-label="Поиск, трек, альбом или плейлист"
             disabled={!can.play}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -128,7 +129,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
               ? "Нет прав крутить плеер"
               : isPlaying && addedBy
                 ? `Включил ${addedBy}`
-                : "Напиши трек сверху или вставь ссылку на плейлист"}
+                : "Напиши трек сверху или вставь ссылку на альбом или плейлист"}
           </div>
         </div>
       </div>
@@ -257,24 +258,26 @@ const Player = memo(() => {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Плеер Яндекс Музыки"
-          style={{ position: "relative" }}
-        >
-          <img
-            src={yandexIconUrl}
-            alt=""
-            width={22}
-            height={22}
-            draggable={false}
-            style={{ display: "block", objectFit: "contain" }}
-          />
-          {controller.player.streamActive ? <span className="ym-dot" /> : null}
-        </Button>
-      </PopoverTrigger>
+      <Tooltip content={"Яндекс Музыка"}>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={"Яндекс Музыка"}
+            style={{ position: "relative" }}
+          >
+            <img
+              src={yandexIconUrl}
+              alt=""
+              width={22}
+              height={22}
+              draggable={false}
+              style={{ display: "block", objectFit: "contain" }}
+            />
+            {controller.player.streamActive ? <span className="ym-dot" /> : null}
+          </Button>
+        </PopoverTrigger>
+      </Tooltip>
 
       <PopoverContent align="end" style={panelStyle}>
         <PlayerPanel controller={controller} />

@@ -1,6 +1,6 @@
 type MusicSourceId = "yandex";
 
-type PlayableOrigin = "search" | "link" | "playlist";
+type PlayableOrigin = "search" | "link" | "playlist" | "album";
 
 type PlayableTrack = {
   sourceId: MusicSourceId | "local";

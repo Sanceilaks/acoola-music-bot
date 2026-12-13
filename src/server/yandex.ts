@@ -4,11 +4,17 @@ import {
   Track,
   UnauthorizedError,
   YandexMusicClient,
+  type Album,
   type DownloadInfo,
   type Playlist,
 } from "ya-music-api-ts-lib";
 import { fetchTrackFile } from "./decrypt";
-import type { PlayableOrigin, PlayableTrack, ResolvedAudio } from "./sources/types";
+import type {
+  LoadedTracks,
+  PlayableOrigin,
+  PlayableTrack,
+  ResolvedAudio,
+} from "./sources/types";
 
 const YANDEX_MUSIC_API_BASE_URL = "https://api.music.yandex.net";
 const YANDEX_MUSIC_API_HOST = new URL(YANDEX_MUSIC_API_BASE_URL).hostname;
@@ -172,9 +178,12 @@ const asRecord = (value: unknown): Record<string, unknown> | null => {
   return null;
 };
 
+// fromAlbumId is the album the track is played from. Album listings may omit
+// the track's own `albums`, and availability was checked against that album.
 const playableFromTrack = (
   track: Track,
   source: PlayableSource,
+  fromAlbumId?: string | number | null,
 ): PlayableTrack | null => {
   if (track.available === false) return null;
 
@@ -182,7 +191,7 @@ const playableFromTrack = (
 
   if (id === undefined || id === null) return null;
 
-  const albumId = track.albums?.[0]?.id;
+  const albumId = fromAlbumId ?? track.albums?.[0]?.id;
   const trackId =
     albumId !== undefined && albumId !== null ? `${id}:${albumId}` : String(id);
   const artists = track.artistsNames.join(", ");
@@ -352,6 +361,7 @@ const loadPlaylistTracks = async (
 type ParsedQuery =
   | { kind: "search"; text: string }
   | { kind: "track"; trackId: string; albumId: string | null }
+  | { kind: "album"; albumId: string }
   | { kind: "playlist"; owner: string; playlistKind: string }
   | { kind: "playlistUuid"; uuid: string };
 
@@ -382,6 +392,32 @@ const parseTrackLink = (
     albumCandidate && /^\d+$/.test(albumCandidate) ? albumCandidate : null;
 
   return { trackId, albumId };
+};
+
+const parseAlbumLink = (input: string): { albumId: string } | null => {
+  let url: URL;
+
+  try {
+    url = new URL(input);
+  } catch {
+    return null;
+  }
+
+  if (!TRACK_HOST.test(url.hostname)) return null;
+
+  const parts = url.pathname.split("/").filter(Boolean);
+  const albumIndex = parts.indexOf("album");
+
+  if (albumIndex === -1) return null;
+
+  const albumId = parts[albumIndex + 1];
+
+  // A path with something after the id (a track, for one) is not the album.
+  if (!albumId || !/^\d+$/.test(albumId) || parts.length !== albumIndex + 2) {
+    return null;
+  }
+
+  return { albumId };
 };
 
 const decodePathPart = (value: string | undefined): string | null => {
@@ -447,12 +483,16 @@ const classifyQuery = (query: string): ParsedQuery => {
 
     if (track) return { kind: "track", ...track };
 
+    const album = parseAlbumLink(trimmed);
+
+    if (album) return { kind: "album", ...album };
+
     const playlist = parsePlaylistLink(trimmed);
 
     if (playlist) return playlist;
 
     throw new Error(
-      "Нужна ссылка на трек или плейлист: music.yandex.ru/album/…/track/… или music.yandex.ru/users/…/playlists/…",
+      "Нужна ссылка на трек, альбом или плейлист: music.yandex.ru/album/…/track/…, music.yandex.ru/album/… или music.yandex.ru/users/…/playlists/…",
     );
   }
 
@@ -648,13 +688,62 @@ const playlistByLink = async (
   return { title, tracks };
 };
 
+// Discs arrive as separate volumes and play in order.
+const albumTracks = (album: Album): readonly Track[] => {
+  const { tracks, volumes } = album;
+
+  if (volumes && volumes.length > 0) return volumes.flat();
+
+  return tracks ?? [];
+};
+
+const albumByLink = async (
+  client: YandexMusicClient,
+  albumId: string,
+): Promise<LoadedTracks> => {
+  let album: Album;
+
+  try {
+    album = await client.albums.withTracks(albumId);
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      throw new Error("Альбом не найден.");
+    }
+
+    throw explainYandexError(error);
+  }
+
+  const title = album.title?.trim() || null;
+  const albumCoverUrl = album.getCoverUrl("200x200");
+  const tracks = albumTracks(album).flatMap((track) => {
+    const playable = playableFromTrack(track, "album", album.id);
+
+    // Tracks in an album listing usually have no cover of their own.
+    if (!playable) return [];
+
+    return [{ ...playable, coverUrl: playable.coverUrl ?? albumCoverUrl }];
+  });
+
+  if (tracks.length === 0) {
+    throw new Error(
+      title
+        ? `В альбоме «${title}» нет доступных треков.`
+        : "В альбоме нет доступных треков.",
+    );
+  }
+
+  return { title, tracks };
+};
+
 export {
+  albumByLink,
   assertYandexUrl,
   buildMp3Url,
   classifyQuery,
   createClient,
   explainYandexError,
   isReadyAudioUrl,
+  parseAlbumLink,
   parsePlaylistLink,
   parseTrackLink,
   pickDownloadVariant,

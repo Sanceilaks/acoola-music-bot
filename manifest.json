@@ -2,7 +2,7 @@
   "id": "yandex-music-bot",
   "name": "Yandex Music",
   "author": "voidptr_t",
-  "description": "Streams Yandex Music into a voice channel: search, track links, and playlists.",
+  "description": "Streams Yandex Music into a voice channel: search, track and album links, and playlists.",
   "sdkVersion": 2,
-  "version": "0.1.18"
+  "version": "0.1.20"
 }

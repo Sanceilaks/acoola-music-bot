@@ -1,4 +1,5 @@
 import {
+  albumByLink,
   classifyQuery,
   createClient,
   playlistByLink,
@@ -45,6 +46,10 @@ const yandexSource: MusicSource = {
         title: null,
         tracks: [await trackByLink(client, parsed.trackId, parsed.albumId)],
       };
+    }
+
+    if (parsed.kind === "album") {
+      return albumByLink(client, parsed.albumId);
     }
 
     return playlistByLink(client, parsed);

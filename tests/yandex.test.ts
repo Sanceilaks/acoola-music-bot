@@ -1,11 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import type { YandexMusicClient } from "ya-music-api-ts-lib";
 import {
+  YandexMusicClient,
+  type HttpResponseBody,
+  type JsonObject,
+  type JsonValue,
+} from "ya-music-api-ts-lib";
+import {
+  albumByLink,
   assertYandexUrl,
   buildMp3Url,
   classifyQuery,
   explainYandexError,
   isReadyAudioUrl,
+  parseAlbumLink,
   parsePlaylistLink,
   parseTrackLink,
   pickDownloadVariant,
@@ -13,6 +20,7 @@ import {
   resolveAudioUrl,
   tracksFromPlaylistItems,
 } from "../src/server/yandex";
+import { openTrackAudio, resolveMusic } from "../src/server/sources/registry";
 
 const XML = `
 <download-info>
@@ -22,6 +30,52 @@ const XML = `
   <s>abc</s>
 </download-info>
 `;
+
+const json = (payload: unknown, status = 200): Response =>
+  new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+// A real client whose transport never touches the network.
+const clientServing = (body: JsonValue, status = 200): YandexMusicClient =>
+  new YandexMusicClient({
+    transport: {
+      request: async () => ({
+        body: body as HttpResponseBody,
+        headers: {},
+        status,
+        statusText: "",
+        url: "https://api.music.yandex.net/",
+      }),
+    },
+  });
+
+const stubFetch = (respond: (url: URL) => Response) => {
+  const originalFetch = globalThis.fetch;
+  const calls: { url: string; authorization: string | null }[] = [];
+
+  globalThis.fetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    const url = new URL(String(input));
+
+    calls.push({
+      url: url.toString(),
+      authorization: new Headers(init?.headers).get("authorization"),
+    });
+
+    return respond(url);
+  }) as typeof fetch;
+
+  return {
+    calls,
+    restore: () => {
+      globalThis.fetch = originalFetch;
+    },
+  };
+};
 
 describe("download url", () => {
   test("signs the public download-info salt into a yandex mp3 url", () => {
@@ -96,6 +150,16 @@ describe("queries", () => {
     });
     expect(parseTrackLink("кино")).toBeNull();
     expect(parseTrackLink("https://music.yandex.ru/album/1193829")).toBeNull();
+    expect(parseAlbumLink("https://music.yandex.ru/album/1193829")).toEqual({
+      albumId: "1193829",
+    });
+    expect(parseAlbumLink("https://music.yandex.com/album/1193829?utm=1")).toEqual({
+      albumId: "1193829",
+    });
+    expect(parseAlbumLink("https://music.yandex.ru/album/1193829/track/10994777")).toBeNull();
+    expect(parseAlbumLink("https://music.yandex.ru/album/nope")).toBeNull();
+    expect(parseAlbumLink("https://music.yandex.ru/album/1193829/extra")).toBeNull();
+    expect(parseAlbumLink("https://example.com/album/1")).toBeNull();
     expect(
       parsePlaylistLink("https://music.yandex.ru/users/yamusic-daily/playlists/10183644"),
     ).toEqual({
@@ -122,22 +186,26 @@ describe("queries", () => {
     expect(parsePlaylistLink("https://music.yandex.ru/users/foo/playlists/nope")).toBeNull();
   });
 
-  test("classifies search text, tracks, and playlists", () => {
+  test("classifies search text, tracks, albums, and playlists", () => {
     expect(classifyQuery("  кино  ")).toEqual({ kind: "search", text: "кино" });
     expect(classifyQuery("https://music.yandex.by/album/4/track/5")).toEqual({
       kind: "track",
       trackId: "5",
       albumId: "4",
     });
+    expect(classifyQuery("https://music.yandex.ru/album/1193829")).toEqual({
+      kind: "album",
+      albumId: "1193829",
+    });
     expect(
       classifyQuery("https://music.yandex.ru/users/me/playlists/9"),
     ).toEqual({ kind: "playlist", owner: "me", playlistKind: "9" });
     expect(() => classifyQuery("   ")).toThrow(/Нужен запрос/);
-    expect(() => classifyQuery("https://music.yandex.ru/album/1")).toThrow(
-      /трек или плейлист/,
+    expect(() => classifyQuery("https://music.yandex.ru/album/nope")).toThrow(
+      /трек, альбом или плейлист/,
     );
     expect(() => classifyQuery("https://example.com/track/1")).toThrow(
-      /трек или плейлист/,
+      /трек, альбом или плейлист/,
     );
   });
 });
@@ -229,6 +297,192 @@ describe("tracks", () => {
     expect(tracks.map((track) => track.trackId)).toEqual(["2:3"]);
     expect(tracks[0]?.label).toBe("A — Open");
     expect(tracks[0]?.durationSeconds).toBe(4);
+  });
+});
+
+describe("albums", () => {
+  const CREDENTIALS = { bitrate: "128k", token: "y0_secret" };
+  const ALBUM_LINK = "https://music.yandex.ru/album/1193829";
+
+  // Shaped after /albums/{id}/with-tracks: the discs arrive as volumes, and
+  // the tracks normally carry neither their albums nor a cover of their own.
+  const albumTrack = (id: number, title: string, extra: JsonObject = {}) => ({
+    id,
+    title,
+    available: true,
+    artists: [{ id: 5101, name: "Pink Floyd" }],
+    durationMs: 180000,
+    trackSource: "album",
+    ...extra,
+  });
+
+  const ALBUM = {
+    id: 1193829,
+    title: "The Wall",
+    type: "album",
+    year: 1979,
+    coverUri: "avatars.yandex.net/get-music-content/2d0e0f0c/%%",
+    trackCount: 4,
+    volumes: [
+      [
+        albumTrack(10994777, "In the Flesh?", { durationMs: 201000 }),
+        albumTrack(10994778, "The Thin Ice", { available: false }),
+        albumTrack(10994779, "Another Brick in the Wall, Part 2", {
+          version: "Remastered 2011",
+          durationMs: 236000,
+          coverUri: "avatars.yandex.net/get-music-content/brick/%%",
+          albums: [{ id: 999 }],
+        }),
+      ],
+      [albumTrack(10994780, "Hey You", { durationMs: 284000 })],
+    ],
+  };
+
+  const FILE_INFO = {
+    downloadInfo: {
+      codec: "mp3",
+      transport: "encraw",
+      key: "000102030405060708090a0b0c0d0e0f",
+      url: "https://strm.yandex.net/music-v2/crypt/track",
+    },
+  };
+
+  test("queues the discs in order under the album's id and skips unavailable tracks", async () => {
+    const loaded = await albumByLink(
+      clientServing({ result: ALBUM }),
+      "1193829",
+    );
+
+    expect(loaded.title).toBe("The Wall");
+    expect(loaded.tracks).toEqual([
+      {
+        sourceId: "yandex",
+        trackId: "10994777:1193829",
+        label: "Pink Floyd — In the Flesh?",
+        coverUrl:
+          "https://avatars.yandex.net/get-music-content/2d0e0f0c/200x200",
+        durationSeconds: 201,
+        source: "album",
+      },
+      {
+        sourceId: "yandex",
+        trackId: "10994779:1193829",
+        label: "Pink Floyd — Another Brick in the Wall, Part 2 (Remastered 2011)",
+        coverUrl: "https://avatars.yandex.net/get-music-content/brick/200x200",
+        durationSeconds: 236,
+        source: "album",
+      },
+      {
+        sourceId: "yandex",
+        trackId: "10994780:1193829",
+        label: "Pink Floyd — Hey You",
+        coverUrl:
+          "https://avatars.yandex.net/get-music-content/2d0e0f0c/200x200",
+        durationSeconds: 284,
+        source: "album",
+      },
+    ]);
+  });
+
+  test("reads a flat track list when the album has no volumes", async () => {
+    const loaded = await albumByLink(
+      clientServing({
+        result: {
+          id: 7,
+          title: "Single",
+          tracks: [albumTrack(1, "A"), albumTrack(2, "B")],
+        },
+      }),
+      "7",
+    );
+
+    expect(loaded.tracks.map((track) => track.trackId)).toEqual(["1:7", "2:7"]);
+    expect(loaded.tracks.map((track) => track.source)).toEqual([
+      "album",
+      "album",
+    ]);
+  });
+
+  test("explains a missing album, an empty one, and a rejected token", async () => {
+    await expect(
+      albumByLink(clientServing({ message: "Not found" }, 404), "1"),
+    ).rejects.toThrow("Альбом не найден.");
+    await expect(
+      albumByLink(
+        clientServing({
+          result: {
+            id: 2,
+            title: "Gone",
+            volumes: [[albumTrack(3, "Hidden", { available: false })]],
+          },
+        }),
+        "2",
+      ),
+    ).rejects.toThrow("В альбоме «Gone» нет доступных треков.");
+    await expect(
+      albumByLink(clientServing({ message: "Unauthorized" }, 401), "2"),
+    ).rejects.toThrow(/не приняла токен/);
+  });
+
+  test("resolves an album link through the source and sends the token to the api host", async () => {
+    const { calls, restore } = stubFetch(() => json({ result: ALBUM }));
+
+    try {
+      const loaded = await resolveMusic(ALBUM_LINK, "yandex", CREDENTIALS);
+
+      expect(calls).toEqual([
+        {
+          url: "https://api.music.yandex.net/albums/1193829/with-tracks",
+          authorization: "OAuth y0_secret",
+        },
+      ]);
+      expect(loaded.title).toBe("The Wall");
+      expect(loaded.tracks.map((track) => track.label)).toEqual([
+        "Pink Floyd — In the Flesh?",
+        "Pink Floyd — Another Brick in the Wall, Part 2 (Remastered 2011)",
+        "Pink Floyd — Hey You",
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("requests an album track's file by its own id and the album's id", async () => {
+    const { calls, restore } = stubFetch((url) =>
+      json(url.pathname === "/get-file-info" ? FILE_INFO : { result: ALBUM }),
+    );
+
+    try {
+      const loaded = await resolveMusic(ALBUM_LINK, "yandex", CREDENTIALS);
+      const first = loaded.tracks[0];
+
+      if (!first) throw new Error("the album has no tracks");
+
+      const audio = await openTrackAudio(first, CREDENTIALS);
+
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.url).toContain(
+        "https://api.music.yandex.net/get-file-info",
+      );
+      expect(calls[1]?.url).toContain("trackId=10994777%3A1193829");
+      expect(calls[1]?.authorization).toBe("OAuth y0_secret");
+      expect(audio.decryptionKey).toBe("000102030405060708090a0b0c0d0e0f");
+    } finally {
+      restore();
+    }
+  });
+
+  test("needs the token before it asks for an album", async () => {
+    const { calls, restore } = stubFetch(() => json({ result: ALBUM }));
+
+    try {
+      await expect(
+        resolveMusic(ALBUM_LINK, "yandex", { bitrate: "128k", token: " " }),
+      ).rejects.toThrow(/не задан OAuth-токен/);
+      expect(calls).toHaveLength(0);
+    } finally {
+      restore();
+    }
   });
 });
 

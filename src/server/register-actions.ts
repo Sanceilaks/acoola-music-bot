@@ -28,7 +28,7 @@ const registerPlayerActions = (
 
   ctx.actions.register({
     name: "playMusic",
-    description: "Plays a track or playlist from Yandex Music, or queues it",
+    description: "Plays a track, album, or playlist from Yandex Music, or queues it",
     requires: Permission.JOIN_VOICE_CHANNELS,
     executes: async (invoker, payload) => {
       await assertFfmpegReady();
