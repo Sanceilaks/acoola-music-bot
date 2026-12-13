@@ -40,7 +40,6 @@ type StoredProvider = {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-  matching: boolean;
   streaming: StoredStreaming[] | null;
 };
 
@@ -98,7 +97,6 @@ type PublicProvider = {
   clientId: string;
   streaming: PublicStreaming[] | null;
   defaultStreaming: boolean;
-  matching: boolean;
 };
 
 type PublicConfig = {
@@ -179,7 +177,6 @@ const emptyProvider = (): StoredProvider => ({
   clientId: "",
   clientSecret: "",
   refreshToken: "",
-  matching: false,
   streaming: null,
 });
 
@@ -246,7 +243,6 @@ const normalizeProvider = (value: unknown): StoredProvider => {
     clientId: asString(value.clientId).trim(),
     clientSecret: asString(value.clientSecret),
     refreshToken: asString(value.refreshToken),
-    matching: value.matching === true,
     streaming: normalizeStreaming(value.streaming),
   };
 };
@@ -486,11 +482,7 @@ const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boole
   if (!provider.enabled) return false;
   if (id === "yandex") return provider.token.trim().length > 0;
   if (id === "spotify") {
-    return (
-      provider.clientId.trim().length > 0 &&
-      provider.clientSecret.trim().length > 0 &&
-      provider.matching
-    );
+    return provider.clientId.trim().length > 0 && provider.clientSecret.trim().length > 0;
   }
 
   return true;
@@ -540,7 +532,6 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
           effective: toPublicEffective(resolveEntryProxy(config, id, entry)),
         })) ?? null,
       defaultStreaming: id !== "yandex" && usesDefaultStreaming(provider),
-      matching: id === "spotify" ? provider.matching : false,
     };
   }),
 });
@@ -774,7 +765,6 @@ type ProviderInput = {
   clearClientSecret?: boolean;
   refreshToken?: string;
   clearRefreshToken?: boolean;
-  matching?: boolean;
   streaming?: StreamingInput[] | null;
 };
 
@@ -807,7 +797,6 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
 
     current.clientSecret = keepSecret(input.clientSecret, input.clearClientSecret, current.clientSecret);
     current.refreshToken = keepSecret(input.refreshToken, input.clearRefreshToken, current.refreshToken);
-    current.matching = input.matching === true;
   }
 
   if (input.id !== "yandex") {

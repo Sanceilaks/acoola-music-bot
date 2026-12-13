@@ -12,6 +12,17 @@ type UserText = {
   params?: Record<string, string | number>;
 };
 
+type DiagnosticStep = {
+  ok: boolean;
+  title: UserText;
+  lines: UserText[];
+};
+
+type DiagnosticReport = {
+  ok: boolean;
+  steps: DiagnosticStep[];
+};
+
 type PlayerStateSnapshot = {
   currentSong: string | null;
   currentProvider: MusicSourceId | "local" | null;
@@ -59,7 +70,6 @@ type PublicProvider = {
   clientId: string;
   streaming: PublicStreaming[] | null;
   defaultStreaming: boolean;
-  matching: boolean;
 };
 
 type PublicConfig = {
@@ -140,6 +150,10 @@ type TSharkord = {
       payload: { id: string };
       response: { ok: boolean; message: UserText };
     };
+    runDiagnostic: {
+      payload: { provider: MusicSourceId };
+      response: DiagnosticReport;
+    };
     saveSource: {
       payload: {
         id: MusicSourceId;
@@ -152,7 +166,6 @@ type TSharkord = {
         clearClientSecret?: boolean;
         refreshToken?: string;
         clearRefreshToken?: boolean;
-        matching?: boolean;
         streaming?: {
           id?: string;
           mode: "yt-dlp" | "ydls";
@@ -205,6 +218,8 @@ type TSharkord = {
 
 export type {
   AdminResult,
+  DiagnosticReport,
+  DiagnosticStep,
   MusicSourceId,
   PlayerActionResponse,
   PlayerQueueEntry,

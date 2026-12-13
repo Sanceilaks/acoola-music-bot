@@ -79,7 +79,6 @@ describe("spotify transport auth", () => {
         proxy: "direct",
         clientId: "id",
         clientSecret: "one",
-        matching: true,
       },
     );
     const proxyId = base.proxies[0]!.id;
@@ -89,7 +88,6 @@ describe("spotify transport auth", () => {
       proxy: proxyId,
       clientId: "id",
       clientSecret: "one",
-      matching: true,
     });
     const first = spotifyClient(selected);
     const again = spotifyClient(selected);
@@ -99,7 +97,6 @@ describe("spotify transport auth", () => {
       proxy: proxyId,
       clientId: "id",
       clientSecret: "two",
-      matching: true,
     });
     const changedProxy = saveProvider(
       upsertProxy(selected, { id: proxyId, name: "A", url: "http://127.0.0.1:9090", password: "next" }),
@@ -109,7 +106,6 @@ describe("spotify transport auth", () => {
         proxy: proxyId,
         clientId: "id",
         clientSecret: "one",
-        matching: true,
       },
     );
 
@@ -153,7 +149,6 @@ describe("spotify transport auth", () => {
       clientId: "id",
       clientSecret: "one",
       refreshToken: "rt-secret",
-      matching: true,
     });
     const spotify = saved.providers.spotify;
     const kept = saveProvider(saved, {
@@ -161,14 +156,12 @@ describe("spotify transport auth", () => {
       enabled: true,
       proxy: "direct",
       refreshToken: "",
-      matching: true,
     });
     const cleared = saveProvider(saved, {
       id: "spotify",
       enabled: true,
       proxy: "direct",
       clearRefreshToken: true,
-      matching: true,
     });
 
     expect(spotify.refreshToken).toBe("rt-secret");

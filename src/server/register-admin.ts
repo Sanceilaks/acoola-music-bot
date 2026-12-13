@@ -16,6 +16,7 @@ import {
 import { getConfig, updateConfig } from "./config/runtime";
 import type { TMusicContext } from "./context";
 import { exitIpCheck, streamerCheck } from "./admin/checks";
+import { runDiagnostic } from "./admin/diagnose";
 import { proxiedFetch } from "./net/fetch";
 
 const STORAGE_KEY = "config";
@@ -138,6 +139,17 @@ const registerAdminActions = (ctx: TMusicContext): void => {
         streamer.baseUrl,
         streamer.headers,
       );
+    },
+  });
+
+  ctx.actions.register({
+    name: "runDiagnostic",
+    description: "Runs the saved-settings diagnostic for one music provider",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker, payload) => {
+      await asAdmin(ctx, invoker.userId);
+
+      return runDiagnostic(getConfig(), payload.provider);
     },
   });
 

@@ -196,8 +196,6 @@ const spotifySource: MusicSource = {
   resolve: async (query, runtime) => {
     requireCredentials(runtime);
 
-    if (!runtime.config.providers.spotify.matching) throw userError("spotify.policy");
-
     const api = spotifyClient(runtime.config);
     const target = parseSpotifyUrl(query);
 
@@ -278,8 +276,6 @@ const spotifySource: MusicSource = {
   },
   openAudio: async (track, runtime, signal) => {
     requireCredentials(runtime);
-
-    if (!runtime.config.providers.spotify.matching) throw userError("spotify.policy");
 
     const requested = recordingOf(track);
     let songs: Awaited<ReturnType<typeof searchSongItems>>;

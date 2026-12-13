@@ -367,4 +367,4 @@ const youtubeSource: MusicSource = {
   },
 };
 
-export { claimsYouTube, parseYouTubeUrl, searchSongItems, searchSongs, youtubeSource };
+export { claimsYouTube, parseYouTubeUrl, searchSongItems, searchSongs, youtubeClient, youtubeSource };

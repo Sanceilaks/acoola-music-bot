@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
-import type { MusicSourceId, PublicConfig, PublicProvider } from "../contract";
+import type { DiagnosticReport, MusicSourceId, PublicConfig, PublicProvider } from "../contract";
 import { parseUserText } from "../i18n/text";
 import { usePluginT } from "./i18n";
 import { callAction } from "./store";
@@ -81,7 +81,6 @@ const useAdminConfig = () => {
   const t = usePluginT();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const reload = () => {
     callAction("getAdminConfig")
@@ -113,7 +112,38 @@ const useAdminConfig = () => {
     }
   };
 
-  return { config, error, notice, run, setNotice, t };
+  return { config, error, run, t };
+};
+
+const TestControl = ({
+  onTest,
+}: {
+  onTest: () => Promise<{ message: { key: string; params?: Record<string, string | number> } }>;
+}) => {
+  const t = usePluginT();
+  const [result, setResult] = useState("");
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() =>
+          onTest().then(
+            (value) => setResult(t(value.message.key, value.message.params ?? {})),
+            () => setResult(t("admin.testFailed")),
+          )
+        }
+      >
+        {t("admin.test")}
+      </Button>
+      {result ? (
+        <p role="status" className="text-sm">
+          {result}
+        </p>
+      ) : null}
+    </div>
+  );
 };
 
 const isJsProxy = (url: string): boolean => {
@@ -179,7 +209,7 @@ const ChoiceSelect = ({
 );
 
 const GeneralTab = () => {
-  const { config, error, notice, run, setNotice, t } = useAdminConfig();
+  const { config, error, run, t } = useAdminConfig();
   const [bitrate, setBitrate] = useState("128k");
   const [globalProxy, setGlobalProxy] = useState("direct");
 
@@ -229,7 +259,7 @@ const GeneralTab = () => {
 };
 
 const ProxiesTab = () => {
-  const { config, error, notice, run, setNotice, t } = useAdminConfig();
+  const { config, error, run, t } = useAdminConfig();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [username, setUsername] = useState("");
@@ -249,10 +279,8 @@ const ProxiesTab = () => {
                 <span className="text-sm text-muted-foreground">
                   {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
                 </span>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" onClick={() => callAction("testProxy", { id: proxy.id }).then((result) => setNotice(t(result.message.key, result.message.params ?? {})), () => setNotice(t("admin.testFailed")))}>
-                    {t("admin.test")}
-                  </Button>
+                <div className="flex flex-wrap items-start gap-2">
+                  <TestControl onTest={() => callAction("testProxy", { id: proxy.id })} />
                   <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
                     {t("admin.delete")}
                   </Button>
@@ -293,7 +321,6 @@ const ProxiesTab = () => {
           {t("admin.add")}
         </Button>
       </SettingsSection>
-      {notice ? <p>{notice}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -304,11 +331,9 @@ const emptyHeader = (): { name: string; value: string } => ({ name: "", value: "
 const StreamerCard = ({
   streamer,
   run,
-  setNotice,
 }: {
   streamer: PublicConfig["streamers"][number];
   run: (work: () => Promise<{ config: PublicConfig }>) => Promise<void>;
-  setNotice: (notice: string) => void;
 }) => {
   const t = usePluginT();
   const [headerName, setHeaderName] = useState("");
@@ -364,7 +389,7 @@ const StreamerCard = ({
           onChange={(event) => setHeaderValue(event.target.value)}
         />
       </Field>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         <Button
           type="button"
           variant="outline"
@@ -386,9 +411,7 @@ const StreamerCard = ({
         >
           {t("admin.add")}
         </Button>
-        <Button type="button" variant="outline" onClick={() => callAction("testStreamer", { id: streamer.id }).then((result) => setNotice(t(result.message.key, result.message.params ?? {})), () => setNotice(t("admin.testFailed")))}>
-          {t("admin.test")}
-        </Button>
+        <TestControl onTest={() => callAction("testStreamer", { id: streamer.id })} />
         <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteStreamer", { id: streamer.id }))}>
           {t("admin.delete")}
         </Button>
@@ -398,7 +421,7 @@ const StreamerCard = ({
 };
 
 const StreamersTab = () => {
-  const { config, error, notice, run, setNotice, t } = useAdminConfig();
+  const { config, error, run, t } = useAdminConfig();
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [headers, setHeaders] = useState<{ name: string; value: string }[]>([]);
@@ -411,7 +434,7 @@ const StreamersTab = () => {
         <SettingsSection title={t("admin.sectionSavedStreamers")}>
           <div className="flex flex-col gap-3">
             {config.streamers.map((streamer) => (
-              <StreamerCard key={streamer.id} streamer={streamer} run={run} setNotice={setNotice} />
+              <StreamerCard key={streamer.id} streamer={streamer} run={run} />
             ))}
           </div>
         </SettingsSection>
@@ -490,7 +513,6 @@ const StreamersTab = () => {
           {t("admin.add")}
         </Button>
       </SettingsSection>
-      {notice ? <p>{notice}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -513,14 +535,12 @@ const SourceCard = ({
   const [clearSecret, setClearSecret] = useState(false);
   const [refresh, setRefresh] = useState("");
   const [clearRefresh, setClearRefresh] = useState(false);
-  const [matching, setMatching] = useState(provider.matching);
   const [streaming, setStreaming] = useState(provider.streaming);
 
   useEffect(() => {
     setEnabled(provider.enabled);
     setProxy(provider.proxy);
     setClientId(provider.clientId);
-    setMatching(provider.matching);
     setStreaming(provider.streaming);
     setSecret("");
     setClearSecret(false);
@@ -562,9 +582,6 @@ const SourceCard = ({
       ) : null}
       {provider.id === "spotify" ? (
         <Block title={t("admin.sectionCredentials")}>
-          <Field label={t("admin.matching")} hint={t("admin.matchingHelp")}>
-            <Switch id="ym-spotify-match" checked={matching} onCheckedChange={setMatching} />
-          </Field>
           <Field label={t("admin.clientId")} hint={t("admin.clientIdHint")} required>
             <Input
               id="ym-spotify-id"
@@ -606,7 +623,10 @@ const SourceCard = ({
         </Block>
       ) : null}
       {provider.id !== "yandex" ? (
-        <Block title={t("admin.sectionStreaming")} hint={t("admin.streamingHelp")}>
+        <Block
+          title={t("admin.sectionStreaming")}
+          hint={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
+        >
           {streaming === null ? <p className="text-sm text-muted-foreground">{t("admin.defaultStreamingNote")}</p> : null}
           <Button type="button" variant="outline" onClick={() => setStreaming(null)}>
             {t("admin.useDefault")}
@@ -712,7 +732,6 @@ const SourceCard = ({
               clearClientSecret: provider.id === "spotify" ? clearSecret : undefined,
               refreshToken: provider.id === "spotify" ? refresh : undefined,
               clearRefreshToken: provider.id === "spotify" ? clearRefresh : undefined,
-              matching: provider.id === "spotify" ? matching : undefined,
               streaming: provider.id === "yandex" ? undefined : streaming,
             }),
           )
@@ -725,7 +744,7 @@ const SourceCard = ({
 };
 
 const SourcesTab = () => {
-  const { config, error, notice, run, setNotice, t } = useAdminConfig();
+  const { config, error, run, t } = useAdminConfig();
 
   if (!config) return <AdminFrame title={t("admin.tabSources")}>{error}</AdminFrame>;
 
@@ -739,11 +758,91 @@ const SourcesTab = () => {
   );
 };
 
+type DiagnosticProvider = "youtube" | "spotify" | "yandex";
+
+const providerLabel = (id: DiagnosticProvider): string =>
+  id === "youtube" ? "provider.youtube" : id === "spotify" ? "provider.spotify" : "provider.yandex";
+
+const DiagnosticTab = () => {
+  const { error, t } = useAdminConfig();
+  const [provider, setProvider] = useState<DiagnosticProvider>("youtube");
+  const [running, setRunning] = useState(false);
+  const [report, setReport] = useState<DiagnosticReport | null>(null);
+
+  return (
+    <AdminFrame title={t("admin.tabDiagnostic")}>
+      <SettingsSection title={t("diag.service")} description={t("diag.serviceHint")}>
+        <Field label={t("diag.service")} required>
+          <ChoiceSelect
+            id="ym-diagnostic-service"
+            label={t("diag.service")}
+            value={provider}
+            options={(["youtube", "spotify", "yandex"] as const).map((id) => ({
+              id,
+              label: t(providerLabel(id)),
+            }))}
+            onChange={(next) => {
+              if (next !== "youtube" && next !== "spotify" && next !== "yandex") return;
+
+              setProvider(next);
+              setReport(null);
+            }}
+          />
+        </Field>
+        <div className="flex flex-col items-start gap-2">
+          <Button
+            type="button"
+            disabled={running}
+            onClick={() => {
+              setRunning(true);
+              setReport(null);
+              callAction("runDiagnostic", { provider }).then(
+                (next) => {
+                  setReport(next);
+                  setRunning(false);
+                },
+                () => {
+                  setReport({
+                    ok: false,
+                    steps: [{ ok: false, title: { key: "diag.step.connection" }, lines: [{ key: "diag.failed" }] }],
+                  });
+                  setRunning(false);
+                },
+              );
+            }}
+          >
+            {running ? t("diag.running") : t("diag.run")}
+          </Button>
+          {running ? <p className="text-sm text-muted-foreground">{t("diag.running")}</p> : null}
+        </div>
+        {report ? (
+          <div className="flex flex-col gap-3 rounded-lg border border-border p-3" role="status">
+            {report.steps.map((step, index) => (
+              <div key={`${step.title.key}-${index}`}>
+                <div className="text-sm font-medium">
+                  {t(step.ok ? "diag.mark.ok" : "diag.mark.fail")} {t(step.title.key, step.title.params ?? {})}
+                </div>
+                {step.lines.map((line, lineIndex) => (
+                  <p key={lineIndex} className="text-sm text-muted-foreground">
+                    {t(line.key, line.params ?? {})}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </SettingsSection>
+      {error ? <p role="alert">{error}</p> : null}
+    </AdminFrame>
+  );
+};
+
 const tabs = [
   { id: "general", label: "General", component: GeneralTab },
   { id: "sources", label: "Sources", component: SourcesTab },
   { id: "proxies", label: "Proxies", component: ProxiesTab },
   { id: "streamers", label: "YDLS", component: StreamersTab },
+  { id: "diagnostic", label: "Diagnostic", component: DiagnosticTab },
 ];
 
 export { tabs };

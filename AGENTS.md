@@ -12,7 +12,7 @@
 - Implemented: a Sharkord plugin (`manifest.json`, SDK v2). YouTube, Spotify, and Yandex Music are the registered sources. An unknown `https` URL is rejected. A text query uses the source id from the player. A recognized URL uses the provider that owns it.
 - Constraint: provider and application logic stay in this plugin. A service implements `MusicSource` in `src/server/sources/` and joins the `sources` array. Playback keeps using `resolveMusic` and `openTrackAudio`.
 - Constraint: `resolve` returns metadata only. `openAudio` supplies audio when playback starts. Do not download audio during metadata retrieval.
-- Constraint: YouTube and Spotify audio is a concurrent race of the configured yt-dlp and YDLS entries. The first candidate that yields real audio wins, and the others are cancelled. Yandex audio stays on the native client. Spotify playback through YouTube Music stays behind the admin matching switch.
+- Constraint: YouTube and Spotify audio is a concurrent race of the configured yt-dlp and YDLS entries. The first candidate that yields real audio wins, and the others are cancelled. Yandex audio stays on the native client. Spotify audio is always a YouTube Music match played through Spotify's streaming entries.
 - Implemented: `ydls-helper/` is a separate Rust binary, and the plugin does not call it. Constraint: do not point a source at a particular YDLS host or deployment. Wrapper rules are in `ydls-helper/AGENTS.md`.
 
 ## Playback
