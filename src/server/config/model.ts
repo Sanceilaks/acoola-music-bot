@@ -39,6 +39,7 @@ type StoredProvider = {
   token: string;
   clientId: string;
   clientSecret: string;
+  refreshToken: string;
   matching: boolean;
   streaming: StoredStreaming[] | null;
 };
@@ -93,6 +94,7 @@ type PublicProvider = {
   proxy: ProxyRef;
   effective: PublicEffective;
   secretConfigured: boolean;
+  refreshConfigured: boolean;
   clientId: string;
   streaming: PublicStreaming[] | null;
   defaultStreaming: boolean;
@@ -176,6 +178,7 @@ const emptyProvider = (): StoredProvider => ({
   token: "",
   clientId: "",
   clientSecret: "",
+  refreshToken: "",
   matching: false,
   streaming: null,
 });
@@ -242,6 +245,7 @@ const normalizeProvider = (value: unknown): StoredProvider => {
     token: asString(value.token),
     clientId: asString(value.clientId).trim(),
     clientSecret: asString(value.clientSecret),
+    refreshToken: asString(value.refreshToken),
     matching: value.matching === true,
     streaming: normalizeStreaming(value.streaming),
   };
@@ -525,6 +529,7 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
           : id === "spotify"
             ? provider.clientSecret.length > 0
             : false,
+      refreshConfigured: id === "spotify" && provider.refreshToken.trim().length > 0,
       clientId: id === "spotify" ? provider.clientId : "",
       streaming:
         entries?.map((entry) => ({
@@ -767,6 +772,8 @@ type ProviderInput = {
   clientId?: string;
   clientSecret?: string;
   clearClientSecret?: boolean;
+  refreshToken?: string;
+  clearRefreshToken?: boolean;
   matching?: boolean;
   streaming?: StreamingInput[] | null;
 };
@@ -799,6 +806,7 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
     if (input.clientId !== undefined) current.clientId = input.clientId.trim();
 
     current.clientSecret = keepSecret(input.clientSecret, input.clearClientSecret, current.clientSecret);
+    current.refreshToken = keepSecret(input.refreshToken, input.clearRefreshToken, current.refreshToken);
     current.matching = input.matching === true;
   }
 

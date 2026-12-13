@@ -55,6 +55,7 @@ type PublicProvider = {
   proxy: ProxyRef;
   effective: PublicEffective;
   secretConfigured: boolean;
+  refreshConfigured: boolean;
   clientId: string;
   streaming: PublicStreaming[] | null;
   defaultStreaming: boolean;
@@ -149,6 +150,8 @@ type TSharkord = {
         clientId?: string;
         clientSecret?: string;
         clearClientSecret?: boolean;
+        refreshToken?: string;
+        clearRefreshToken?: boolean;
         matching?: boolean;
         streaming?: {
           id?: string;

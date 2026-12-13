@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SpotifyApi } from "@spotify/web-api-ts-sdk";
-import { defaultConfig, saveProvider, upsertProxy } from "../src/server/config/model";
+import { defaultConfig, publicConfig, saveProvider, upsertProxy } from "../src/server/config/model";
 import type { ProxyFetch } from "../src/server/net/fetch";
 import { ProxiedClientCredentials } from "../src/server/sources/spotify-auth";
 import { spotifyCacheKey, spotifyClient } from "../src/server/sources/spotify";
@@ -118,5 +118,66 @@ describe("spotify transport auth", () => {
     expect(spotifyClient(changedProxy)).not.toBe(first);
     expect(spotifyCacheKey(changedSecret)).not.toBe(spotifyCacheKey(selected));
     expect(spotifyCacheKey(changedProxy)).not.toBe(spotifyCacheKey(selected));
+  });
+
+  test("a refresh token is sent instead of client credentials and stays off the client", async () => {
+    const bodies: string[] = [];
+    let calls = 0;
+    const fetchImpl: ProxyFetch = async (_input, init) => {
+      calls += 1;
+      bodies.push(String(init?.body ?? ""));
+
+      return json({
+        access_token: `tok-${calls}`,
+        token_type: "Bearer",
+        expires_in: 0,
+        refresh_token: calls === 1 ? "rotated" : "",
+      });
+    };
+    const strategy = new ProxiedClientCredentials("id", "secret", fetchImpl, "refresh me");
+
+    await strategy.getOrCreateAccessToken();
+    await strategy.getOrCreateAccessToken();
+
+    expect(bodies[0]).toContain("grant_type=refresh_token");
+    expect(bodies[0]).toContain(encodeURIComponent("refresh me"));
+    expect(bodies[0]).not.toContain("client_credentials");
+    expect(bodies[0]).not.toContain("secret");
+    expect(bodies[1]).toContain(encodeURIComponent("rotated"));
+    expect(bodies[1]).not.toContain(encodeURIComponent("refresh me"));
+
+    const saved = saveProvider(defaultConfig(), {
+      id: "spotify",
+      enabled: true,
+      proxy: "direct",
+      clientId: "id",
+      clientSecret: "one",
+      refreshToken: "rt-secret",
+      matching: true,
+    });
+    const spotify = saved.providers.spotify;
+    const kept = saveProvider(saved, {
+      id: "spotify",
+      enabled: true,
+      proxy: "direct",
+      refreshToken: "",
+      matching: true,
+    });
+    const cleared = saveProvider(saved, {
+      id: "spotify",
+      enabled: true,
+      proxy: "direct",
+      clearRefreshToken: true,
+      matching: true,
+    });
+
+    expect(spotify.refreshToken).toBe("rt-secret");
+    expect(kept.providers.spotify.refreshToken).toBe("rt-secret");
+    expect(cleared.providers.spotify.refreshToken).toBe("");
+    expect(JSON.stringify(publicConfig(saved))).not.toContain("rt-secret");
+    expect(publicConfig(saved).providers.find((provider) => provider.id === "spotify")?.refreshConfigured).toBe(
+      true,
+    );
+    expect(spotifyCacheKey(saved)).not.toBe(spotifyCacheKey(cleared));
   });
 });

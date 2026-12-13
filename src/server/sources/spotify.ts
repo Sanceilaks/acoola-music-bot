@@ -16,8 +16,9 @@ const spotifyCacheKey = (config: StoredConfig): string => {
   const provider = config.providers.spotify;
   const proxy = resolveMetadataProxy(config, "spotify");
   const secret = createHash("sha256").update(provider.clientSecret).digest("hex").slice(0, 12);
+  const refresh = createHash("sha256").update(provider.refreshToken).digest("hex").slice(0, 12);
 
-  return `${provider.clientId}:${secret}:${proxyKey(proxy)}`;
+  return `${provider.clientId}:${secret}:${refresh}:${proxyKey(proxy)}`;
 };
 
 const spotifyClient = (config: StoredConfig): SpotifyApi => {
@@ -29,7 +30,12 @@ const spotifyClient = (config: StoredConfig): SpotifyApi => {
 
   const fetchImpl = createFetch(resolveMetadataProxy(config, "spotify"));
   const created = new SpotifyApi(
-    new ProxiedClientCredentials(provider.clientId, provider.clientSecret, fetchImpl),
+    new ProxiedClientCredentials(
+      provider.clientId,
+      provider.clientSecret,
+      fetchImpl,
+      provider.refreshToken,
+    ),
     { fetch: fetchImpl },
   );
 

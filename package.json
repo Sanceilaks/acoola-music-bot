@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "bun build.ts",
+    "spotify-token": "bun scripts/spotify-token.ts",
     "test": "bun test"
   },
   "dependencies": {

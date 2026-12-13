@@ -386,6 +386,8 @@ const SourceCard = ({
   const [clientId, setClientId] = useState(provider.clientId);
   const [secret, setSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
+  const [refresh, setRefresh] = useState("");
+  const [clearRefresh, setClearRefresh] = useState(false);
   const [matching, setMatching] = useState(provider.matching);
   const [streaming, setStreaming] = useState(provider.streaming);
 
@@ -397,6 +399,8 @@ const SourceCard = ({
     setStreaming(provider.streaming);
     setSecret("");
     setClearSecret(false);
+    setRefresh("");
+    setClearRefresh(false);
   }, [provider]);
 
   return (
@@ -430,6 +434,20 @@ const SourceCard = ({
           <p>{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
           <Label htmlFor="ym-spotify-secret">{t("admin.clientSecret")}</Label>
           <Input id="ym-spotify-secret" type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
+          <p>{t("admin.refreshHelp")}</p>
+          <p>{provider.refreshConfigured ? t("admin.refreshSaved") : t("admin.refreshEmpty")}</p>
+          <Label htmlFor="ym-spotify-refresh">{t("admin.refreshToken")}</Label>
+          <Input
+            id="ym-spotify-refresh"
+            type="password"
+            value={refresh}
+            autoComplete="new-password"
+            onChange={(event) => setRefresh(event.target.value)}
+          />
+          <label>
+            <input type="checkbox" checked={clearRefresh} onChange={(event) => setClearRefresh(event.target.checked)} />{" "}
+            {t("admin.clearRefresh")}
+          </label>
         </>
       ) : null}
       {provider.id !== "yandex" ? (
@@ -534,6 +552,8 @@ const SourceCard = ({
               clientId: provider.id === "spotify" ? clientId : undefined,
               clientSecret: provider.id === "spotify" ? secret : undefined,
               clearClientSecret: provider.id === "spotify" ? clearSecret : undefined,
+              refreshToken: provider.id === "spotify" ? refresh : undefined,
+              clearRefreshToken: provider.id === "spotify" ? clearRefresh : undefined,
               matching: provider.id === "spotify" ? matching : undefined,
               streaming: provider.id === "yandex" ? undefined : streaming,
             }),
