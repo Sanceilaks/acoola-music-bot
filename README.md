@@ -1,7 +1,7 @@
 # Sharkord music bot
 
 > [!WARNING]
-> This project is slopware. No line of it, including this warning, was written by a person.
+> This project is slopware. No line of it, including this warning, was written by a human.
 
 A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex Music into a voice channel. Plugin SDK v2.
 
