@@ -242,7 +242,7 @@ const GeneralTab = () => {
       <SettingsSection title={t("admin.sectionPlayback")}>
         <Field label={t("admin.generalBitrate")} hint={t("admin.bitrateHint")} required>
           <Input
-            id="ym-bitrate"
+            id="acoola-bitrate"
             aria-label={t("admin.generalBitrate")}
             value={bitrate}
             placeholder="128k"
@@ -251,7 +251,7 @@ const GeneralTab = () => {
         </Field>
         <Field label={t("admin.introEnabled")} hint={t("admin.introEnabledHint")}>
           <Switch
-            id="ym-intro-enabled"
+            id="acoola-intro-enabled"
             checked={introEnabled}
             onCheckedChange={setIntroEnabled}
             aria-label={t("admin.introEnabled")}
@@ -261,7 +261,7 @@ const GeneralTab = () => {
       <SettingsSection title={t("admin.sectionGeneralProxy")}>
         <Field label={t("admin.metadataProxy")} hint={t("admin.globalProxyHint")} required>
           <ChoiceSelect
-            id="ym-global-proxy"
+            id="acoola-global-proxy"
             label={t("admin.metadataProxy")}
             value={globalProxy}
             options={proxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
@@ -271,7 +271,7 @@ const GeneralTab = () => {
         <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalEffective, t) })}</p>
         <Field label={t("admin.artworkProxy")} hint={t("admin.globalArtworkProxyHint")} required>
           <ChoiceSelect
-            id="ym-global-artwork-proxy"
+            id="acoola-global-artwork-proxy"
             label={t("admin.artworkProxy")}
             value={globalArtworkProxy}
             options={artworkProxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
@@ -292,7 +292,7 @@ const GeneralTab = () => {
             spellCheck={false}
           />
         </Field>
-        <CheckField id="ym-clear-ytdlp-cookies" label={t("admin.clearYtDlpCookies")} hint={t("admin.clearYtDlpCookiesHint")} checked={clearYtDlpCookies} onChange={setClearYtDlpCookies} />
+        <CheckField id="acoola-clear-ytdlp-cookies" label={t("admin.clearYtDlpCookies")} hint={t("admin.clearYtDlpCookiesHint")} checked={clearYtDlpCookies} onChange={setClearYtDlpCookies} />
       </SettingsSection>
       <Button
         type="button"
@@ -344,16 +344,16 @@ const ProxiesTab = () => {
       ) : null}
       <SettingsSection title={t("admin.sectionAddProxy")} description={t("admin.proxyHelp")}>
         <Field label={t("admin.name")} hint={t("admin.proxyNameHint")} required>
-          <Input id="ym-proxy-name" aria-label={t("admin.name")} value={name} placeholder="Home" onChange={(event) => setName(event.target.value)} />
+          <Input id="acoola-proxy-name" aria-label={t("admin.name")} value={name} placeholder="Home" onChange={(event) => setName(event.target.value)} />
         </Field>
         <Field label={t("admin.url")} hint={t("admin.proxyUrlHint")} required>
-          <Input id="ym-proxy-url" aria-label={t("admin.url")} value={url} placeholder="http://127.0.0.1:8080" onChange={(event) => setUrl(event.target.value)} />
+          <Input id="acoola-proxy-url" aria-label={t("admin.url")} value={url} placeholder="http://127.0.0.1:8080" onChange={(event) => setUrl(event.target.value)} />
         </Field>
         <Field label={t("admin.username")} hint={t("admin.proxyUserHint")}>
-          <Input id="ym-proxy-user" aria-label={t("admin.username")} value={username} placeholder="proxy-user" onChange={(event) => setUsername(event.target.value)} />
+          <Input id="acoola-proxy-user" aria-label={t("admin.username")} value={username} placeholder="proxy-user" onChange={(event) => setUsername(event.target.value)} />
         </Field>
         <Field label={t("admin.password")} hint={t("admin.proxyPassHint")}>
-          <Input id="ym-proxy-pass" aria-label={t("admin.password")} type="password" value={password} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} />
+          <Input id="acoola-proxy-pass" aria-label={t("admin.password")} type="password" value={password} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} />
         </Field>
         <Button
           type="button"
@@ -422,7 +422,7 @@ const StreamerCard = ({
       ))}
       <Field label={t("admin.headerNameLabel")} hint={t("admin.headerNameHint")} required>
         <Input
-          id={`ym-header-name-${streamer.id}`}
+          id={`acoola-header-name-${streamer.id}`}
           aria-label={t("admin.headerNameLabel")}
           value={headerName}
           placeholder="Authorization"
@@ -432,7 +432,7 @@ const StreamerCard = ({
       </Field>
       <Field label={t("admin.headerValueLabel")} hint={t("admin.headerValueHint")} required>
         <Input
-          id={`ym-header-value-${streamer.id}`}
+          id={`acoola-header-value-${streamer.id}`}
           aria-label={t("admin.headerValueLabel")}
           type="password"
           value={headerValue}
@@ -496,11 +496,11 @@ const StreamersTab = () => {
       ) : null}
       <SettingsSection title={t("admin.sectionAddStreamer")} description={t("admin.streamerHelp")}>
         <Field label={t("admin.name")} hint={t("admin.streamerNameHint")} required>
-          <Input id="ym-streamer-name" aria-label={t("admin.name")} value={name} placeholder="YDLS" onChange={(event) => setName(event.target.value)} />
+          <Input id="acoola-streamer-name" aria-label={t("admin.name")} value={name} placeholder="YDLS" onChange={(event) => setName(event.target.value)} />
         </Field>
         <Field label={t("admin.url")} hint={t("admin.streamerUrlHint")} required>
           <Input
-            id="ym-streamer-url"
+            id="acoola-streamer-url"
             aria-label={t("admin.url")}
             value={baseUrl}
             placeholder="https://ydls.example/yt"
@@ -636,10 +636,10 @@ const SourceCard = ({
         <Block title={t("admin.sectionCredentials")}>
           <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
           <Field label={t("admin.token")} hint={t("admin.tokenHint")} required>
-            <Input id="ym-yandex-token" aria-label={t("admin.token")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
+            <Input id="acoola-yandex-token" aria-label={t("admin.token")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
           </Field>
           <CheckField
-            id="ym-yandex-clear"
+            id="acoola-yandex-clear"
             label={t("admin.clearSecret")}
             hint={t("admin.clearSecretHint")}
             checked={clearSecret}
@@ -651,7 +651,7 @@ const SourceCard = ({
         <Block title={t("admin.sectionCredentials")}>
           <Field label={t("admin.clientId")} hint={t("admin.clientIdHint")} required>
             <Input
-              id="ym-spotify-id"
+              id="acoola-spotify-id"
               aria-label={t("admin.clientId")}
               value={clientId}
               placeholder="0123456789abcdef0123456789abcdef"
@@ -660,10 +660,10 @@ const SourceCard = ({
           </Field>
           <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
           <Field label={t("admin.clientSecret")} hint={t("admin.clientSecretHint")} required>
-            <Input id="ym-spotify-secret" aria-label={t("admin.clientSecret")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
+            <Input id="acoola-spotify-secret" aria-label={t("admin.clientSecret")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
           </Field>
           <CheckField
-            id="ym-spotify-clear-secret"
+            id="acoola-spotify-clear-secret"
             label={t("admin.clearSecret")}
             hint={t("admin.clearSecretHint")}
             checked={clearSecret}
@@ -672,7 +672,7 @@ const SourceCard = ({
           <Field label={t("admin.refreshToken")} hint={t("admin.refreshHelp")}>
             <p className="text-sm text-muted-foreground">{provider.refreshConfigured ? t("admin.refreshSaved") : t("admin.refreshEmpty")}</p>
             <Input
-              id="ym-spotify-refresh"
+              id="acoola-spotify-refresh"
               aria-label={t("admin.refreshToken")}
               type="password"
               value={refresh}
@@ -681,7 +681,7 @@ const SourceCard = ({
             />
           </Field>
           <CheckField
-            id="ym-spotify-clear-refresh"
+            id="acoola-spotify-clear-refresh"
             label={t("admin.clearRefresh")}
             hint={t("admin.clearRefreshHint")}
             checked={clearRefresh}
@@ -836,7 +836,7 @@ const SourcesTab = () => {
       <SettingsSection title={t("admin.pickService")} description={t("admin.pickServiceHint")}>
         <Field label={t("admin.pickService")} required>
           <ChoiceSelect
-            id="ym-source-service"
+            id="acoola-source-service"
             label={t("admin.pickService")}
             value={provider?.id ?? selected}
             options={config.providers.map((item) => ({
@@ -914,7 +914,7 @@ const DiagnosticTab = () => {
       <SettingsSection title={t("diag.service")} description={t("diag.serviceHint")}>
         <Field label={t("diag.service")} required>
           <ChoiceSelect
-            id="ym-diagnostic-service"
+            id="acoola-diagnostic-service"
             label={t("diag.service")}
             value={provider}
             options={(["youtube", "spotify", "soundcloud", "yandex"] as const).map((id) => ({
@@ -1150,7 +1150,7 @@ const UsqueSection = () => {
       <Field label={t("usque.listenPort")} hint={t("usque.listenHint")}>
         <Input type="number" min={1} max={65535} value={listenPort} onChange={(event) => setListenPort(event.target.value)} aria-label={t("usque.listenPort")} placeholder={proxyType === "http" ? "8000" : "1080"} />
       </Field>
-      <CheckField id="ym-usque-auth" label={t("usque.auth")} hint={t("usque.authHint")} checked={authEnabled} onChange={setAuthEnabled} />
+      <CheckField id="acoola-usque-auth" label={t("usque.auth")} hint={t("usque.authHint")} checked={authEnabled} onChange={setAuthEnabled} />
       {authEnabled ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t("usque.username")}><Input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" placeholder={config.usque.authConfigured ? t("usque.savedSecret") : ""} /></Field>

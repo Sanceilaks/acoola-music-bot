@@ -25,15 +25,15 @@ const QueueRow = ({
   const addedBy = useUserName(item.invokerUserId);
 
   return (
-    <li className="ym-row">
-      <div className="ym-row-lead">
-        <span className="ym-row-num">{item.position}</span>
+    <li className="acoola-row">
+      <div className="acoola-row-lead">
+        <span className="acoola-row-num">{item.position}</span>
         {item.provider !== "local" ? (
-          <span className="ym-sr">{t(providerById(item.provider).labelKey)}</span>
+          <span className="acoola-sr">{t(providerById(item.provider).labelKey)}</span>
         ) : null}
         <button
           type="button"
-          className="ym-ctrl ym-row-play"
+          className="acoola-ctrl acoola-row-play"
           title={t("queue.playNow", { label: item.label })}
           aria-label={t("queue.playNow", { label: item.label })}
           disabled={isBusy || !canJump}
@@ -44,15 +44,15 @@ const QueueRow = ({
       </div>
 
       <div>
-        <div className="ym-row-label">{item.label}</div>
+        <div className="acoola-row-label">{item.label}</div>
         {addedBy ? (
-          <div className="ym-row-meta">{t("player.addedBy", { name: addedBy })}</div>
+          <div className="acoola-row-meta">{t("player.addedBy", { name: addedBy })}</div>
         ) : null}
       </div>
 
       <button
         type="button"
-        className="ym-ctrl ym-row-remove"
+        className="acoola-ctrl acoola-row-remove"
         title={t("queue.removeTitle")}
         aria-label={t("queue.remove", { label: item.label })}
         disabled={isBusy || !canRemove}
@@ -84,15 +84,15 @@ const Queue = ({
   const t = usePluginT();
 
   return (
-    <div className="ym-section">
-      <div className="ym-section-head">
-        <span className="ym-section-title">{t("queue.next")}</span>
-        <span className="ym-section-count">
+    <div className="acoola-section">
+      <div className="acoola-section-head">
+        <span className="acoola-section-title">{t("queue.next")}</span>
+        <span className="acoola-section-count">
           {t("queue.count", { count: queue.length })}
         </span>
       </div>
 
-      <ol className="ym-list">
+      <ol className="acoola-list">
         {queue.map((item) => (
           <QueueRow
             key={`${item.position}-${item.label}`}

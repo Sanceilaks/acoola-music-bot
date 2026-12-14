@@ -5,7 +5,7 @@ import { resolveArtworkProxy, type MusicProviderId, type StoredConfig } from "./
 import { getConfig } from "./config/runtime";
 import { createFetch, proxyKey } from "./net/fetch";
 
-const ROUTE_PREFIX = "/plugins/yandex-music-bot/artwork/";
+const ROUTE_PREFIX = "/plugins/acoola-music-bot/artwork/";
 const MAX_ENTRIES = 256;
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;

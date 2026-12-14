@@ -122,11 +122,11 @@ Paste the `access_token` value only. Without Yandex Plus the API often returns a
 
 This repository provides source code. Install Bun, run `bun install`, and link the Sharkord SDK packages as described in [Development](#development). Run `bun run build` after linking them.
 
-Build the plugin and put the `yandex-music-bot` directory in Sharkord's plugin directory, usually `~/.config/sharkord/plugins`. See [Data Dir](https://sharkord.com/docs/data-dir).
+Build the plugin and put the `acoola-music-bot` directory in Sharkord's plugin directory, usually `~/.config/sharkord/plugins`. See [Data Dir](https://sharkord.com/docs/data-dir).
 
 `SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud always needs local `yt-dlp` for metadata, including when its audio uses remote YDLS. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/acoola-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud always needs local `yt-dlp` for metadata, including when its audio uses remote YDLS. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
 
 ## Player
 

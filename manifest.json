@@ -1,8 +1,8 @@
 {
-  "id": "yandex-music-bot",
-  "name": "Yandex Music",
+  "id": "acoola-music-bot",
+  "name": "Acoola Music Bot",
   "author": "voidptr_t",
-  "description": "Streams Yandex Music into a voice channel: search, track and album links, and playlists.",
+  "description": "Multi-source music playback for Sharkord voice channels.",
   "sdkVersion": 2,
   "version": "0.1.20"
 }

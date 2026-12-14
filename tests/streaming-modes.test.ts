@@ -217,7 +217,7 @@ describe("raw link streaming", () => {
 
 describe("SoundCloud raw resolution", () => {
   test("use yt-dlp only for the URL, protocol, format, and headers", async () => {
-    const directory = await mkdtemp(`${tmpdir()}/ym-raw-resolver-`);
+    const directory = await mkdtemp(`${tmpdir()}/acoola-raw-resolver-`);
     const binary = `${directory}/yt-dlp`;
     const previous = process.env.YT_DLP_BIN;
 
