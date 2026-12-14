@@ -18,6 +18,8 @@ import type { TMusicContext } from "./context";
 import { exitIpCheck, streamerCheck } from "./admin/checks";
 import { runDiagnosticStep } from "./admin/diagnose";
 import { proxiedFetch } from "./net/fetch";
+import { artworkUrlForTrack } from "./artwork";
+import { getChannelIds, getExistingState, getPlayerStateSnapshot } from "./player-state";
 
 const STORAGE_KEY = "config";
 
@@ -30,6 +32,23 @@ const asAdmin = async (ctx: TMusicContext, userId: number): Promise<void> => {
 };
 
 const saved = (config: StoredConfig) => ({ config: publicConfig(config) });
+
+const refreshArtworkForChannels = (ctx: TMusicContext, config: StoredConfig): void => {
+  for (const channelId of getChannelIds()) {
+    const state = getExistingState(channelId);
+    if (!state?.currentTrack) continue;
+
+    const bannerUrl = artworkUrlForTrack(config, state.currentTrack.sourceId, state.currentTrack.coverUrl);
+    if (state.streamHandle) {
+      try {
+        state.streamHandle.update({ bannerUrl: bannerUrl ?? "" });
+      } catch {
+        ctx.logger.error("Failed to refresh the external stream artwork");
+      }
+    }
+    ctx.push?.toAll({ channelId, player: getPlayerStateSnapshot(channelId) });
+  }
+};
 
 const registerAdminActions = (ctx: TMusicContext): void => {
   ctx.actions.register({
@@ -56,7 +75,9 @@ const registerAdminActions = (ctx: TMusicContext): void => {
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);
 
-      return saved(await updateConfig((config) => saveGeneral(config, payload), persist(ctx)));
+      const config = await updateConfig((current) => saveGeneral(current, payload), persist(ctx));
+      refreshArtworkForChannels(ctx, config);
+      return saved(config);
     },
   });
 
@@ -67,7 +88,9 @@ const registerAdminActions = (ctx: TMusicContext): void => {
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);
 
-      return saved(await updateConfig((config) => upsertProxy(config, payload), persist(ctx)));
+      const config = await updateConfig((current) => upsertProxy(current, payload), persist(ctx));
+      refreshArtworkForChannels(ctx, config);
+      return saved(config);
     },
   });
 
@@ -163,7 +186,9 @@ const registerAdminActions = (ctx: TMusicContext): void => {
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);
 
-      return saved(await updateConfig((config) => saveProvider(config, payload), persist(ctx)));
+      const config = await updateConfig((current) => saveProvider(current, payload), persist(ctx));
+      refreshArtworkForChannels(ctx, config);
+      return saved(config);
     },
   });
 };

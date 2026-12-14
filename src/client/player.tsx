@@ -40,6 +40,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
     stop,
   } = controller;
   const [query, setQuery] = useState("");
+  const [failedArtworkUrl, setFailedArtworkUrl] = useState<string | null>(null);
   const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
 
@@ -162,8 +163,8 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
       <div className="ym-hero">
         <div className="ym-art">
-          {player.currentThumbnailUrl ? (
-            <img src={player.currentThumbnailUrl} alt="" />
+          {player.currentThumbnailUrl && player.currentThumbnailUrl !== failedArtworkUrl ? (
+            <img src={player.currentThumbnailUrl} alt="" onError={() => setFailedArtworkUrl(player.currentThumbnailUrl)} />
           ) : (
             <span className="ym-art-fallback">
               <NoteIcon size={34} />

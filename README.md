@@ -22,10 +22,10 @@ A text query uses the provider selected in the player. A recognized URL uses the
 
 Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
-- **General.** Opus bitrate, default `128k`. Global proxy, default Direct.
-- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Passwords are write-only. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
+- **General.** Opus bitrate, default `128k`. The Proxy section has independent Metadata Proxy (default Direct) and Artwork Proxy (default Disabled) selectors.
+- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
 - **YDLS.** Named YDLS-compatible servers. The base URL may include a path prefix. YDLS itself has no authentication. Each server can have several custom request headers when the deployment requires them. Header values are write-only. No hostname is built in.
-- **Sources.** Enable a provider, pick its metadata proxy, and set credentials. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube, Spotify, and SoundCloud have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
+- **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube, Spotify, and SoundCloud have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
 
 An empty streaming list is not implied. If the list has never been saved, YouTube, Spotify, and SoundCloud use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
 
@@ -48,6 +48,10 @@ Remote YDLS:
 `streaming proxy → direct`
 
 YDLS does not inherit the provider or global proxy. The value Direct always means direct, including for Yandex when the global proxy is something else. A missing proxy id is rejected.
+
+Artwork uses its own settings: `source artwork proxy → global artwork proxy`. Disabled returns the original CDN URL for the client to fetch. Direct and a selected HTTP or HTTPS proxy return an opaque URL on Sharkord's plugin HTTP route for both the player thumbnail and External Stream banner. Direct fetches on the server with no upstream proxy. Artwork never inherits the metadata proxy. The default global setting is Disabled, and every source defaults to Inherit, so existing installations keep their current behavior. A referenced artwork proxy cannot be deleted.
+
+The artwork route accepts only server-generated IDs. It fetches HTTPS images from the selected provider's CDN allowlist and checks every redirect. It accepts JPEG, PNG, WebP, GIF, and AVIF up to 4 MiB. The server keeps at most 256 artwork IDs and 32 MiB of image data, caches images for ten minutes, and shares concurrent requests for the same image. Failed artwork requests do not start a direct fallback fetch.
 
 Direct mode sets Bun's `proxy: false`, so environment proxies are not used. The proxy is applied per request. It is not a process-wide setting. Local yt-dlp gets the proxy on its own `--proxy` argument. Its environment does not inherit the process proxy variables. Remote YDLS uses the same HTTP transport as provider requests.
 

@@ -9,6 +9,8 @@ import type { PlayerQueueEntry, PlayerStateSnapshot, UserText } from "../contrac
 import type { TSpawnedStreamProcess } from "./ffmpeg";
 import type { ProxyFetch } from "./net/fetch";
 import type { AudioBody, PlayableTrack, ResolvedAudio } from "./sources/types";
+import { artworkUrlForTrack } from "./artwork";
+import { getConfig } from "./config/runtime";
 
 type QueueItem = PlayableTrack & {
   invokerUserId: number;
@@ -189,7 +191,9 @@ const getPlayerStateSnapshot = (
     currentLabelKey: state.currentTrack?.labelKey ?? null,
     currentPreview: state.currentTrack?.preview === true,
     currentInvokerUserId: state.currentTrack?.invokerUserId ?? null,
-    currentThumbnailUrl: state.currentTrack?.coverUrl ?? null,
+    currentThumbnailUrl: state.currentTrack
+      ? artworkUrlForTrack(getConfig(), state.currentTrack.sourceId, state.currentTrack.coverUrl)
+      : null,
     streamActive: state.streamActive,
     streamStarting: state.streamStarting,
     paused: state.paused,

@@ -154,22 +154,18 @@ const TestControl = ({
   );
 };
 
-const isJsProxy = (url: string): boolean => {
-  try {
-    const protocol = new URL(url).protocol;
-
-    return protocol === "http:" || protocol === "https:";
-  } catch {
-    return false;
-  }
-};
-
 const proxyChoices = (config: PublicConfig, allowInherit: boolean, transport: "js" | "any" = "js") => [
   ...(allowInherit ? [{ id: "inherit", label: "admin.inherit" }] : []),
   { id: "direct", label: "admin.direct" },
   ...config.proxies
-    .filter((proxy) => transport === "any" || isJsProxy(proxy.url))
+    .filter((proxy) => transport === "any" || proxy.protocol === "http" || proxy.protocol === "https")
     .map((proxy) => ({ id: proxy.id, label: proxy.name })),
+];
+
+const artworkProxyChoices = (config: PublicConfig, allowInherit: boolean) => [
+  ...(allowInherit ? [{ id: "inherit", label: "admin.inherit" }] : []),
+  { id: "disabled", label: "admin.artworkDisabled" },
+  ...proxyChoices(config, false),
 ];
 
 const effectiveLabel = (
@@ -182,6 +178,7 @@ const choiceText = (
   t: ReturnType<typeof usePluginT>,
 ): string => {
   if (choice.id === "inherit") return t("admin.inherit");
+  if (choice.id === "disabled") return t("admin.artworkDisabled");
   if (choice.id === "direct") return t("admin.direct");
 
   return choice.label;
@@ -221,6 +218,7 @@ const GeneralTab = () => {
   const [bitrate, setBitrate] = useState("128k");
   const [introEnabled, setIntroEnabled] = useState(true);
   const [globalProxy, setGlobalProxy] = useState("direct");
+  const [globalArtworkProxy, setGlobalArtworkProxy] = useState("disabled");
   const [ytDlpCookies, setYtDlpCookies] = useState("");
   const [clearYtDlpCookies, setClearYtDlpCookies] = useState(false);
 
@@ -230,6 +228,7 @@ const GeneralTab = () => {
     setBitrate(config.bitrate);
     setIntroEnabled(config.introEnabled);
     setGlobalProxy(config.globalProxy);
+    setGlobalArtworkProxy(config.globalArtworkProxy);
   }, [config]);
 
   if (!config) return <AdminFrame title={t("admin.tabGeneral")}>{error}</AdminFrame>;
@@ -255,17 +254,27 @@ const GeneralTab = () => {
           />
         </Field>
       </SettingsSection>
-      <SettingsSection title={t("admin.sectionGeneralProxy")} description={t("admin.globalProxyHint")}>
-        <Field label={t("admin.generalProxy")} required>
+      <SettingsSection title={t("admin.sectionGeneralProxy")}>
+        <Field label={t("admin.metadataProxy")} hint={t("admin.globalProxyHint")} required>
           <ChoiceSelect
             id="ym-global-proxy"
-            label={t("admin.generalProxy")}
+            label={t("admin.metadataProxy")}
             value={globalProxy}
             options={proxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
             onChange={setGlobalProxy}
           />
         </Field>
         <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalEffective, t) })}</p>
+        <Field label={t("admin.artworkProxy")} hint={t("admin.globalArtworkProxyHint")} required>
+          <ChoiceSelect
+            id="ym-global-artwork-proxy"
+            label={t("admin.artworkProxy")}
+            value={globalArtworkProxy}
+            options={artworkProxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setGlobalArtworkProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: config.globalArtworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(config.globalArtworkEffective, t) })}</p>
       </SettingsSection>
       <SettingsSection title={t("admin.ytDlpCookies")} description={t("admin.ytDlpCookiesHint")}>
         <p className="text-sm text-muted-foreground">{t(config.ytDlpCookiesConfigured ? "admin.secretConfigured" : "admin.secretEmpty")}</p>
@@ -284,7 +293,7 @@ const GeneralTab = () => {
       <Button
         type="button"
         onClick={() => run(async () => {
-          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, ytDlpCookies, clearYtDlpCookies });
+          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalArtworkProxy, ytDlpCookies, clearYtDlpCookies });
           setYtDlpCookies("");
           setClearYtDlpCookies(false);
           return result;
@@ -314,7 +323,7 @@ const ProxiesTab = () => {
             {config.proxies.map((proxy) => (
               <div key={proxy.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <strong>{proxy.name}</strong>
-                <span className="text-sm break-all text-muted-foreground">{proxy.url}</span>
+                <span className="text-sm text-muted-foreground">{proxy.protocol.toUpperCase()}</span>
                 <span className="text-sm text-muted-foreground">
                   {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
                 </span>
@@ -571,6 +580,7 @@ const SourceCard = ({
   const t = usePluginT();
   const [enabled, setEnabled] = useState(provider.enabled);
   const [proxy, setProxy] = useState(provider.proxy);
+  const [artworkProxy, setArtworkProxy] = useState(provider.artworkProxy);
   const [clientId, setClientId] = useState(provider.clientId);
   const [secret, setSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
@@ -581,6 +591,7 @@ const SourceCard = ({
   useEffect(() => {
     setEnabled(provider.enabled);
     setProxy(provider.proxy);
+    setArtworkProxy(provider.artworkProxy);
     setClientId(provider.clientId);
     setStreaming(provider.streaming);
     setSecret("");
@@ -606,6 +617,16 @@ const SourceCard = ({
         />
       </Field>
       <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.effective, t) })}</p>
+      <Field label={t("admin.artworkProxy")} hint={t("admin.sourceArtworkProxyHint")}>
+        <ChoiceSelect
+          id={`${provider.id}-artwork-proxy`}
+          label={t("admin.artworkProxy")}
+          value={artworkProxy}
+          options={artworkProxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+          onChange={setArtworkProxy}
+        />
+      </Field>
+      <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: provider.artworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(provider.artworkEffective, t) })}</p>
       {provider.id === "yandex" ? (
         <Block title={t("admin.sectionCredentials")}>
           <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
@@ -766,6 +787,7 @@ const SourceCard = ({
               id: provider.id,
               enabled,
               proxy,
+              artworkProxy,
               token: provider.id === "yandex" ? secret : undefined,
               clearToken: provider.id === "yandex" ? clearSecret : undefined,
               clientId: provider.id === "spotify" ? clientId : undefined,

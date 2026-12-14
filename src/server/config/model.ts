@@ -3,6 +3,7 @@ import { userError } from "../../i18n/text";
 type MusicProviderId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
 type ProxyRef = "inherit" | "direct" | string;
+type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
 
 type StreamMode = "yt-dlp" | "ydls";
 
@@ -36,6 +37,7 @@ type StoredStreaming = {
 type StoredProvider = {
   enabled: boolean;
   proxy: ProxyRef;
+  artworkProxy: ArtworkProxyRef;
   token: string;
   clientId: string;
   clientSecret: string;
@@ -49,6 +51,7 @@ type StoredConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookies: string;
   proxies: StoredProxy[];
   streamers: StoredStreamer[];
@@ -64,8 +67,7 @@ type EffectiveProxy =
 type PublicProxy = {
   id: string;
   name: string;
-  url: string;
-  username: string;
+  protocol: ProxyProtocol;
   passwordConfigured: boolean;
 };
 
@@ -79,6 +81,8 @@ type PublicStreamer = {
 type PublicEffective =
   | { kind: "direct" }
   | { kind: "proxy"; id: string; name: string };
+
+type PublicArtworkEffective = PublicEffective | { kind: "disabled" };
 
 type PublicStreaming = {
   id: string;
@@ -94,6 +98,8 @@ type PublicProvider = {
   available: boolean;
   proxy: ProxyRef;
   effective: PublicEffective;
+  artworkProxy: ArtworkProxyRef;
+  artworkEffective: PublicArtworkEffective;
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
@@ -105,8 +111,10 @@ type PublicConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookiesConfigured: boolean;
   globalEffective: PublicEffective;
+  globalArtworkEffective: PublicArtworkEffective;
   proxies: PublicProxy[];
   streamers: PublicStreamer[];
   providers: PublicProvider[];
@@ -177,6 +185,7 @@ const readHeaders = (entry: Record<string, unknown>): StoredHeader[] => {
 const emptyProvider = (): StoredProvider => ({
   enabled: true,
   proxy: "inherit",
+  artworkProxy: "inherit",
   token: "",
   clientId: "",
   clientSecret: "",
@@ -190,6 +199,7 @@ const defaultConfig = (): StoredConfig => ({
   bitrate: "128k",
   introEnabled: true,
   globalProxy: "direct",
+  globalArtworkProxy: "disabled",
   ytDlpCookies: "",
   proxies: [],
   streamers: [],
@@ -211,6 +221,13 @@ const asProxyRef = (value: unknown): ProxyRef => {
   if (typeof value === "string" && value.trim()) return value.trim();
 
   return "inherit";
+};
+
+const asArtworkProxyRef = (value: unknown, fallback: "inherit" | "disabled"): ArtworkProxyRef => {
+  if (value === "inherit" || value === "disabled" || value === "direct") return value;
+  if (typeof value === "string" && value.trim()) return value.trim();
+
+  return fallback;
 };
 
 const normalizeStreaming = (value: unknown): StoredStreaming[] | null => {
@@ -246,6 +263,7 @@ const normalizeProvider = (value: unknown): StoredProvider => {
   return {
     enabled: value.enabled !== false,
     proxy: asProxyRef(value.proxy),
+    artworkProxy: asArtworkProxyRef(value.artworkProxy, "inherit"),
     token: asString(value.token),
     clientId: asString(value.clientId).trim(),
     clientSecret: asString(value.clientSecret),
@@ -305,6 +323,9 @@ const normalizeConfig = (value: unknown): StoredConfig => {
           ? "direct"
           : value.globalProxy.trim() || "direct"
         : "direct",
+    globalArtworkProxy: value.globalArtworkProxy === "inherit"
+      ? "disabled"
+      : asArtworkProxyRef(value.globalArtworkProxy, "disabled"),
     ytDlpCookies: asString(value.ytDlpCookies),
     proxies,
     streamers,
@@ -450,6 +471,23 @@ const resolveChain = (config: StoredConfig, ref: ProxyRef, fallback: EffectivePr
 const resolveMetadataProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy =>
   requireJsProxy(resolveChain(config, config.providers[provider].proxy, resolveGlobal(config)));
 
+const resolveArtworkProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy | null => {
+  const selected = config.providers[provider].artworkProxy;
+  const ref = selected === "inherit" ? config.globalArtworkProxy : selected;
+
+  if (ref === "disabled") return null;
+  if (ref === "direct") return { kind: "direct" };
+
+  return requireJsProxy(namedProxy(config, ref));
+};
+
+const resolveGlobalArtworkProxy = (config: StoredConfig): EffectiveProxy | null => {
+  if (config.globalArtworkProxy === "disabled") return null;
+  if (config.globalArtworkProxy === "direct") return { kind: "direct" };
+
+  return requireJsProxy(namedProxy(config, config.globalArtworkProxy));
+};
+
 const resolveYtdlpProxy = (
   config: StoredConfig,
   provider: MusicProviderId,
@@ -479,6 +517,9 @@ const resolveEntryProxy = (
 const toPublicEffective = (proxy: EffectiveProxy): PublicEffective =>
   proxy.kind === "direct" ? { kind: "direct" } : { kind: "proxy", id: proxy.id, name: proxy.name };
 
+const toPublicArtworkEffective = (proxy: EffectiveProxy | null): PublicArtworkEffective =>
+  proxy ? toPublicEffective(proxy) : { kind: "disabled" };
+
 const defaultStreaming = (): StoredStreaming[] => [
   { id: "default-ytdlp", mode: "yt-dlp", proxy: "inherit", streamerId: null },
 ];
@@ -502,13 +543,14 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
   bitrate: config.bitrate,
   introEnabled: config.introEnabled,
   globalProxy: config.globalProxy,
+  globalArtworkProxy: config.globalArtworkProxy,
   ytDlpCookiesConfigured: config.ytDlpCookies.length > 0,
   globalEffective: toPublicEffective(resolveGlobal(config)),
+  globalArtworkEffective: toPublicArtworkEffective(resolveGlobalArtworkProxy(config)),
   proxies: config.proxies.map((proxy) => ({
     id: proxy.id,
     name: proxy.name,
-    url: publicUrl(proxy.url),
-    username: proxy.username,
+    protocol: proxyProtocol(proxy.url),
     passwordConfigured: proxy.password.length > 0,
   })),
   streamers: config.streamers.map((streamer) => ({
@@ -527,6 +569,8 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
       available: providerAvailable(id, provider),
       proxy: provider.proxy,
       effective: toPublicEffective(resolveMetadataProxy(config, id)),
+      artworkProxy: provider.artworkProxy,
+      artworkEffective: toPublicArtworkEffective(resolveArtworkProxy(config, id)),
       secretConfigured:
         id === "yandex"
           ? provider.token.trim().length > 0
@@ -556,12 +600,12 @@ const availability = (config: StoredConfig): Record<MusicProviderId, boolean> =>
 });
 
 const proxyReferencedBy = (config: StoredConfig, id: string): boolean => {
-  if (config.globalProxy === id) return true;
+  if (config.globalProxy === id || config.globalArtworkProxy === id) return true;
 
   return PROVIDER_IDS.some((providerId) => {
     const provider = config.providers[providerId];
 
-    if (provider.proxy === id) return true;
+    if (provider.proxy === id || provider.artworkProxy === id) return true;
 
     return (provider.streaming ?? []).some((entry) => entry.proxy === id);
   });
@@ -598,12 +642,18 @@ const assertSelectable = (config: StoredConfig, id: string, transport: "js" | "a
 
 const assertProxyRefs = (config: StoredConfig): void => {
   if (config.globalProxy !== "direct") assertSelectable(config, config.globalProxy, "js");
+  if (config.globalArtworkProxy !== "disabled" && config.globalArtworkProxy !== "direct") {
+    assertSelectable(config, config.globalArtworkProxy, "js");
+  }
 
   for (const providerId of PROVIDER_IDS) {
     const provider = config.providers[providerId];
 
     if (provider.proxy !== "inherit" && provider.proxy !== "direct") {
       assertSelectable(config, provider.proxy, "js");
+    }
+    if (provider.artworkProxy !== "inherit" && provider.artworkProxy !== "disabled" && provider.artworkProxy !== "direct") {
+      assertSelectable(config, provider.artworkProxy, "js");
     }
 
     for (const entry of provider.streaming ?? []) {
@@ -771,6 +821,7 @@ type ProviderInput = {
   id: MusicProviderId;
   enabled: boolean;
   proxy: ProxyRef;
+  artworkProxy?: ArtworkProxyRef;
   token?: string;
   clearToken?: boolean;
   clientId?: string;
@@ -787,6 +838,7 @@ const saveGeneral = (
     bitrate: string;
     introEnabled?: boolean;
     globalProxy: "direct" | string;
+    globalArtworkProxy?: "disabled" | "direct" | string;
     ytDlpCookies?: string;
     clearYtDlpCookies?: boolean;
   },
@@ -796,6 +848,7 @@ const saveGeneral = (
   next.bitrate = assertBitrate(input.bitrate);
   if (input.introEnabled !== undefined) next.introEnabled = input.introEnabled;
   next.globalProxy = input.globalProxy;
+  if (input.globalArtworkProxy !== undefined) next.globalArtworkProxy = input.globalArtworkProxy;
   if (input.clearYtDlpCookies) next.ytDlpCookies = "";
   else if (input.ytDlpCookies?.trim()) {
     const cookies = input.ytDlpCookies.replace(/\r\n/g, "\n");
@@ -815,6 +868,7 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
 
   current.enabled = input.enabled;
   current.proxy = input.proxy;
+  if (input.artworkProxy !== undefined) current.artworkProxy = input.artworkProxy;
 
   if (input.id === "yandex") {
     current.token = keepSecret(input.token, input.clearToken, current.token);
@@ -881,6 +935,7 @@ const plansFor = (
   }));
 
 export type {
+  ArtworkProxyRef,
   EffectiveProxy,
   LegacySettings,
   ProxyProtocol,
@@ -888,6 +943,7 @@ export type {
   ProviderInput,
   ProxyInput,
   PublicConfig,
+  PublicArtworkEffective,
   PublicEffective,
   StoredConfig,
   StoredProxy,
@@ -911,6 +967,7 @@ export {
   resolveEntryProxy,
   resolveGlobal,
   resolveMetadataProxy,
+  resolveArtworkProxy,
   resolveYdlsProxy,
   resolveYtdlpProxy,
   saveGeneral,

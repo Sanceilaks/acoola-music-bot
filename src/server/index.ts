@@ -16,6 +16,7 @@ import { registerPlayerActions } from "./register-actions";
 import { STORAGE_KEY, registerAdminActions } from "./register-admin";
 import { translate } from "../i18n/text";
 import { invalidatePlaybackSession } from "./session";
+import { clearArtworkCache, registerArtworkRoute } from "./artwork";
 
 const onLoad = async (ctx: TMusicContext) => {
   setDataDir(ctx.dataPath);
@@ -70,6 +71,7 @@ const onLoad = async (ctx: TMusicContext) => {
   });
 
   registerAdminActions(ctx);
+  registerArtworkRoute(ctx);
 
   ctx.events.on("voice:runtime_closed", ({ channelId }) => {
     requestChannelStop(ctx, channelId, true);
@@ -119,6 +121,7 @@ const onLoad = async (ctx: TMusicContext) => {
 };
 
 const onUnload = (ctx: UnloadPluginContext) => {
+  clearArtworkCache();
   invalidatePlaybackSession();
 
   for (const channelId of getChannelIds()) {

@@ -44,10 +44,13 @@ type PlayerActionResponse = {
 };
 
 type ProxyRef = "inherit" | "direct" | string;
+type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
 
 type PublicEffective =
   | { kind: "direct" }
   | { kind: "proxy"; id: string; name: string };
+
+type PublicArtworkEffective = PublicEffective | { kind: "disabled" };
 
 type PublicStreaming = {
   id: string;
@@ -63,6 +66,8 @@ type PublicProvider = {
   available: boolean;
   proxy: ProxyRef;
   effective: PublicEffective;
+  artworkProxy: ArtworkProxyRef;
+  artworkEffective: PublicArtworkEffective;
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
@@ -74,13 +79,14 @@ type PublicConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookiesConfigured: boolean;
   globalEffective: PublicEffective;
+  globalArtworkEffective: PublicArtworkEffective;
   proxies: {
     id: string;
     name: string;
-    url: string;
-    username: string;
+    protocol: "http" | "https" | "socks5";
     passwordConfigured: boolean;
   }[];
   streamers: {
@@ -115,6 +121,7 @@ type TSharkord = {
         bitrate: string;
         introEnabled?: boolean;
         globalProxy: "direct" | string;
+        globalArtworkProxy?: "disabled" | "direct" | string;
         ytDlpCookies?: string;
         clearYtDlpCookies?: boolean;
       };
@@ -174,6 +181,7 @@ type TSharkord = {
         id: MusicSourceId;
         enabled: boolean;
         proxy: ProxyRef;
+        artworkProxy?: ArtworkProxyRef;
         token?: string;
         clearToken?: boolean;
         clientId?: string;

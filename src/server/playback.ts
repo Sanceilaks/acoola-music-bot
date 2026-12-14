@@ -12,6 +12,7 @@ import {
 } from "./player-state";
 import { introQueueItem } from "./intro";
 import { avatarUrlForTrack } from "./logo-url";
+import { artworkUrlForTrack } from "./artwork";
 import { shouldPrefixIntro } from "./intro-plan";
 import { resolveMetadataProxy } from "./config/model";
 import { createFetch, directFetch } from "./net/fetch";
@@ -235,7 +236,7 @@ const startMusicStream = async (
       channelId,
       title: playing.label,
       avatarUrl: avatarUrlForTrack(playing.sourceId),
-      bannerUrl: playing.coverUrl ?? undefined,
+      bannerUrl: artworkUrlForTrack(options.config, playing.sourceId, playing.coverUrl) ?? undefined,
       producers: { audio: producer },
     });
 
