@@ -1,12 +1,16 @@
 import { userError } from "../../i18n/text";
 import { isIP } from "node:net";
-
-type MusicProviderId = "youtube" | "spotify" | "soundcloud" | "yandex";
+import {
+  defaultStreamingMode,
+  isStreamingMode,
+  streamingModes,
+  supportsStreamingMode,
+  type MusicProviderId,
+  type StreamMode,
+} from "../../streaming";
 
 type ProxyRef = "inherit" | "direct" | string;
 type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
-
-type StreamMode = "yt-dlp" | "ydls";
 
 type StoredUsque = {
   enabled: boolean;
@@ -284,14 +288,21 @@ const asArtworkProxyRef = (value: unknown, fallback: "inherit" | "disabled"): Ar
   return fallback;
 };
 
-const normalizeStreaming = (value: unknown): StoredStreaming[] | null => {
+const normalizeStreaming = (
+  value: unknown,
+  provider: MusicProviderId,
+): StoredStreaming[] | null => {
   if (value === null || value === undefined) return null;
   if (!Array.isArray(value)) return null;
 
   return value.flatMap((entry) => {
     if (!isRecord(entry)) return [];
 
-    const mode = entry.mode === "ydls" ? "ydls" : entry.mode === "yt-dlp" ? "yt-dlp" : null;
+    const legacyYandexMode = provider === "yandex" && (entry.mode === "yt-dlp" || entry.mode === "ydls");
+    const mode = isStreamingMode(entry.mode) &&
+      (supportsStreamingMode(provider, entry.mode) || legacyYandexMode)
+      ? entry.mode
+      : null;
 
     if (!mode || typeof entry.id !== "string" || !entry.id.trim()) return [];
 
@@ -309,7 +320,7 @@ const normalizeStreaming = (value: unknown): StoredStreaming[] | null => {
   });
 };
 
-const normalizeProvider = (value: unknown): StoredProvider => {
+const normalizeProvider = (value: unknown, provider: MusicProviderId): StoredProvider => {
   const base = emptyProvider();
 
   if (!isRecord(value)) return base;
@@ -322,7 +333,7 @@ const normalizeProvider = (value: unknown): StoredProvider => {
     clientId: asString(value.clientId).trim(),
     clientSecret: asString(value.clientSecret),
     refreshToken: asString(value.refreshToken),
-    streaming: normalizeStreaming(value.streaming),
+    streaming: normalizeStreaming(value.streaming, provider),
   };
 };
 
@@ -366,7 +377,7 @@ const normalizeConfig = (value: unknown): StoredConfig => {
 
   const providers = isRecord(value.providers) ? value.providers : {};
 
-  return {
+  const migrated: StoredConfig = {
     version: 1,
     migrated: value.migrated === true,
     bitrate: BITRATE.test(asString(value.bitrate).trim())
@@ -390,12 +401,26 @@ const normalizeConfig = (value: unknown): StoredConfig => {
     proxies,
     streamers,
     providers: {
-      youtube: normalizeProvider(providers.youtube),
-      spotify: normalizeProvider(providers.spotify),
-      soundcloud: normalizeProvider(providers.soundcloud),
-      yandex: normalizeProvider(providers.yandex),
+      youtube: normalizeProvider(providers.youtube, "youtube"),
+      spotify: normalizeProvider(providers.spotify, "spotify"),
+      soundcloud: normalizeProvider(providers.soundcloud, "soundcloud"),
+      yandex: normalizeProvider(providers.yandex, "yandex"),
     },
   };
+
+  const yandex = migrated.providers.yandex;
+  if (yandex.streaming?.some((entry) => entry.mode !== "raw-link")) {
+    yandex.streaming = yandex.streaming.map((entry) => (
+      entry.mode === "raw-link" ? entry : {
+        id: entry.id,
+        mode: "raw-link" as const,
+        proxy: entry.proxy,
+        streamerId: null,
+      }
+    ));
+  }
+
+  return migrated;
 };
 
 const applyLegacy = (config: StoredConfig, legacy: LegacySettings): StoredConfig => {
@@ -565,14 +590,22 @@ const resolveYdlsProxy = (config: StoredConfig, entry: StoredStreaming): Effecti
   return requireJsProxy(namedProxy(config, entry.proxy));
 };
 
+const resolveRawProxy = (
+  config: StoredConfig,
+  provider: MusicProviderId,
+  entry: StoredStreaming,
+): EffectiveProxy => requireJsProxy(resolveYtdlpProxy(config, provider, entry));
+
 const resolveEntryProxy = (
   config: StoredConfig,
   provider: MusicProviderId,
   entry: StoredStreaming,
 ): EffectiveProxy =>
-  entry.mode === "ydls"
-    ? resolveYdlsProxy(config, entry)
-    : resolveYtdlpProxy(config, provider, entry);
+  entry.mode === "raw-link"
+    ? resolveRawProxy(config, provider, entry)
+    : entry.mode === "ydls"
+      ? resolveYdlsProxy(config, entry)
+      : resolveYtdlpProxy(config, provider, entry);
 
 const toPublicEffective = (proxy: EffectiveProxy): PublicEffective =>
   proxy.kind === "direct" ? { kind: "direct" } : { kind: "proxy", id: proxy.id, name: proxy.name };
@@ -580,12 +613,15 @@ const toPublicEffective = (proxy: EffectiveProxy): PublicEffective =>
 const toPublicArtworkEffective = (proxy: EffectiveProxy | null): PublicArtworkEffective =>
   proxy ? toPublicEffective(proxy) : { kind: "disabled" };
 
-const defaultStreaming = (): StoredStreaming[] => [
-  { id: "default-ytdlp", mode: "yt-dlp", proxy: "inherit", streamerId: null },
-];
+const defaultStreaming = (provider: MusicProviderId): StoredStreaming[] => {
+  const mode = defaultStreamingMode(provider);
+  const proxy = mode === "ydls" ? "direct" : "inherit";
 
-const streamingEntries = (provider: StoredProvider): StoredStreaming[] =>
-  provider.streaming ?? defaultStreaming();
+  return [{ id: `default-${mode}`, mode, proxy, streamerId: null }];
+};
+
+const streamingEntries = (config: StoredConfig, provider: MusicProviderId): StoredStreaming[] =>
+  config.providers[provider].streaming ?? defaultStreaming(provider);
 
 const usesDefaultStreaming = (provider: StoredProvider): boolean => provider.streaming === null;
 
@@ -633,7 +669,7 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
   })),
   providers: PROVIDER_IDS.map((id) => {
     const provider = config.providers[id];
-    const entries = id === "yandex" ? null : streamingEntries(provider);
+    const entries = streamingEntries(config, id);
 
     return {
       id,
@@ -651,15 +687,18 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
             : false,
       refreshConfigured: id === "spotify" && provider.refreshToken.trim().length > 0,
       clientId: id === "spotify" ? provider.clientId : "",
-      streaming:
-        entries?.map((entry) => ({
-          id: entry.id,
-          mode: entry.mode,
-          proxy: entry.mode === "ydls" && entry.proxy === "inherit" ? "direct" : entry.proxy,
-          streamerId: entry.streamerId,
-          effective: toPublicEffective(resolveEntryProxy(config, id, entry)),
-        })) ?? null,
-      defaultStreaming: id !== "yandex" && usesDefaultStreaming(provider),
+      streaming: usesDefaultStreaming(provider)
+        ? null
+        : entries.map((entry) => ({
+            id: entry.id,
+            mode: entry.mode,
+            proxy: entry.proxy,
+            streamerId: entry.streamerId,
+            effective: toPublicEffective(resolveEntryProxy(config, id, entry)),
+          })),
+      streamingModes: [...streamingModes(id)],
+      defaultStreamingMode: defaultStreamingMode(id),
+      defaultStreaming: usesDefaultStreaming(provider),
     };
   }),
 });
@@ -729,6 +768,8 @@ const assertProxyRefs = (config: StoredConfig): void => {
     }
 
     for (const entry of provider.streaming ?? []) {
+      if (!supportsStreamingMode(providerId, entry.mode)) throw userError("admin.modeUnsupported");
+
       if (entry.proxy !== "inherit" && entry.proxy !== "direct") {
         assertSelectable(config, entry.proxy, entry.mode === "yt-dlp" ? "any" : "js");
       }
@@ -1034,19 +1075,21 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
     current.refreshToken = keepSecret(input.refreshToken, input.clearRefreshToken, current.refreshToken);
   }
 
-  if (input.id !== "yandex") {
-    current.streaming =
-      input.streaming === null || input.streaming === undefined
-        ? input.streaming === null
-          ? null
-          : current.streaming
-        : input.streaming.map((entry) => ({
+  current.streaming =
+    input.streaming === null || input.streaming === undefined
+      ? input.streaming === null
+        ? null
+        : current.streaming
+      : input.streaming.map((entry) => {
+          if (!supportsStreamingMode(input.id, entry.mode)) throw userError("admin.modeUnsupported");
+
+          return {
             id: entry.id?.trim() || newId(),
-            mode: entry.mode === "ydls" ? "ydls" : "yt-dlp",
+            mode: entry.mode,
             proxy: entry.mode === "ydls" && entry.proxy === "inherit" ? "direct" : asProxyRef(entry.proxy),
             streamerId: entry.mode === "ydls" ? entry.streamerId?.trim() || null : null,
-          }));
-  }
+          };
+        });
 
   assertProxyRefs(next);
 
@@ -1067,10 +1110,10 @@ type StreamingPlan = {
 
 const plansFor = (
   config: StoredConfig,
-  provider: "youtube" | "spotify" | "soundcloud",
+  provider: MusicProviderId,
   mediaUrl: string,
 ): StreamingPlan[] =>
-  streamingEntries(config.providers[provider]).map((entry) => ({
+  streamingEntries(config, provider).map((entry) => ({
     id: entry.id,
     mode: entry.mode,
     proxy: resolveEntryProxy(config, provider, entry),

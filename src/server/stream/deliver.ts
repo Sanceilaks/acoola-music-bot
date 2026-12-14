@@ -1,6 +1,7 @@
 import { plansFor, type MusicProviderId, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
 import type { ResolvedAudio } from "../sources/types";
+import { openRawLinkPlan, type RawLinkResolver } from "./raw-link";
 import { failureLine, streamingOptionLabel, type StreamLog } from "./label";
 import { firstAudio } from "./race";
 import { openYdls } from "./ydls";
@@ -31,6 +32,7 @@ const openProviderAudio = async (
   mediaUrl: string,
   signal: AbortSignal,
   log?: StreamLog,
+  resolveRaw?: RawLinkResolver,
 ): Promise<ResolvedAudio> => {
   const plans = plansFor(config, provider, mediaUrl);
 
@@ -42,21 +44,28 @@ const openProviderAudio = async (
       id: plan.id,
       start: async (child) => {
         const timeout = AbortSignal.timeout(START_TIMEOUT_MS);
-        const opened =
-          plan.mode === "ydls" && plan.streamer
+        const opened = plan.mode === "raw-link"
+          ? resolveRaw
+            ? await openRawLinkPlan(plan.proxy, resolveRaw, AbortSignal.any([child, timeout]))
+            : await Promise.reject(userError("stream.none"))
+          : plan.mode === "ydls" && plan.streamer
             ? await openYdls(plan.streamer.baseUrl, plan.streamer.headers, plan.mediaUrl, plan.proxy, child, timeout)
             : await openYtDlp(plan.mediaUrl, plan.proxy, child, timeout, config.ytDlpCookies);
 
         if (timeout.aborted && !child.aborted) {
-          opened.cancel();
+          if ("url" in opened) void opened.remove?.();
+          else opened.cancel();
           throw userError("stream.timeout", { detail: "audio was ready only after the start deadline" });
         }
 
         return {
           id: plan.id,
-          stream: opened.stream,
-          cancel: opened.cancel,
-          codec: "m4a",
+          stream: "stream" in opened ? opened.stream : new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } }),
+          cancel: "url" in opened
+            ? () => { void opened.remove?.(); }
+            : opened.cancel,
+          codec: "codec" in opened ? opened.codec : "m4a",
+          audio: "url" in opened ? opened : undefined,
         };
       },
     })),
@@ -68,7 +77,7 @@ const openProviderAudio = async (
     },
   );
 
-  const audio: ResolvedAudio = {
+  const audio: ResolvedAudio = winner.audio ?? {
     url: "pipe:0",
     preview: false,
     decryptionKey: null,
@@ -78,7 +87,7 @@ const openProviderAudio = async (
       winner.cancel();
     },
     body: { stream: winner.stream, cancel: winner.cancel },
-    reopen: (next) => openProviderAudio(config, provider, mediaUrl, next, log),
+    reopen: (next) => openProviderAudio(config, provider, mediaUrl, next, log, resolveRaw),
   };
 
   return audio;

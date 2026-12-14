@@ -1,5 +1,7 @@
 import type { StoredConfig } from "../config/model";
+import type { EffectiveProxy } from "../config/model";
 import type { StreamLog } from "../stream/label";
+import type { ProxyFetch } from "../net/fetch";
 
 type MusicSourceId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
@@ -23,6 +25,12 @@ type AudioBody = {
   cancel: () => void;
 };
 
+type AudioStreamInput = {
+  kind: "hls";
+  headers: Record<string, string>;
+  proxy: EffectiveProxy;
+};
+
 type ResolvedAudio = {
   url: string;
   preview: boolean;
@@ -31,6 +39,8 @@ type ResolvedAudio = {
   route?: string | null;
   remove?: (() => Promise<void>) | null;
   body?: AudioBody | null;
+  streamInput?: AudioStreamInput | null;
+  fetchImpl?: ProxyFetch | null;
   reopen?: ((signal: AbortSignal) => Promise<ResolvedAudio>) | null;
 };
 
@@ -69,6 +79,7 @@ const blankTrack = (
 
 export type {
   AudioBody,
+  AudioStreamInput,
   LoadedTracks,
   MusicSource,
   MusicSourceId,

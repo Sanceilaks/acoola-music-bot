@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import { SpotifyApi } from "@spotify/web-api-ts-sdk";
 import type { Album } from "@spotify/web-api-ts-sdk";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
-import { userError } from "../../i18n/text";
+import { userError, type MessageParams } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxyKey } from "../net/fetch";
 import {
@@ -59,7 +59,7 @@ const explainSpotify = (error: unknown): Error => {
   if (error instanceof Error && "userKey" in error) return error;
 
   const detail = technicalDetail(error);
-  const params = detail ? { detail } : {};
+  const params: MessageParams = detail ? { detail } : {};
   const status = statusOf(error);
 
   if (status === 401 || status === 403) return userError("spotify.forbidden", params);

@@ -16,7 +16,7 @@ const found = (title: string, mediaUrl: string | null = "https://www.youtube.com
   count: 1,
   title,
   mediaUrl,
-  trackId: "track-1",
+    trackId: null,
 });
 
 const connection = async (): Promise<{ ok: boolean; lines: UserText[] }> => ({
@@ -45,7 +45,7 @@ const depsFor = (
   spotifySearch: overrides.spotifySearch ?? (async () => found("Rick Astley", null)),
   soundcloudSearch: overrides.soundcloudSearch ?? (async () => found("Flickermood", "https://soundcloud.com/forss/flickermood")),
   yandexAuth: overrides.yandexAuth ?? (async () => undefined),
-  yandexSearch: overrides.yandexSearch ?? (async () => found("Rick Astley", null)),
+  yandexSearch: overrides.yandexSearch ?? (async () => ({ ...found("Rick Astley", null), trackId: "track-1" })),
   stream:
     overrides.stream ??
     (async () => ({
@@ -184,7 +184,7 @@ describe("provider diagnostics", () => {
       defaultConfig(),
       "spotify",
       depsFor({
-        youtubeSearch: async () => found("", null),
+        spotifySearch: async () => ({ count: 0, title: "", mediaUrl: null, trackId: null }),
         stream: async () => {
           streamed = true;
 

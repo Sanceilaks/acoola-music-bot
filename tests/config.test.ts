@@ -137,6 +137,30 @@ describe("proxy inheritance", () => {
     expect(resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!).kind).toBe("direct");
   });
 
+  test("Raw link inherits dynamically and explicit choices override it", () => {
+    const config = withProxies();
+    const loaded = normalizeConfig(config);
+    expect(loaded.providers.yandex.streaming).toBeNull();
+    expect(plansFor(loaded, "yandex", "")[0]?.proxy).toMatchObject({ kind: "proxy", id: "a" });
+
+    const saved = saveProvider(loaded, {
+      id: "yandex", enabled: true, proxy: "b",
+      streaming: [
+        { mode: "raw-link", proxy: "inherit" },
+        { mode: "raw-link", proxy: "direct" },
+        { mode: "raw-link", proxy: "a" },
+      ],
+    });
+    expect(saved.providers.yandex.streaming?.map((item) => item.proxy)).toEqual(["inherit", "direct", "a"]);
+    expect(plansFor(saved, "yandex", "").map((plan) => plan.proxy.kind === "proxy" ? plan.proxy.id : "direct"))
+      .toEqual(["b", "direct", "a"]);
+
+    saved.providers.yandex.proxy = "inherit";
+    expect(plansFor(saved, "yandex", "")[0]?.proxy).toMatchObject({ kind: "proxy", id: "a" });
+    saved.globalProxy = "direct";
+    expect(plansFor(saved, "yandex", "")[0]?.proxy).toEqual({ kind: "direct" });
+  });
+
   test("YDLS does not inherit the provider or global proxy", () => {
     const config = withProxies();
 
@@ -279,7 +303,7 @@ describe("config migration and secrets", () => {
     ).toThrow(/admin\.headerName/);
   });
 
-  test("socks is stored for local yt-dlp and rejected for metadata and YDLS", () => {
+  test("socks is stored for local yt-dlp and rejected for metadata, Raw link, and YDLS", () => {
     const stored = upsertProxy(defaultConfig(), { name: "socks", url: "socks5://127.0.0.1:1080" });
     const id = stored.proxies[0]!.id;
 
@@ -311,6 +335,10 @@ describe("config migration and secrets", () => {
         streaming: [{ mode: "ydls", proxy: id, streamerId }],
       }),
     ).toThrow(/admin\.proxyTransport/);
+    expect(() => saveProvider(stored, {
+      id: "yandex", enabled: true, proxy: "direct",
+      streaming: [{ mode: "raw-link", proxy: id }],
+    })).toThrow(/admin\.proxyTransport/);
 
     let http = upsertProxy(defaultConfig(), { name: "http", url: "http://127.0.0.1:8080" });
     const httpId = http.proxies[0]!.id;

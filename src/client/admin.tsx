@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
-import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, UsqueStatus } from "../contract";
+import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, UsqueStatus } from "../contract";
 import { parseUserText } from "../i18n/text";
 import { usePluginT } from "./i18n";
 import { callAction } from "./store";
@@ -689,11 +689,10 @@ const SourceCard = ({
           />
         </Block>
       ) : null}
-      {provider.id !== "yandex" ? (
-        <Block
-          title={t("admin.sectionStreaming")}
-          hint={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
-        >
+      <Block
+        title={t("admin.sectionStreaming")}
+        hint={t("admin.streamingHelp")}
+      >
           {streaming === null ? <p className="text-sm text-muted-foreground">{t("admin.defaultStreamingNote")}</p> : null}
           <Button type="button" variant="outline" onClick={() => setStreaming(null)}>
             {t("admin.useDefault")}
@@ -705,22 +704,19 @@ const SourceCard = ({
                 <ChoiceSelect
                   label={t("admin.mode")}
                   value={entry.mode}
-                  options={[
-                    { id: "yt-dlp", label: "yt-dlp" },
-                    { id: "ydls", label: "YDLS" },
-                  ]}
+                  options={provider.streamingModes.map((mode) => ({ id: mode, label: streamingModeLabel(mode, t) }))}
                   onChange={(next) => {
-                    const mode = next === "ydls" ? "ydls" : "yt-dlp";
+                    const mode = provider.streamingModes.find((item) => item === next) ?? provider.defaultStreamingMode;
 
                     setStreaming((current) =>
                       (current ?? []).map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, mode, proxy: mode === "ydls" ? "direct" : item.proxy } : item,
+                        itemIndex === index ? { ...item, mode, proxy: mode === "ydls" ? "direct" : "inherit", streamerId: null } : item,
                       ),
                     );
                   }}
                 />
               </Field>
-              <Field label={t("admin.generalProxy")} hint={t(entry.mode === "ydls" ? "admin.ydlsProxyHint" : "admin.ytdlpProxyHint")}>
+              <Field label={t("admin.generalProxy")} hint={streamingProxyHint(entry.mode, t)}>
                 <ChoiceSelect
                   label={t("admin.generalProxy")}
                   value={entry.proxy}
@@ -772,8 +768,8 @@ const SourceCard = ({
                 ...(current ?? []),
                 {
                   id: `new-${current?.length ?? 0}`,
-                  mode: "yt-dlp",
-                  proxy: "inherit",
+                  mode: provider.defaultStreamingMode,
+                  proxy: provider.defaultStreamingMode === "ydls" ? "direct" : "inherit",
                   streamerId: null,
                   effective: provider.effective,
                 },
@@ -783,7 +779,6 @@ const SourceCard = ({
             {t("admin.add")}
           </Button>
         </Block>
-      ) : null}
       <Button
         type="button"
         onClick={() =>
@@ -800,7 +795,7 @@ const SourceCard = ({
               clearClientSecret: provider.id === "spotify" ? clearSecret : undefined,
               refreshToken: provider.id === "spotify" ? refresh : undefined,
               clearRefreshToken: provider.id === "spotify" ? clearRefresh : undefined,
-              streaming: provider.id === "yandex" ? undefined : streaming,
+              streaming,
             }),
           )
         }
@@ -813,6 +808,20 @@ const SourceCard = ({
 
 const providerLabel = (id: MusicSourceId): string =>
   `provider.${id}`;
+
+const streamingModeLabel = (mode: PublicStreaming["mode"], t: ReturnType<typeof usePluginT>): string => {
+  if (mode === "raw-link") return t("admin.modeRawLink");
+  if (mode === "ydls") return "YDLS";
+
+  return "yt-dlp";
+};
+
+const streamingProxyHint = (mode: PublicStreaming["mode"], t: ReturnType<typeof usePluginT>): string => {
+  if (mode === "raw-link") return t("admin.rawProxyHint");
+  if (mode === "ydls") return t("admin.ydlsProxyHint");
+
+  return t("admin.ytdlpProxyHint");
+};
 
 const SourcesTab = () => {
   const { config, error, run, t } = useAdminConfig();

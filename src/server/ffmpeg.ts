@@ -3,10 +3,11 @@ import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { describeError, userError } from "../i18n/text";
+import type { EffectiveProxy } from "./config/model";
 import { directFetch, type ProxyFetch } from "./net/fetch";
 import { assertYandexFileUrl, createTrackDecipher, decryptTrack, downloadTrackBytes } from "./decrypt";
 import { getFfmpegBinaryPath } from "./paths";
-import type { AudioBody } from "./sources/types";
+import type { AudioBody, AudioStreamInput } from "./sources/types";
 
 type TSpawnedStreamProcess = {
   ffmpeg: ReturnType<typeof Bun.spawn>;
@@ -26,6 +27,7 @@ type TMusicOptions = {
   bitrate?: string;
   fetchImpl?: ProxyFetch;
   body?: AudioBody | null;
+  streamInput?: AudioStreamInput | null;
   log: (...messages: unknown[]) => void;
   error: (...messages: unknown[]) => void;
   debug: (...messages: unknown[]) => void;
@@ -182,6 +184,30 @@ const writeChunk = async (
   await stdin.flush();
 };
 
+const rawHeaders = (headers: Record<string, string> | undefined): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(headers ?? {}).filter(([name, value]) =>
+      /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) &&
+      !["host", "content-length", "connection", "transfer-encoding", "keep-alive", "upgrade"].includes(name.toLowerCase()) &&
+      !/[\r\n]/.test(value) &&
+      value.length <= 4096,
+    ),
+  );
+
+const proxyEnvironment = (proxy: EffectiveProxy): NodeJS.ProcessEnv => {
+  const environment: NodeJS.ProcessEnv = { ...process.env };
+  const names = ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "no_proxy", "NO_PROXY"];
+
+  for (const name of names) delete environment[name];
+  if (proxy.kind !== "proxy") return environment;
+
+  for (const name of ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) {
+    environment[name] = proxy.endpoint;
+  }
+
+  return environment;
+};
+
 const pumpDecryptedAudio = async (
   url: string,
   key: string,
@@ -306,6 +332,7 @@ const spawnMusicStream = async (
   const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
   const seeking = seekSeconds >= 0.05;
   const pipedBody = options.body ?? null;
+  const rawHls = options.streamInput?.kind === "hls";
   const containerNeedsFile =
     decrypting && !pipedBody && (/mp4/i.test(options.codec ?? "") || seeking);
   const abort = new AbortController();
@@ -334,19 +361,22 @@ const spawnMusicStream = async (
     input = file.filePath;
     removeFile = file.remove;
     options.debug("Decrypted encraw audio to a temp file", options.codec ?? "");
-  } else if (decrypting || pipedBody || options.sourceUrl.startsWith("https://")) {
+  } else if (!rawHls && (decrypting || pipedBody || options.sourceUrl.startsWith("https://"))) {
     input = "pipe:0";
     stdinMode = "pipe";
     options.debug("Streaming audio into FFmpeg", options.codec ?? "");
   }
 
   const fileInput = !input.startsWith("pipe:");
+  const hlsHeaders = rawHls ? rawHeaders(options.streamInput?.headers) : {};
+  const headerText = Object.entries(hlsHeaders).map(([name, value]) => `${name}: ${value}\r\n`).join("");
   const ffmpegArgs = [
     "-hide_banner",
     "-nostats",
     "-loglevel",
     "level+warning",
     ...(fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
+    ...(rawHls && headerText ? ["-headers", headerText] : []),
     "-re",
     "-readrate_initial_burst",
     "0",
@@ -387,6 +417,7 @@ const spawnMusicStream = async (
       stdout: "ignore",
       stderr: "pipe",
       stdin: stdinMode,
+      env: rawHls ? proxyEnvironment(options.streamInput!.proxy) : undefined,
     });
   } catch (error) {
     stop();

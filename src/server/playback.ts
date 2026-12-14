@@ -121,11 +121,11 @@ const startMusicStream = async (
       audioAbort.abort();
     }
   }, 40);
-  const request =
+  const metadataRequest =
     track.sourceId === "yandex"
       ? createFetch(resolveMetadataProxy(options.config, "yandex"))
       : directFetch;
-
+  let request = metadataRequest;
   let opened: ResolvedAudio | null = null;
 
   try {
@@ -134,12 +134,14 @@ const startMusicStream = async (
     });
 
     opened = audio;
+    request = audio.fetchImpl ?? metadataRequest;
     state.preparedAudio = {
       url: audio.url,
       decryptionKey: audio.decryptionKey,
       codec: audio.codec,
       remove: audio.remove ?? null,
       body: audio.body ?? null,
+      streamInput: audio.streamInput ?? null,
       fetchImpl: request,
       reopen: audio.reopen ?? null,
     };
@@ -227,6 +229,7 @@ const startMusicStream = async (
       bitrate: options.bitrate,
       fetchImpl: request,
       body: audio.body ?? null,
+      streamInput: audio.streamInput ?? null,
       log: ctx.logger.log,
       error: ctx.logger.error,
       debug: ctx.logger.debug,
@@ -456,6 +459,7 @@ const seekMusicStream = async (
   let decryptionKey = audio.decryptionKey;
   let codec = audio.codec;
   let body: PreparedAudio["body"] = null;
+  let streamInput: PreparedAudio["streamInput"] = null;
   const fetchImpl = audio.fetchImpl ?? directFetch;
 
   try {
@@ -466,6 +470,7 @@ const seekMusicStream = async (
       decryptionKey = next.decryptionKey;
       codec = next.codec;
       body = next.body ?? null;
+      streamInput = next.streamInput ?? null;
 
       if (next.route) ctx.logger.log(`Playback continued with ${next.route}`);
       state.preparedAudio = {
@@ -475,6 +480,7 @@ const seekMusicStream = async (
         codec: next.codec,
         body: next.body ?? null,
         remove: next.remove ?? null,
+      streamInput: next.streamInput ?? null,
         reopen: next.reopen ?? null,
       };
     } else if (audio.body) {
@@ -494,6 +500,7 @@ const seekMusicStream = async (
       bitrate: options.bitrate,
       fetchImpl,
       body,
+      streamInput,
       log: ctx.logger.log,
       error: ctx.logger.error,
       debug: ctx.logger.debug,
