@@ -1,12 +1,14 @@
 import { userError, userKey } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
 import { isDeadline } from "./deadline";
+import type { ResolvedAudio } from "../sources/types";
 
 type AudioWin = {
   id: string;
   stream: ReadableStream<Uint8Array>;
   cancel: () => void;
   codec: string | null;
+  audio?: ResolvedAudio;
 };
 
 type AudioCandidate = {

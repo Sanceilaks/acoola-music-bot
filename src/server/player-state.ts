@@ -8,7 +8,7 @@ import type {
 import type { PlayerQueueEntry, PlayerStateSnapshot, UserText } from "../contract";
 import type { TSpawnedStreamProcess } from "./ffmpeg";
 import type { ProxyFetch } from "./net/fetch";
-import type { AudioBody, PlayableTrack, ResolvedAudio } from "./sources/types";
+import type { AudioBody, AudioStreamInput, PlayableTrack, ResolvedAudio } from "./sources/types";
 import { artworkUrlForTrack } from "./artwork";
 import { getConfig } from "./config/runtime";
 
@@ -53,6 +53,7 @@ type PreparedAudio = {
   codec: string | null;
   remove: (() => Promise<void>) | null;
   body: AudioBody | null;
+  streamInput: AudioStreamInput | null;
   fetchImpl: ProxyFetch | null;
   reopen: ResolvedAudio["reopen"];
 };

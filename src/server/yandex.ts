@@ -511,9 +511,11 @@ const fetchDownloadXml = async (
   infoUrl: string,
   token: string,
   fetchImpl: ProxyFetch = directFetch,
+  signal?: AbortSignal,
 ): Promise<string> => {
   const url = assertYandexUrl(infoUrl);
   const response = await fetchImpl(url, {
+    signal,
     headers: {
       Accept: "application/xml, text/xml, */*",
       Authorization: `OAuth ${token}`,
@@ -532,6 +534,7 @@ const resolveDownloadInfoAudio = async (
   token: string,
   trackId: string,
   fetchImpl: ProxyFetch = directFetch,
+  signal?: AbortSignal,
 ): Promise<ResolvedAudio> => {
   let variants: readonly DownloadInfo[];
 
@@ -557,7 +560,7 @@ const resolveDownloadInfoAudio = async (
     };
   }
 
-  const xml = await fetchDownloadXml(infoUrl, token, fetchImpl);
+  const xml = await fetchDownloadXml(infoUrl, token, fetchImpl, signal);
 
   return {
     url: buildMp3Url(xml),
@@ -578,9 +581,10 @@ const resolveAudioUrl = async (
   token: string,
   trackId: string,
   fetchImpl: ProxyFetch = directFetch,
+  signal?: AbortSignal,
 ): Promise<ResolvedAudio> => {
   try {
-    const file = await fetchTrackFile(token, trackId, fetchImpl);
+    const file = await fetchTrackFile(token, trackId, fetchImpl, signal);
 
     return {
       url: file.url,
@@ -592,7 +596,7 @@ const resolveAudioUrl = async (
     if (hostViolation(fileError)) throw fileError;
 
     try {
-      return await resolveDownloadInfoAudio(client, token, trackId, fetchImpl);
+      return await resolveDownloadInfoAudio(client, token, trackId, fetchImpl, signal);
     } catch (downloadError) {
       if (
         fileError instanceof Error &&

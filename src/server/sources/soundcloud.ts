@@ -5,6 +5,7 @@ import { userError } from "../../i18n/text";
 import { createFetch, type ProxyFetch } from "../net/fetch";
 import { openProviderAudio } from "../stream/deliver";
 import { childEnv } from "../stream/ytdlp";
+import { resolveYtDlpAudio } from "../stream/ytdlp";
 import { createCookieFile } from "../stream/cookies";
 import { getYtDlpExecutable } from "../paths";
 import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack } from "./types";
@@ -269,7 +270,9 @@ const soundcloudSource: MusicSource = {
     if (!runtime.config.providers.soundcloud.enabled) throw userError("source.disabled");
     if (!track.canonicalUrl || !claimsSoundCloud(track.canonicalUrl)) throw userError("track.linkMissing");
 
-    return openProviderAudio(runtime.config, "soundcloud", track.canonicalUrl, signal, log);
+    return openProviderAudio(runtime.config, "soundcloud", track.canonicalUrl, signal, log, (proxy, child) =>
+      resolveYtDlpAudio(track.canonicalUrl!, proxy, child, undefined, runtime.config.ytDlpCookies),
+    );
   },
 };
 

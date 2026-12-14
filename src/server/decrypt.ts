@@ -141,6 +141,7 @@ const requestFileInfo = (
   trackId: string,
   transport: string,
   fetchImpl: ProxyFetch = directFetch,
+  signal?: AbortSignal,
 ): Promise<Response> => {
   const sign = getFileInfoSign(trackId, FILE_QUALITY, FILE_CODECS, transport);
   const url = new URL("/get-file-info", "https://api.music.yandex.net");
@@ -153,6 +154,7 @@ const requestFileInfo = (
   url.searchParams.set("sign", sign.value);
 
   return fetchImpl(url, {
+    signal,
     headers: {
       Accept: "application/json",
       Authorization: `OAuth ${token}`,
@@ -173,8 +175,9 @@ const fetchTrackFile = async (
   token: string,
   trackId: string,
   fetchImpl: ProxyFetch = directFetch,
+  signal?: AbortSignal,
 ): Promise<TrackFile> => {
-  const encraw = await requestFileInfo(token, trackId, "encraw", fetchImpl);
+  const encraw = await requestFileInfo(token, trackId, "encraw", fetchImpl, signal);
 
   if (encraw.ok) {
     return parseFileInfo(await readJson(encraw));
@@ -184,7 +187,7 @@ const fetchTrackFile = async (
     throw userError("audio.fileHttp", { status: encraw.status });
   }
 
-  const raw = await requestFileInfo(token, trackId, "raw", fetchImpl);
+  const raw = await requestFileInfo(token, trackId, "raw", fetchImpl, signal);
 
   if (raw.status === 401 || raw.status === 403) {
     throw userError("auth.rejected");

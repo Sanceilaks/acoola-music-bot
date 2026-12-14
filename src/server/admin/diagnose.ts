@@ -13,8 +13,9 @@ import { createFetch, proxiedFetch } from "../net/fetch";
 import { searchSongItems } from "../sources/youtube";
 import { spotifyClient } from "../sources/spotify";
 import { soundcloudSource } from "../sources/soundcloud";
-import { assertYandexUrl, createClient, resolveAudioUrl, searchTrack } from "../yandex";
-import { openProviderAudio } from "../stream/deliver";
+import { createClient, searchTrack } from "../yandex";
+import { blankTrack, type PlayableTrack } from "../sources/types";
+import { openTrackAudio } from "../sources/registry";
 import { parseExitIp } from "./checks";
 
 const SAMPLE_QUERY = "never gonna give you up";
@@ -126,7 +127,7 @@ const failureLines = (error: unknown, provider: MusicProviderId): UserText[] => 
 const routeLine = (proxy: EffectiveProxy): UserText =>
   proxy.kind === "direct" ? text("diag.viaDirect") : text("diag.viaProxy", { name: proxy.name });
 
-const entryLine = (config: StoredConfig, provider: "youtube" | "spotify" | "soundcloud", plan: StreamingPlan): UserText => {
+const entryLine = (config: StoredConfig, provider: MusicProviderId, plan: StreamingPlan): UserText => {
   const saved = config.providers[provider].streaming?.find((entry) => entry.id === plan.id) ?? null;
   const streamer = saved?.streamerId
     ? config.streamers.find((item) => item.id === saved.streamerId)
@@ -139,6 +140,12 @@ const entryLine = (config: StoredConfig, provider: "youtube" | "spotify" | "soun
     return proxy
       ? text("diag.entryYdlsProxy", { name, proxy })
       : text("diag.entryYdlsDirect", { name });
+  }
+
+  if (plan.mode === "raw-link") {
+    return proxy
+      ? text("diag.entryRawProxy", { proxy })
+      : text("diag.entryRawDirect");
   }
 
   return proxy ? text("diag.entryYtdlpProxy", { proxy }) : text("diag.entryYtdlpDirect");
@@ -298,46 +305,26 @@ const liveDeps = (): DiagnosticDeps => ({
     return { count: 1, title: track.label, mediaUrl: null, trackId: track.trackId };
   },
   stream: async (config, provider, found) => {
-    if (provider === "yandex") {
-      const token = config.providers.yandex.token.trim();
+    if (!found.mediaUrl && !found.trackId) throw userError("diag.skippedNoMedia");
 
-      if (!token || !found.trackId) throw userError("diag.skippedNoMedia");
-
-      const fetchImpl = createFetch(resolveMetadataProxy(config, "yandex"));
-      const audio = await resolveAudioUrl(createClient(token, fetchImpl), token, found.trackId, fetchImpl);
-
-      assertYandexUrl(audio.url);
-
-      const response = await fetchImpl(audio.url, {
-        signal: AbortSignal.timeout(15_000),
-        headers: { Accept: "*/*" },
-      });
-
-      assertYandexUrl(response.url || audio.url);
-
-      try {
-        if (!response.ok || !response.body) throw userError("audio.downloadHttp", { status: response.status });
-
-        const bytes = await readFor(response.body, STREAM_SAMPLE_MS);
-
-        if (bytes <= 0) throw userError("diag.streamEmpty");
-
-        return { ok: true, lines: [text("diag.yandexStopped")] };
-      } finally {
-        await response.body?.cancel().catch(() => undefined);
-      }
-    }
-
-    if (!found.mediaUrl) throw userError("diag.skippedNoMedia");
-
-    const audio = await openProviderAudio(
-      config,
-      provider,
-      found.mediaUrl,
+    const playable: PlayableTrack = blankTrack({
+      sourceId: provider,
+      trackId: found.trackId ?? "diagnostic",
+      label: found.title,
+      coverUrl: null,
+      durationSeconds: null,
+      source: "search",
+      canonicalUrl: found.mediaUrl,
+    });
+    const audio = await openTrackAudio(
+      playable,
+      { config, bitrate: config.bitrate },
       AbortSignal.timeout(20_000),
     );
 
     try {
+      if (!audio.body && audio.streamInput) return { ok: true, lines: [text("diag.streamStopped")] };
+
       const bytes = audio.body ? await readFor(audio.body.stream, STREAM_SAMPLE_MS) : 0;
 
       if (bytes <= 0) throw userError("diag.streamEmpty");
@@ -389,27 +376,11 @@ const streamStep = async (
   playable: Found,
   deps: DiagnosticDeps,
 ): Promise<DiagnosticStep> => {
-  if (provider === "yandex") {
-    if (!playable.trackId) {
-      return { ok: false, title: text("diag.step.stream"), lines: [text("diag.skippedNoMedia")] };
-    }
-
-    const route = routeLine(resolveMetadataProxy(config, "yandex"));
-
-    try {
-      const outcome = await deps.stream(config, provider, playable);
-
-      return { ok: outcome.ok, title: text("diag.step.stream"), lines: [route, ...outcome.lines] };
-    } catch (error) {
-      return { ok: false, title: text("diag.step.stream"), lines: [route, ...failureLines(error, provider)] };
-    }
-  }
-
-  if (!playable.mediaUrl) {
+  if (!playable.mediaUrl && !playable.trackId) {
     return { ok: false, title: text("diag.step.stream"), lines: [text("diag.skippedNoMedia")] };
   }
 
-  const plans = plansFor(config, provider, playable.mediaUrl);
+  const plans = plansFor(config, provider, playable.mediaUrl ?? "");
   const described = plans.map((plan) => entryLine(config, provider, plan));
 
   if (plans.length === 0) {
@@ -528,14 +499,16 @@ const runDiagnostic = async (
   const steps: DiagnosticStep[] = [];
   let mediaUrl: string | null = null;
   let trackId: string | null = null;
+  let apiOk = true;
 
   for (const step of diagnosticSteps(provider, config.providers[provider].enabled)) {
     const result = await runDiagnosticStep(config, provider, step, { mediaUrl, trackId }, deps);
 
     steps.push(result.step);
 
-    if (result.mediaUrl) mediaUrl = result.mediaUrl;
-    if (result.trackId) trackId = result.trackId;
+    if (step === "api") apiOk = result.step.ok;
+    if (result.mediaUrl && (step !== "match" || apiOk)) mediaUrl = result.mediaUrl;
+    if (result.trackId && (step !== "match" || apiOk)) trackId = result.trackId;
   }
 
   return { ok: steps.every((item) => item.ok), steps };

@@ -21,6 +21,12 @@ describe("failure logs", () => {
     ).toBe("YDLS streaming.oljk.ru directly");
     expect(
       streamingOptionLabel({
+        mode: "raw-link",
+        proxy: { kind: "direct" },
+      }),
+    ).toBe("Raw link directly");
+    expect(
+      streamingOptionLabel({
         mode: "yt-dlp",
         proxy: {
           kind: "proxy",

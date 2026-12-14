@@ -19,7 +19,7 @@ const routeLabel = (name: string, proxy: EffectiveProxy): string =>
   proxy.kind === "direct" ? `${name} directly` : `${name} through proxy ${proxy.name}`;
 
 const streamingOptionLabel = (plan: {
-  mode: "yt-dlp" | "ydls";
+  mode: "yt-dlp" | "ydls" | "raw-link";
   proxy: EffectiveProxy;
   streamerName?: string | null;
 }): string => {
@@ -28,6 +28,8 @@ const streamingOptionLabel = (plan: {
 
     return routeLabel(`YDLS ${name}`, plan.proxy);
   }
+
+  if (plan.mode === "raw-link") return routeLabel("Raw link", plan.proxy);
 
   return routeLabel("Local yt-dlp", plan.proxy);
 };

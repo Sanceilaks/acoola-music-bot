@@ -1,4 +1,6 @@
-type MusicSourceId = "youtube" | "spotify" | "soundcloud" | "yandex";
+import type { MusicProviderId, StreamMode } from "./streaming";
+
+type MusicSourceId = MusicProviderId;
 
 type PlayerQueueEntry = {
   position: number;
@@ -52,9 +54,9 @@ type PublicEffective =
 
 type PublicArtworkEffective = PublicEffective | { kind: "disabled" };
 
-type PublicStreaming = {
+export type PublicStreaming = {
   id: string;
-  mode: "yt-dlp" | "ydls";
+  mode: StreamMode;
   proxy: ProxyRef;
   streamerId: string | null;
   effective: PublicEffective;
@@ -71,6 +73,8 @@ type PublicProvider = {
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
+  streamingModes: StreamMode[];
+  defaultStreamingMode: StreamMode;
   streaming: PublicStreaming[] | null;
   defaultStreaming: boolean;
 };
@@ -228,7 +232,7 @@ type TSharkord = {
         clearRefreshToken?: boolean;
         streaming?: {
           id?: string;
-          mode: "yt-dlp" | "ydls";
+          mode: StreamMode;
           proxy: ProxyRef;
           streamerId?: string | null;
         }[] | null;

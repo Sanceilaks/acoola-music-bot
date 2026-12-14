@@ -141,7 +141,7 @@ printf '%s' '{"id":"293","title":"Flickermood","webpage_url":"https://soundcloud
     const url = track.webpage_url;
 
     expect(publicConfig(config).providers.map((provider) => provider.id)).toContain("soundcloud");
-    expect(plansFor(config, "soundcloud", url)).toMatchObject([{ mode: "yt-dlp", mediaUrl: url }]);
+    expect(plansFor(config, "soundcloud", url)).toMatchObject([{ mode: "raw-link", mediaUrl: url }]);
   });
 
   test("keeps metadata proxy and local or YDLS streaming routes separate", () => {

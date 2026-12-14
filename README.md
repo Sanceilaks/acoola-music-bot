@@ -25,7 +25,7 @@ Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS
 - **General.** Opus bitrate, default `128k`. The Proxy section has independent Metadata Proxy (default Direct) and Artwork Proxy (default Disabled) selectors. The optional Usque section appears here after it is installed.
 - **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
 - **YDLS.** Named YDLS-compatible servers. The base URL may include a path prefix. YDLS itself has no authentication. Each server can have several custom request headers when the deployment requires them. Header values are write-only. No hostname is built in.
-- **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube, Spotify, and SoundCloud have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
+- **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. Every provider has a list of streaming entries. Yandex is Raw link only. SoundCloud defaults to Raw link and can also use local yt-dlp and YDLS. YouTube and Spotify default to local yt-dlp and can also use YDLS. A YDLS entry also picks a server from the YDLS tab.
 
 ## Optional Usque (Cloudflare WARP)
 
@@ -39,7 +39,7 @@ The section shows installed version, local registration, process state, and the 
 
 **Add WARP to Proxies** creates or synchronizes one managed entry named `WARP` using the local endpoint and authentication; duplicate names are rejected case-insensitively. Ordinary proxy-reference rules still protect it. **Uninstall** first removes the managed WARP proxy through those same safeguards, stops the process, and deletes the binary. It keeps the local WARP registration and its credentials unless Unregister was used separately.
 
-An empty streaming list is not implied. If the list has never been saved, YouTube, Spotify, and SoundCloud use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
+An empty streaming list is not implied. If the list has never been saved, the provider uses one default entry: Raw link directly for Yandex and SoundCloud, or local yt-dlp with the inherited proxy for YouTube and Spotify. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
 
 Streaming entries run at the same time. The first one that produces real audio wins, and the others are cancelled. A successful HTTP status or a spawned process is not enough. HTML, JSON, and empty bodies lose. Skip, stop, seek, and unload cancel the race. One track never opens two RTP streams.
 
@@ -55,11 +55,11 @@ Local yt-dlp:
 
 `streaming proxy → provider proxy → global proxy → direct`
 
-Remote YDLS:
+Remote YDLS and Raw link:
 
 `streaming proxy → direct`
 
-YDLS does not inherit the provider or global proxy. The value Direct always means direct, including for Yandex when the global proxy is something else. A missing proxy id is rejected.
+YDLS and Raw link do not inherit the provider or global proxy. Direct always means direct. A missing proxy id is rejected. Existing Yandex installations keep the same effective audio route when their old settings are migrated to Raw link.
 
 Artwork uses its own settings: `source artwork proxy → global artwork proxy`. Disabled returns the original CDN URL for the client to fetch. Direct and a selected HTTP or HTTPS proxy return an opaque URL on Sharkord's plugin HTTP route for both the player thumbnail and External Stream banner. Direct fetches on the server with no upstream proxy. Artwork never inherits the metadata proxy. The default global setting is Disabled, and every source defaults to Inherit, so existing installations keep their current behavior. A referenced artwork proxy cannot be deleted.
 
