@@ -47,6 +47,9 @@ const PROVIDERS: readonly ProviderAccent[] = [
 const providerById = (id: string | null | undefined): ProviderAccent =>
   PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[3]!;
 
+const isProviderId = (id: string | null | undefined): id is MusicSourceId =>
+  PROVIDERS.some((provider) => provider.id === id);
+
 const washOf = (accent: string): string => {
   const value = Number.parseInt(accent.slice(1), 16);
   const channel = (shift: number): string =>
@@ -73,5 +76,5 @@ const accentVars = (
   };
 };
 
-export { PROVIDERS, accentVars, providerById };
+export { PROVIDERS, accentVars, isProviderId, providerById };
 export type { ProviderAccent };

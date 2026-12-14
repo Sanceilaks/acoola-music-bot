@@ -10,7 +10,7 @@ import { Queue } from "./queue";
 import { UserPreferences } from "./user-settings";
 import { useUserName } from "./store";
 import { panelStyle } from "./styles";
-import { PROVIDERS, accentVars, providerById } from "./providers";
+import { PROVIDERS, accentVars, isProviderId, providerById } from "./providers";
 import { formatDuration, usePlayer } from "./use-player";
 
 
@@ -307,10 +307,20 @@ const Player = memo(() => {
   const [open, setOpen] = useState(false);
   const controller = usePlayer();
 
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+
+    const currentProvider = controller.player.currentProvider;
+
+    if (next && isProviderId(currentProvider)) {
+      controller.setSource(currentProvider);
+    }
+  };
+
   if (controller.isDisconnected) return null;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <Tooltip content={t("player.open")}>
         <PopoverTrigger asChild>
           <Button
