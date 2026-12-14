@@ -1,4 +1,10 @@
-# Sharkord music bot
+# Acoola Music Bot
+
+**Multi-source music playback for Sharkord voice channels.**
+
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-242424?style=flat-square&logo=bun&logoColor=white)](https://bun.sh/) [![Sharkord SDK v2](https://img.shields.io/badge/Sharkord-SDK%20v2-5865F2?style=flat-square)](https://sharkord.com/) [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?style=flat-square&logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
+
+[Install](#install) · [Providers](#providers) · [Administration](#administration) · [Player](#player) · [Development](#development)
 
 > [!WARNING]
 > This project is slopware. No line of it, including this warning, was written by a human.
@@ -8,6 +14,19 @@ A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex M
 Yandex Music uses `ya-music-api-ts-lib` and the existing native download and decryption path. YouTube and YouTube Music metadata use `youtubei.js`. Spotify metadata uses `@spotify/web-api-ts-sdk` with client credentials. SoundCloud metadata uses local yt-dlp without an API key or SoundCloud SDK. Audio for YouTube, Spotify, and SoundCloud is either local yt-dlp or a YDLS-compatible HTTP server. Yandex is never sent through yt-dlp or YDLS.
 
 There is no separate music backend. Configuration lives in Sharkord plugin storage and is edited from the plugin's General, Sources, Proxies, and YDLS tabs.
+
+## At a glance
+
+| Source | Search & metadata | Audio path |
+| --- | --- | --- |
+| YouTube / YouTube Music | youtubei.js | Local yt-dlp or YDLS |
+| Spotify | Spotify Web API | YouTube Music match; no native Spotify audio |
+| SoundCloud | Local yt-dlp | Raw link, local yt-dlp or YDLS |
+| Yandex Music | ya-music-api-ts-lib | Native Raw link |
+
+The plugin includes a per-channel queue, playback controls, independent metadata and artwork proxy settings, concurrent streaming candidates, optional Usque/WARP integration, and English/Russian localization.
+
+For a new installation, start with [Install](#install) and [Development](#development) for the Sharkord SDK links, then configure the sources you want to enable in the plugin settings.
 
 ## Providers
 
@@ -85,6 +104,8 @@ Paste the `access_token` value only. Without Yandex Plus the API often returns a
 `tests/library-hosts.test.ts` checks the installed package.
 
 ## Install
+
+This repository provides source code. Install Bun, run `bun install`, and link the Sharkord SDK packages as described in [Development](#development). Run `bun run build` after linking them.
 
 Build the plugin and put the `yandex-music-bot` directory in Sharkord's plugin directory, usually `~/.config/sharkord/plugins`. See [Data Dir](https://sharkord.com/docs/data-dir).
 
