@@ -293,7 +293,7 @@
   "usque.connected": "WARP connectivity confirmed.",
   "usque.notConnected": "WARP connectivity could not be confirmed.",
   "usque.notInstalled": "Install Usque from Commands first.",
-  "usque.installHint": "Use Install / Update Usque in Commands to install or update the binary.",
+  "usque.installHint": "Use update-usque in Commands to install or update the binary.",
   "usque.alreadyRegistered": "A local WARP registration already exists.",
   "usque.registerFailed": "WARP device registration failed.",
   "usque.registered": "WARP device registered locally.",

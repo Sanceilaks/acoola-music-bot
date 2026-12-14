@@ -293,7 +293,7 @@
   "usque.connected": "Подключение через WARP подтверждено.",
   "usque.notConnected": "Не удалось подтвердить подключение через WARP.",
   "usque.notInstalled": "Сначала установите Usque в разделе Commands.",
-  "usque.installHint": "Используйте Install / Update Usque в разделе Commands, чтобы установить или обновить бинарник.",
+  "usque.installHint": "Используйте update-usque в разделе Commands, чтобы установить или обновить бинарник.",
   "usque.alreadyRegistered": "Локальная регистрация WARP уже существует.",
   "usque.registerFailed": "Не удалось зарегистрировать устройство WARP.",
   "usque.registered": "Устройство WARP зарегистрировано локально.",

@@ -273,7 +273,7 @@ type TSharkord = {
       args: void;
       response: string;
     };
-    "install-update-usque": { args: void; response: string };
+    "update-usque": { args: void; response: string };
   };
   push: {
     channelId: number;

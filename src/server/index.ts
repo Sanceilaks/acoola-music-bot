@@ -122,8 +122,8 @@ const onLoad = async (ctx: TMusicContext) => {
     },
   });
   ctx.commands.register({
-    name: "install-update-usque",
-    description: "Installs or updates Usque from its verified GitHub release. Run from server Commands.",
+    name: "update-usque",
+    description: "Downloads the latest Usque build. Run from the server Commands dialog.",
     requires: Permission.MANAGE_PLUGINS,
     ephemeral: true,
     executes: async (invoker) => {

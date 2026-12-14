@@ -29,7 +29,7 @@ Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS
 
 ## Optional Usque (Cloudflare WARP)
 
-The optional Usque section is in **General**. Before installation it shows the current status and points to the native `install-update-usque` command in Commands.
+The optional Usque section is in **General**. Before installation it shows the current status and points to the native `update-usque` command in Commands.
 
 The Commands button downloads an architecture-specific release ZIP from [usque](https://github.com/Diniboy1123/usque), verifies its SHA-256 checksum, and replaces the binary under plugin data. **Register** runs Usque's `register --accept-tos`; this accepts Cloudflare's terms and creates a local WARP device. The private key and access token stay in plugin data and are never sent to the admin client. **Unregister** removes only those local credentials. Usque 5.0 has no plugin-accessible command that revokes the remote WARP device; remove it separately if device revocation is required.
 
