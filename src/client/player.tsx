@@ -7,6 +7,7 @@ import { godGifUrl, yandexIconUrl } from "./assets/credit-assets";
 import { usePluginT } from "./i18n";
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from "./icons";
 import { Queue } from "./queue";
+import { providerForLink } from "./link-provider";
 import { UserPreferences } from "./user-settings";
 import { useUserName } from "./store";
 import { panelStyle } from "./styles";
@@ -82,6 +83,14 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
     setQuery("");
   };
 
+  const changeQuery = (next: string) => {
+    setQuery(next);
+
+    const provider = providerForLink(next);
+
+    if (provider && controller.availability[provider]) controller.setSource(provider);
+  };
+
   const parsedError = error ? parseUserText(error) : null;
   const errorText = parsedError
     ? t(parsedError.key, parsedError.params ?? {})
@@ -127,7 +136,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
             placeholder={t(selected.searchKey)}
             aria-label={t("player.searchLabel")}
             disabled={!can.play}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => changeQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;
 
