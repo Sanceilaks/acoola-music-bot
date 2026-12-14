@@ -19,7 +19,10 @@ const getFfmpegBinaryPath = (): string =>
 const getYtDlpBinaryPath = (): string =>
   path.join(getBinDir(), process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
 
+const getUsqueBinaryPath = (): string =>
+  path.join(getBinDir(), process.platform === "win32" ? "usque.exe" : "usque");
+
 const getYtDlpExecutable = (): string =>
   process.env.YT_DLP_BIN?.trim() || (dataDir && existsSync(getYtDlpBinaryPath()) ? getYtDlpBinaryPath() : "yt-dlp");
 
-export { getBinDir, getDataDir, getDownloadDir, getFfmpegBinaryPath, getYtDlpBinaryPath, getYtDlpExecutable, setDataDir };
+export { getBinDir, getDataDir, getDownloadDir, getFfmpegBinaryPath, getYtDlpBinaryPath, getUsqueBinaryPath, getYtDlpExecutable, setDataDir };

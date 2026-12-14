@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
-import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider } from "../contract";
+import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, UsqueStatus } from "../contract";
 import { parseUserText } from "../i18n/text";
 import { usePluginT } from "./i18n";
 import { callAction } from "./store";
@@ -99,20 +99,22 @@ const useAdminConfig = () => {
     reload();
   }, []);
 
-  const run = async (work: () => Promise<{ config: PublicConfig }>) => {
+  const run = async <T extends { config: PublicConfig }>(work: () => Promise<T>): Promise<T | null> => {
     try {
       const result = await work();
 
       setConfig(result.config);
       setError("");
+      return result;
     } catch (reason) {
       const parsed = parseUserText(messageOf(reason));
 
       setError(parsed ? t(parsed.key, parsed.params ?? {}) : t("error.generic"));
+      return null;
     }
   };
 
-  return { config, error, run, t };
+  return { config, error, reload, run, t };
 };
 
 const TestControl = ({
@@ -191,6 +193,7 @@ const ChoiceSelect = ({
   placeholder,
   options,
   onChange,
+  disabled,
 }: {
   id?: string;
   label: string;
@@ -198,8 +201,9 @@ const ChoiceSelect = ({
   placeholder?: string;
   options: { id: string; label: string }[];
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) => (
-  <Select value={value || undefined} onValueChange={onChange}>
+  <Select value={value || undefined} onValueChange={onChange} disabled={disabled}>
     <SelectTrigger id={id} aria-label={label} className="w-full">
       <SelectValue placeholder={placeholder} />
     </SelectTrigger>
@@ -301,6 +305,7 @@ const GeneralTab = () => {
       >
         {t("admin.save")}
       </Button>
+      <UsqueSection />
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -380,7 +385,7 @@ const StreamerCard = ({
   run,
 }: {
   streamer: PublicConfig["streamers"][number];
-  run: (work: () => Promise<{ config: PublicConfig }>) => Promise<void>;
+  run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
 }) => {
   const t = usePluginT();
   const [headerName, setHeaderName] = useState("");
@@ -575,7 +580,7 @@ const SourceCard = ({
 }: {
   provider: PublicProvider;
   config: PublicConfig;
-  run: (work: () => Promise<{ config: PublicConfig }>) => Promise<void>;
+  run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
 }) => {
   const t = usePluginT();
   const [enabled, setEnabled] = useState(provider.enabled);
@@ -1016,6 +1021,180 @@ const DiagnosticTab = () => {
       </SettingsSection>
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
+  );
+};
+
+const UsqueSection = () => {
+  const { config, error, reload, run, t } = useAdminConfig();
+  const [status, setStatus] = useState<UsqueStatus | null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const [proxyType, setProxyType] = useState<"http" | "socks5">("http");
+  const [mode, setMode] = useState<"standard" | "l4">("standard");
+  const [transport, setTransport] = useState<"h3" | "h2">("h3");
+  const [sni, setSni] = useState("");
+  const [endpointAddress, setEndpointAddress] = useState("");
+  const [endpointPort, setEndpointPort] = useState("");
+  const [listenPort, setListenPort] = useState("");
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+
+  const refresh = () => { void callAction("getUsqueStatus").then(setStatus).catch(() => {}); };
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (!config) return;
+    const value = config.usque;
+    setEnabled(value.enabled);
+    setProxyType(value.proxyType);
+    setMode(value.mode);
+    setTransport(value.transport);
+    setSni(value.sni);
+    setEndpointAddress(value.endpointAddress);
+    setEndpointPort(value.endpointPort?.toString() ?? "");
+    setListenPort(value.listenPort?.toString() ?? "");
+    setAuthEnabled(value.authConfigured);
+  }, [config]);
+
+  if (!status || !config) return null;
+
+  const showError = (reason: unknown) => {
+    const parsed = parseUserText(messageOf(reason));
+    setMessage(parsed ? t(parsed.key, parsed.params ?? {}) : t("error.generic"));
+  };
+  const runStatusAction = async (action: () => Promise<{ message: { key: string; params?: Record<string, string | number> }; status: UsqueStatus }>) => {
+    setBusy(true);
+    try {
+      const result = await action();
+      setStatus(result.status);
+      setMessage(t(result.message.key, result.message.params ?? {}));
+    } catch (reason) {
+      showError(reason);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const parsePort = (value: string): number | null => {
+    if (!value.trim()) return null;
+    if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) throw new Error(t("usque.invalidPort"));
+    return Number(value);
+  };
+
+  if (!status.installed) {
+    return (
+      <SettingsSection title={t("usque.title")} description={t("usque.description")}>
+        <div className="grid gap-2 text-sm sm:grid-cols-2">
+          <p>{t("usque.version")}: {t("usque.unknown")}</p>
+          <p>{t("usque.registration")}: {t(status.registered ? "usque.registeredStatus" : "usque.unregisteredStatus")}</p>
+          <p>{t("usque.process")}: {t(`usque.process.${status.process}`)}</p>
+          <p>{t("usque.connection")}: {t(`usque.connection.${status.connection}`)}</p>
+        </div>
+        <p className="text-sm text-muted-foreground">{t("usque.installHint")}</p>
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <SettingsSection title={t("usque.title")} description={t("usque.description")}>
+      <div className="grid gap-2 text-sm sm:grid-cols-2">
+        <p>{t("usque.version")}: {status.version ?? t("usque.unknown")}</p>
+        <p>{t("usque.registration")}: {t(status.registered ? "usque.registeredStatus" : "usque.unregisteredStatus")}</p>
+        <p>{t("usque.process")}: {t(`usque.process.${status.process}`)}</p>
+        <p>{t("usque.connection")}: {t(`usque.connection.${status.connection}`)}</p>
+      </div>
+      <Field label={t("usque.enabled")} hint={t("usque.enabledHint")}>
+        <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t("usque.enabled")} />
+      </Field>
+      <Field label={t("usque.proxyType")}>
+        <ChoiceSelect label={t("usque.proxyType")} value={proxyType} options={[
+          { id: "http", label: t("usque.http") }, { id: "socks5", label: t("usque.socks5") },
+        ]} onChange={(value) => setProxyType(value === "socks5" ? "socks5" : "http")} />
+      </Field>
+      <Field label={t("usque.mode")} hint={t("usque.modeHint")}>
+        <ChoiceSelect label={t("usque.mode")} value={mode} options={[
+          { id: "standard", label: t("usque.standard") }, { id: "l4", label: t("usque.l4") },
+        ]} onChange={(value) => {
+          const next = value === "l4" ? "l4" : "standard";
+          setMode(next);
+          if (next === "l4") setTransport("h3");
+        }} />
+      </Field>
+      <Field label={t("usque.transport")} hint={mode === "l4" ? t("usque.l4TransportHint") : undefined}>
+        <ChoiceSelect label={t("usque.transport")} value={transport} disabled={mode === "l4" || !status.supportsHttp2} options={[
+          { id: "h3", label: t("usque.h3") }, { id: "h2", label: t("usque.h2") },
+        ]} onChange={(value) => setTransport(value === "h2" ? "h2" : "h3")} />
+      </Field>
+      <Field label={t("usque.sni")} hint={t("usque.defaultHint")}>
+        <Input value={sni} disabled={mode === "l4" || !status.supportsSni} onChange={(event) => setSni(event.target.value)} aria-label={t("usque.sni")} placeholder={t("usque.upstreamDefault")} />
+      </Field>
+      <Field label={t("usque.endpointAddress")} hint={t("usque.endpointHint")}>
+        <Input value={endpointAddress} onChange={(event) => setEndpointAddress(event.target.value)} aria-label={t("usque.endpointAddress")} placeholder={t("usque.upstreamDefault")} />
+      </Field>
+      <Field label={t("usque.endpointPort")} hint={t("usque.defaultHint")}>
+        <Input type="number" min={1} max={65535} value={endpointPort} onChange={(event) => setEndpointPort(event.target.value)} aria-label={t("usque.endpointPort")} placeholder="443" />
+      </Field>
+      <Field label={t("usque.listenPort")} hint={t("usque.listenHint")}>
+        <Input type="number" min={1} max={65535} value={listenPort} onChange={(event) => setListenPort(event.target.value)} aria-label={t("usque.listenPort")} placeholder={proxyType === "http" ? "8000" : "1080"} />
+      </Field>
+      <CheckField id="ym-usque-auth" label={t("usque.auth")} hint={t("usque.authHint")} checked={authEnabled} onChange={setAuthEnabled} />
+      {authEnabled ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t("usque.username")}><Input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" placeholder={config.usque.authConfigured ? t("usque.savedSecret") : ""} /></Field>
+          <Field label={t("usque.password")}><Input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" placeholder={config.usque.authConfigured ? t("usque.savedSecret") : ""} /></Field>
+        </div>
+      ) : null}
+      <Button type="button" disabled={busy || status.downloading} onClick={() => {
+        void (async () => {
+          try {
+            const result = await run(() => callAction("saveUsque", {
+              enabled, proxyType, mode, transport, sni, endpointAddress,
+              endpointPort: parsePort(endpointPort), listenPort: parsePort(listenPort),
+              username: authEnabled ? username : undefined,
+              password: authEnabled ? password : undefined,
+              clearAuth: !authEnabled,
+            }));
+            if (result) {
+              setUsername("");
+              setPassword("");
+              setMessage(t("usque.saved"));
+              refresh();
+            }
+          } catch (reason) { showError(reason); }
+        })();
+      }}>{t("admin.save")}</Button>
+      <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+        <Button type="button" variant="outline" disabled={busy || status.process !== "running"} onClick={() => {
+          setBusy(true);
+          void callAction("testUsque").then((result) => {
+            setMessage(t(result.message.key, result.message.params ?? {}));
+            refresh();
+          }, showError).finally(() => setBusy(false));
+        }}>{t("usque.test")}</Button>
+        <Button type="button" variant="outline" disabled={busy || !status.installed || !status.registered || !enabled} onClick={() => {
+          void run(() => callAction("addWarpProxy")).then((result) => {
+            if (result) setMessage(t("usque.proxyAdded"));
+          });
+        }}>{t("usque.addProxy")}</Button>
+        <Button type="button" variant="outline" disabled={busy || !status.installed || status.registered} onClick={() => { void runStatusAction(() => callAction("registerUsque")); }}>{t("usque.register")}</Button>
+        <Button type="button" variant="outline" disabled={busy || !status.installed || !status.registered} onClick={() => { void runStatusAction(() => callAction("unregisterUsque")); }}>{t("usque.unregister")}</Button>
+        <Button type="button" variant="destructive" disabled={busy || status.downloading} onClick={() => {
+          if (!window.confirm(t("usque.uninstallConfirm"))) return;
+          setBusy(true);
+          void callAction("uninstallUsque", { confirm: true }).then((result) => {
+            setStatus(result.status);
+            reload();
+            setMessage(t(result.message.key));
+          }, showError).finally(() => setBusy(false));
+        }}>{t("usque.uninstall")}</Button>
+      </div>
+      {message ? <p role="status" className="text-sm">{message}</p> : null}
+      {error ? <p role="alert" className="text-sm">{error}</p> : null}
+    </SettingsSection>
   );
 };
 

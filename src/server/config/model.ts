@@ -1,4 +1,5 @@
 import { userError } from "../../i18n/text";
+import { isIP } from "node:net";
 
 type MusicProviderId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
@@ -6,6 +7,20 @@ type ProxyRef = "inherit" | "direct" | string;
 type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
 
 type StreamMode = "yt-dlp" | "ydls";
+
+type StoredUsque = {
+  enabled: boolean;
+  proxyType: "http" | "socks5";
+  mode: "standard" | "l4";
+  transport: "h3" | "h2";
+  sni: string;
+  endpointAddress: string;
+  endpointPort: number | null;
+  listenPort: number | null;
+  username: string;
+  password: string;
+  proxyId: string | null;
+};
 
 type StoredProxy = {
   id: string;
@@ -53,6 +68,7 @@ type StoredConfig = {
   globalProxy: "direct" | string;
   globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookies: string;
+  usque: StoredUsque;
   proxies: StoredProxy[];
   streamers: StoredStreamer[];
   providers: Record<MusicProviderId, StoredProvider>;
@@ -113,6 +129,7 @@ type PublicConfig = {
   globalProxy: "direct" | string;
   globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookiesConfigured: boolean;
+  usque: Omit<StoredUsque, "username" | "password"> & { authConfigured: boolean };
   globalEffective: PublicEffective;
   globalArtworkEffective: PublicArtworkEffective;
   proxies: PublicProxy[];
@@ -193,6 +210,42 @@ const emptyProvider = (): StoredProvider => ({
   streaming: null,
 });
 
+const defaultUsque = (): StoredUsque => ({
+  enabled: false,
+  proxyType: "http",
+  mode: "standard",
+  transport: "h3",
+  sni: "",
+  endpointAddress: "",
+  endpointPort: null,
+  listenPort: null,
+  username: "",
+  password: "",
+  proxyId: null,
+});
+
+const savedPort = (value: unknown): number | null =>
+  Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 65535 ? Number(value) : null;
+
+const normalizeUsque = (value: unknown): StoredUsque => {
+  const base = defaultUsque();
+  if (!isRecord(value)) return base;
+
+  return {
+    enabled: value.enabled === true,
+    proxyType: value.proxyType === "socks5" ? "socks5" : "http",
+    mode: value.mode === "l4" ? "l4" : "standard",
+    transport: value.transport === "h2" ? "h2" : "h3",
+    sni: asString(value.sni),
+    endpointAddress: asString(value.endpointAddress),
+    endpointPort: savedPort(value.endpointPort),
+    listenPort: savedPort(value.listenPort),
+    username: asString(value.username),
+    password: asString(value.password),
+    proxyId: typeof value.proxyId === "string" && value.proxyId ? value.proxyId : null,
+  };
+};
+
 const defaultConfig = (): StoredConfig => ({
   version: 1,
   migrated: false,
@@ -201,6 +254,7 @@ const defaultConfig = (): StoredConfig => ({
   globalProxy: "direct",
   globalArtworkProxy: "disabled",
   ytDlpCookies: "",
+  usque: defaultUsque(),
   proxies: [],
   streamers: [],
   providers: {
@@ -277,6 +331,8 @@ const normalizeConfig = (value: unknown): StoredConfig => {
 
   if (!isRecord(value) || value.version !== 1) return base;
 
+  const usque = normalizeUsque(value.usque);
+
   const proxies = Array.isArray(value.proxies)
     ? value.proxies.flatMap((entry) => {
         if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id.trim()) return [];
@@ -327,6 +383,10 @@ const normalizeConfig = (value: unknown): StoredConfig => {
       ? "disabled"
       : asArtworkProxyRef(value.globalArtworkProxy, "disabled"),
     ytDlpCookies: asString(value.ytDlpCookies),
+    usque: {
+      ...usque,
+      proxyId: usque.proxyId && proxies.some((proxy) => proxy.id === usque.proxyId) ? usque.proxyId : null,
+    },
     proxies,
     streamers,
     providers: {
@@ -545,6 +605,18 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
   globalProxy: config.globalProxy,
   globalArtworkProxy: config.globalArtworkProxy,
   ytDlpCookiesConfigured: config.ytDlpCookies.length > 0,
+  usque: {
+    enabled: config.usque.enabled,
+    proxyType: config.usque.proxyType,
+    mode: config.usque.mode,
+    transport: config.usque.transport,
+    sni: config.usque.sni,
+    endpointAddress: config.usque.endpointAddress,
+    endpointPort: config.usque.endpointPort,
+    listenPort: config.usque.listenPort,
+    proxyId: config.usque.proxyId,
+    authConfigured: !!(config.usque.username && config.usque.password),
+  },
   globalEffective: toPublicEffective(resolveGlobal(config)),
   globalArtworkEffective: toPublicArtworkEffective(resolveGlobalArtworkProxy(config)),
   proxies: config.proxies.map((proxy) => ({
@@ -716,6 +788,86 @@ const upsertProxy = (config: StoredConfig, input: ProxyInput): StoredConfig => {
   return next;
 };
 
+type UsqueInput = Omit<StoredUsque, "username" | "password" | "proxyId"> & {
+  username?: string;
+  password?: string;
+  clearAuth?: boolean;
+};
+
+const usquePort = (value: number | null): number | null => {
+  if (value === null) return null;
+  if (!Number.isInteger(value) || value < 1 || value > 65535) throw userError("usque.invalidPort");
+  return value;
+};
+
+const usqueProxyUrl = (settings: StoredUsque): string =>
+  `${settings.proxyType}://127.0.0.1:${settings.listenPort ?? (settings.proxyType === "http" ? 8000 : 1080)}`;
+
+const saveUsque = (config: StoredConfig, input: UsqueInput): StoredConfig => {
+  if (input.proxyType !== "http" && input.proxyType !== "socks5") throw userError("usque.invalidSettings");
+  if (input.mode !== "standard" && input.mode !== "l4") throw userError("usque.invalidSettings");
+  if (input.transport !== "h3" && input.transport !== "h2") throw userError("usque.invalidSettings");
+  if (input.mode === "l4" && input.transport === "h2") throw userError("usque.l4Http2");
+  const sni = input.sni.trim();
+  const endpointAddress = input.endpointAddress.trim();
+  if (sni && (sni.length > 253 || !/^[a-zA-Z0-9.-]+$/.test(sni))) throw userError("usque.invalidSni");
+  if (endpointAddress && isIP(endpointAddress) === 0) throw userError("usque.invalidEndpoint");
+  const username = input.clearAuth ? "" : input.username?.trim() || config.usque.username;
+  const password = input.clearAuth ? "" : input.password || config.usque.password;
+  if (username.length > 255 || password.length > 255 || /[\r\n]/.test(username + password) || (!!username !== !!password)) {
+    throw userError("usque.invalidAuth");
+  }
+
+  let next = normalizeConfig(structuredClone(config));
+  next.usque = {
+    enabled: input.enabled,
+    proxyType: input.proxyType,
+    mode: input.mode,
+    transport: input.transport,
+    sni,
+    endpointAddress,
+    endpointPort: usquePort(input.endpointPort),
+    listenPort: usquePort(input.listenPort),
+    username,
+    password,
+    proxyId: config.usque.proxyId,
+  };
+  if (next.usque.proxyId) {
+    next = upsertProxy(next, {
+      id: next.usque.proxyId,
+      name: "WARP",
+      url: usqueProxyUrl(next.usque),
+      username,
+      password,
+      clearPassword: !password,
+    });
+  }
+  return next;
+};
+
+const addWarpProxy = (config: StoredConfig): StoredConfig => {
+  if (config.proxies.some((proxy) => proxy.name.trim().toLowerCase() === "warp" && proxy.id !== config.usque.proxyId)) {
+    throw userError("usque.duplicateWarp");
+  }
+  const next = upsertProxy(config, {
+    id: config.usque.proxyId ?? undefined,
+    name: "WARP",
+    url: usqueProxyUrl(config.usque),
+    username: config.usque.username,
+    password: config.usque.password,
+    clearPassword: !config.usque.password,
+  });
+  next.usque.proxyId = config.usque.proxyId ?? next.proxies.at(-1)!.id;
+  return next;
+};
+
+const removeWarpProxy = (config: StoredConfig): StoredConfig => {
+  if (!config.usque.proxyId) return config;
+  const next = deleteProxy(config, config.usque.proxyId);
+  next.usque.proxyId = null;
+  return next;
+};
+
 type HeaderInput = {
   name: string;
   value?: string;
@@ -796,6 +948,7 @@ const deleteProxy = (config: StoredConfig, id: string): StoredConfig => {
   const next = normalizeConfig(structuredClone(config));
 
   next.proxies = next.proxies.filter((proxy) => proxy.id !== id);
+  if (next.usque.proxyId === id) next.usque.proxyId = null;
 
   return next;
 };
@@ -948,11 +1101,14 @@ export type {
   StoredConfig,
   StoredProxy,
   StoredStreamer,
+  StoredUsque,
   StreamerInput,
   StreamingPlan,
+  UsqueInput,
 };
 export {
   applyLegacy,
+  addWarpProxy,
   availability,
   defaultConfig,
   deleteProxy,
@@ -963,6 +1119,7 @@ export {
   providerAvailable,
   proxyEndpoint,
   publicConfig,
+  removeWarpProxy,
   requireAdmin,
   resolveEntryProxy,
   resolveGlobal,
@@ -972,6 +1129,8 @@ export {
   resolveYtdlpProxy,
   saveGeneral,
   saveProvider,
+  saveUsque,
+  usqueProxyUrl,
   upsertProxy,
   upsertStreamer,
 };

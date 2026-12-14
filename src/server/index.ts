@@ -7,7 +7,7 @@ import { cleanupChannel, requestChannelStop } from "./channel-runtime";
 import type { TMusicContext } from "./context";
 import { applyLegacy, normalizeConfig, requireAdmin } from "./config/model";
 import { getConfig, replaceConfig } from "./config/runtime";
-import { downloadBinary, downloadYtDlp, isBinaryDownloading, isYtDlpDownloading } from "./downloads";
+import { downloadBinary, downloadYtDlp, isBinaryDownloading, isUsqueDownloading, isYtDlpDownloading } from "./downloads";
 import { noteFfmpegDownloadFinished, prepareFfmpeg } from "./ffmpeg-status";
 import { prepareIntroFile } from "./intro";
 import { setDataDir } from "./paths";
@@ -17,6 +17,7 @@ import { STORAGE_KEY, registerAdminActions } from "./register-admin";
 import { translate } from "../i18n/text";
 import { invalidatePlaybackSession } from "./session";
 import { clearArtworkCache, registerArtworkRoute } from "./artwork";
+import { initUsque, installUsque, isUsqueInstalling, unloadUsque } from "./usque/runtime";
 
 const onLoad = async (ctx: TMusicContext) => {
   setDataDir(ctx.dataPath);
@@ -64,6 +65,8 @@ const onLoad = async (ctx: TMusicContext) => {
   } else {
     replaceConfig(stored);
   }
+
+  await initUsque(ctx).catch(() => ctx.logger.error("Failed to start Usque"));
 
   const getPlaybackSettings = () => ({
     bitrate: getConfig().bitrate,
@@ -118,9 +121,23 @@ const onLoad = async (ctx: TMusicContext) => {
       return translate(invoker.locale, "ytdlp.started");
     },
   });
+  ctx.commands.register({
+    name: "install-update-usque",
+    description: "Installs or updates Usque from its verified GitHub release. Run from server Commands.",
+    requires: Permission.MANAGE_PLUGINS,
+    ephemeral: true,
+    executes: async (invoker) => {
+      requireAdmin(await ctx.permissions.userCan(invoker.userId, Permission.MANAGE_PLUGINS));
+      if (invoker.source === "chat") return translate(invoker.locale, "usque.adminDialogOnly");
+      if (isUsqueInstalling() || isUsqueDownloading()) return translate(invoker.locale, "usque.installing");
+      installUsque(ctx).catch(() => ctx.logger.error("Failed to install or update Usque"));
+      return translate(invoker.locale, "usque.installStarted");
+    },
+  });
 };
 
-const onUnload = (ctx: UnloadPluginContext) => {
+const onUnload = async (ctx: UnloadPluginContext) => {
+  await unloadUsque();
   clearArtworkCache();
   invalidatePlaybackSession();
 

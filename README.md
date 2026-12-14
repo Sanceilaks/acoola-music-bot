@@ -22,10 +22,22 @@ A text query uses the provider selected in the player. A recognized URL uses the
 
 Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
-- **General.** Opus bitrate, default `128k`. The Proxy section has independent Metadata Proxy (default Direct) and Artwork Proxy (default Disabled) selectors.
+- **General.** Opus bitrate, default `128k`. The Proxy section has independent Metadata Proxy (default Direct) and Artwork Proxy (default Disabled) selectors. The optional Usque section appears here after it is installed.
 - **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
 - **YDLS.** Named YDLS-compatible servers. The base URL may include a path prefix. YDLS itself has no authentication. Each server can have several custom request headers when the deployment requires them. Header values are write-only. No hostname is built in.
 - **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube, Spotify, and SoundCloud have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
+
+## Optional Usque (Cloudflare WARP)
+
+The optional Usque section is in **General**. Before installation it shows the current status and points to the native `install-update-usque` command in Commands.
+
+The Commands button downloads an architecture-specific release ZIP from [usque](https://github.com/Diniboy1123/usque), verifies its SHA-256 checksum, and replaces the binary under plugin data. **Register** runs Usque's `register --accept-tos`; this accepts Cloudflare's terms and creates a local WARP device. The private key and access token stay in plugin data and are never sent to the admin client. **Unregister** removes only those local credentials. Usque 5.0 has no plugin-accessible command that revokes the remote WARP device; remove it separately if device revocation is required.
+
+The section shows installed version, local registration, process state, and the latest connection state. Settings include enable, HTTP or SOCKS5 local proxy, Standard or optimized L4 mode, HTTP/3 or HTTP/2 transport, custom SNI, custom endpoint address and port, local port, and optional proxy authentication. L4 supports HTTP/3 only. Unsupported controls are disabled based on mode and the installed CLI's help output; blank values use upstream defaults. The local listener always binds to `127.0.0.1`. Settings are saved only after validation and restart the enabled process with exponential restart backoff.
+
+**Test Connection** makes a Cloudflare trace request through the configured local proxy and requires `warp=on`. HTTP authentication uses Bun's proxy fetch. SOCKS5 uses a direct local SOCKS/TLS probe because Bun's fetch cannot use SOCKS. A SOCKS5 WARP proxy therefore can be selected only by local yt-dlp, not provider, YDLS, artwork, or metadata requests. Proxy authentication credentials are passed on the Usque command line because its current CLI accepts them only as flags; avoid process-list exposure where that matters.
+
+**Add WARP to Proxies** creates or synchronizes one managed entry named `WARP` using the local endpoint and authentication; duplicate names are rejected case-insensitively. Ordinary proxy-reference rules still protect it. **Uninstall** first removes the managed WARP proxy through those same safeguards, stops the process, and deletes the binary. It keeps the local WARP registration and its credentials unless Unregister was used separately.
 
 An empty streaming list is not implied. If the list has never been saved, YouTube, Spotify, and SoundCloud use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
 
@@ -78,7 +90,7 @@ Build the plugin and put the `yandex-music-bot` directory in Sharkord's plugin d
 
 `SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud always needs local `yt-dlp` for metadata, including when its audio uses remote YDLS. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. The Rust helper in `ydls-helper/` is not called by the plugin.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud always needs local `yt-dlp` for metadata, including when its audio uses remote YDLS. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
 
 ## Player
 

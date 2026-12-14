@@ -1,14 +1,17 @@
 import { Permission } from "@sharkord/plugin-sdk";
-import { text } from "../i18n/text";
+import { text, userError } from "../i18n/text";
 import {
   availability,
+  addWarpProxy,
   deleteProxy,
   deleteStreamer,
   effectiveProxy,
   publicConfig,
   requireAdmin,
+  removeWarpProxy,
   saveGeneral,
   saveProvider,
+  saveUsque,
   upsertProxy,
   upsertStreamer,
   type StoredConfig,
@@ -20,6 +23,7 @@ import { runDiagnosticStep } from "./admin/diagnose";
 import { proxiedFetch } from "./net/fetch";
 import { artworkUrlForTrack } from "./artwork";
 import { getChannelIds, getExistingState, getPlayerStateSnapshot } from "./player-state";
+import { reconfigureUsque, registerUsque, testUsqueConnection, unregisterUsque, uninstallUsque, usqueStatus } from "./usque/runtime";
 
 const STORAGE_KEY = "config";
 
@@ -65,6 +69,86 @@ const registerAdminActions = (ctx: TMusicContext): void => {
       await asAdmin(ctx, invoker.userId);
 
       return publicConfig(getConfig());
+    },
+  });
+
+  ctx.actions.register({
+    name: "getUsqueStatus",
+    description: "Reads the installed Usque and WARP connection status",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker) => {
+      await asAdmin(ctx, invoker.userId);
+      return usqueStatus();
+    },
+  });
+
+  ctx.actions.register({
+    name: "saveUsque",
+    description: "Saves Usque settings and restarts its local proxy",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker, payload) => {
+      await asAdmin(ctx, invoker.userId);
+      const config = await updateConfig((current) => saveUsque(current, payload), persist(ctx));
+      await reconfigureUsque();
+      return saved(config);
+    },
+  });
+
+  ctx.actions.register({
+    name: "testUsque",
+    description: "Checks the WARP tunnel through the configured local proxy",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker) => {
+      await asAdmin(ctx, invoker.userId);
+      return testUsqueConnection();
+    },
+  });
+
+  ctx.actions.register({
+    name: "addWarpProxy",
+    description: "Creates or synchronizes the WARP proxy entry",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker) => {
+      await asAdmin(ctx, invoker.userId);
+      const status = await usqueStatus();
+      if (!status.installed) throw userError("usque.notInstalled");
+      if (!status.registered) throw userError("usque.notRegistered");
+      return saved(await updateConfig(addWarpProxy, persist(ctx)));
+    },
+  });
+
+  ctx.actions.register({
+    name: "registerUsque",
+    description: "Registers a WARP device and stores its private credentials locally",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker) => {
+      await asAdmin(ctx, invoker.userId);
+      await registerUsque();
+      return { message: text("usque.registered"), status: await usqueStatus() };
+    },
+  });
+
+  ctx.actions.register({
+    name: "unregisterUsque",
+    description: "Removes local WARP credentials without revoking the remote device",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker) => {
+      await asAdmin(ctx, invoker.userId);
+      await unregisterUsque();
+      return { message: text("usque.localUnregistered"), status: await usqueStatus() };
+    },
+  });
+
+  ctx.actions.register({
+    name: "uninstallUsque",
+    description: "Stops Usque and removes its binary after checking WARP proxy references",
+    requires: Permission.MANAGE_PLUGINS,
+    executes: async (invoker, payload) => {
+      await asAdmin(ctx, invoker.userId);
+      if (payload.confirm !== true) throw userError("usque.confirmRequired");
+      const config = await updateConfig(removeWarpProxy, persist(ctx));
+      await uninstallUsque();
+      return { message: text("usque.uninstalled"), status: await usqueStatus(), config: publicConfig(config) };
     },
   });
 

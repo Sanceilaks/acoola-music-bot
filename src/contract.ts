@@ -81,6 +81,18 @@ type PublicConfig = {
   globalProxy: "direct" | string;
   globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookiesConfigured: boolean;
+  usque: {
+    enabled: boolean;
+    proxyType: "http" | "socks5";
+    mode: "standard" | "l4";
+    transport: "h3" | "h2";
+    sni: string;
+    endpointAddress: string;
+    endpointPort: number | null;
+    listenPort: number | null;
+    proxyId: string | null;
+    authConfigured: boolean;
+  };
   globalEffective: PublicEffective;
   globalArtworkEffective: PublicArtworkEffective;
   proxies: {
@@ -100,6 +112,17 @@ type PublicConfig = {
 
 type AdminResult = { config: PublicConfig };
 
+type UsqueStatus = {
+  installed: boolean;
+  version: string | null;
+  registered: boolean;
+  process: "stopped" | "running" | "restarting";
+  connection: "unknown" | "connected" | "disconnected";
+  downloading: boolean;
+  supportsHttp2: boolean;
+  supportsSni: boolean;
+};
+
 type ProviderAvailability = Record<MusicSourceId, boolean>;
 
 type TSharkord = {
@@ -116,6 +139,20 @@ type TSharkord = {
       payload: void;
       response: PublicConfig;
     };
+    getUsqueStatus: { payload: void; response: UsqueStatus };
+    saveUsque: {
+      payload: Omit<PublicConfig["usque"], "proxyId" | "authConfigured"> & {
+        username?: string;
+        password?: string;
+        clearAuth?: boolean;
+      };
+      response: AdminResult;
+    };
+    testUsque: { payload: void; response: { ok: boolean; message: UserText } };
+    addWarpProxy: { payload: void; response: AdminResult };
+    registerUsque: { payload: void; response: { message: UserText; status: UsqueStatus } };
+    unregisterUsque: { payload: void; response: { message: UserText; status: UsqueStatus } };
+    uninstallUsque: { payload: { confirm: boolean }; response: { message: UserText; status: UsqueStatus; config: PublicConfig } };
     saveGeneral: {
       payload: {
         bitrate: string;
@@ -236,6 +273,7 @@ type TSharkord = {
       args: void;
       response: string;
     };
+    "install-update-usque": { args: void; response: string };
   };
   push: {
     channelId: number;
@@ -256,6 +294,7 @@ export type {
   PublicConfig,
   PublicProvider,
   TSharkord,
+  UsqueStatus,
   UserText,
 };
 
