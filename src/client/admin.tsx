@@ -710,7 +710,7 @@ const SourceCard = ({
 
                     setStreaming((current) =>
                       (current ?? []).map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, mode, proxy: mode === "yt-dlp" ? "inherit" : "direct", streamerId: null } : item,
+                        itemIndex === index ? { ...item, mode, proxy: mode === "ydls" ? "direct" : "inherit", streamerId: null } : item,
                       ),
                     );
                   }}
@@ -720,7 +720,7 @@ const SourceCard = ({
                 <ChoiceSelect
                   label={t("admin.generalProxy")}
                   value={entry.proxy}
-                  options={proxyChoices(config, entry.mode === "yt-dlp", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
+                  options={proxyChoices(config, entry.mode !== "ydls", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
                     id: choice.id,
                     label: choiceText(choice, t),
                   }))}
@@ -769,7 +769,7 @@ const SourceCard = ({
                 {
                   id: `new-${current?.length ?? 0}`,
                   mode: provider.defaultStreamingMode,
-                  proxy: provider.defaultStreamingMode === "yt-dlp" ? "inherit" : "direct",
+                  proxy: provider.defaultStreamingMode === "ydls" ? "direct" : "inherit",
                   streamerId: null,
                   effective: provider.effective,
                 },

@@ -39,7 +39,7 @@ The section shows installed version, local registration, process state, and the 
 
 **Add WARP to Proxies** creates or synchronizes one managed entry named `WARP` using the local endpoint and authentication; duplicate names are rejected case-insensitively. Ordinary proxy-reference rules still protect it. **Uninstall** first removes the managed WARP proxy through those same safeguards, stops the process, and deletes the binary. It keeps the local WARP registration and its credentials unless Unregister was used separately.
 
-An empty streaming list is not implied. If the list has never been saved, the provider uses one default entry: Raw link directly for Yandex and SoundCloud, or local yt-dlp with the inherited proxy for YouTube and Spotify. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
+An empty streaming list is not implied. If the list has never been saved, the provider uses one default entry: Raw link with the inherited proxy for Yandex and SoundCloud, or local yt-dlp with the inherited proxy for YouTube and Spotify. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
 
 Streaming entries run at the same time. The first one that produces real audio wins, and the others are cancelled. A successful HTTP status or a spawned process is not enough. HTML, JSON, and empty bodies lose. Skip, stop, seek, and unload cancel the race. One track never opens two RTP streams.
 
@@ -51,15 +51,15 @@ Metadata and provider API requests:
 
 `provider proxy → global proxy → direct`
 
-Local yt-dlp:
+Local yt-dlp and Raw link:
 
 `streaming proxy → provider proxy → global proxy → direct`
 
-Remote YDLS and Raw link:
+Remote YDLS:
 
 `streaming proxy → direct`
 
-YDLS and Raw link do not inherit the provider or global proxy. Direct always means direct. A missing proxy id is rejected. Existing Yandex installations keep the same effective audio route when their old settings are migrated to Raw link.
+Raw link uses the resolved proxy for both audio URL resolution and audio retrieval. It accepts only HTTP and HTTPS proxies, including inherited ones. YDLS does not inherit the provider or global proxy. Direct always means direct, and a named streaming proxy overrides inheritance. A missing proxy id is rejected. Old Yandex streaming modes migrate to Raw link while preserving their saved proxy choices; an unsaved default continues to inherit dynamically.
 
 Artwork uses its own settings: `source artwork proxy → global artwork proxy`. Disabled returns the original CDN URL for the client to fetch. Direct and a selected HTTP or HTTPS proxy return an opaque URL on Sharkord's plugin HTTP route for both the player thumbnail and External Stream banner. Direct fetches on the server with no upstream proxy. Artwork never inherits the metadata proxy. The default global setting is Disabled, and every source defaults to Inherit, so existing installations keep their current behavior. A referenced artwork proxy cannot be deleted.
 

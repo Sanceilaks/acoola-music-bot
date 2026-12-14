@@ -12,6 +12,7 @@ import {
 } from "../src/server/config/model";
 import { defaultStreamingMode, streamingModes } from "../src/streaming";
 import { openRawLinkAudio } from "../src/server/stream/raw-link";
+import { createFetch } from "../src/server/net/fetch";
 import { resolveYtDlpAudio } from "../src/server/stream/ytdlp";
 import { blankTrack } from "../src/server/sources/types";
 
@@ -59,7 +60,7 @@ describe("provider streaming capabilities", () => {
     ]);
   });
 
-  test("migrate an existing Yandex route to raw link without changing its effective proxy", () => {
+  test("migrate Yandex modes without snapshotting or replacing saved proxy choices", () => {
     let config = upsertProxy(defaultConfig(), { name: "Legacy", url: "http://Legacy.example:8080" });
     config.globalProxy = config.proxies[0]!.id;
     config.providers.yandex.proxy = "inherit";
@@ -69,16 +70,16 @@ describe("provider streaming capabilities", () => {
     ];
 
     config = normalizeConfig(config);
-    const metadataId = config.proxies[0]!.id;
-
     expect(config.providers.yandex.streaming).toEqual([
-      { id: "one", mode: "raw-link", proxy: metadataId, streamerId: null },
-      { id: "two", mode: "raw-link", proxy: metadataId, streamerId: null },
+      { id: "one", mode: "raw-link", proxy: "inherit", streamerId: null },
+      { id: "two", mode: "raw-link", proxy: "direct", streamerId: null },
     ]);
     expect(plansFor(config, "yandex", "").map((plan) => plan.proxy)).toEqual([
-      { kind: "proxy", id: metadataId, name: "Legacy", endpoint: "http://legacy.example:8080/", protocol: "http" },
-      { kind: "proxy", id: metadataId, name: "Legacy", endpoint: "http://legacy.example:8080/", protocol: "http" },
+      { kind: "proxy", id: config.proxies[0]!.id, name: "Legacy", endpoint: "http://legacy.example:8080/", protocol: "http" },
+      { kind: "direct" },
     ]);
+    config.globalProxy = "direct";
+    expect(plansFor(config, "yandex", "").map((plan) => plan.proxy.kind)).toEqual(["direct", "direct"]);
   });
 
   test("save and race multiple raw-link entries with independent proxies", () => {
@@ -117,6 +118,34 @@ describe("raw link streaming", () => {
     durationSeconds: 100,
     source: "link",
     canonicalUrl: "https://soundcloud.com/a/b",
+  });
+
+  test("use the inherited proxy for URL resolution and audio retrieval", async () => {
+    const config = defaultConfig();
+    let fetched = 0;
+    const server = Bun.serve({
+      port: 0,
+      fetch() {
+        fetched += 1;
+        return new Response("ID3audio", { headers: { "Content-Type": "audio/mpeg" } });
+      },
+    });
+    config.proxies = [{ ...proxy("metadata", "metadata"), url: `http://127.0.0.1:${server.port}` }];
+    config.providers.soundcloud.proxy = "metadata";
+    let resolvedProxy: unknown;
+    try {
+      const audio = await openRawLinkAudio(config, "soundcloud", async (selected) => {
+        resolvedProxy = selected;
+        await createFetch(selected)("http://resolve.example/url");
+        return { url: "http://audio.example/audio.mp3", protocol: "http" };
+      }, new AbortController().signal);
+
+      expect(resolvedProxy).toMatchObject({ kind: "proxy", id: "metadata" });
+      expect(fetched).toBe(2);
+      await audio.remove?.();
+    } finally {
+      server.stop(true);
+    }
   });
 
   test("stream a direct URL through the selected proxy without re-downloading twice", async () => {

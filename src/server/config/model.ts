@@ -409,22 +409,12 @@ const normalizeConfig = (value: unknown): StoredConfig => {
   };
 
   const yandex = migrated.providers.yandex;
-  const metadataRef = yandex.proxy === "direct"
-    ? "direct"
-    : yandex.proxy !== "inherit"
-      ? yandex.proxy
-      : migrated.globalProxy === "direct" || !proxies.some((proxy) => proxy.id === migrated.globalProxy)
-        ? "direct"
-        : migrated.globalProxy;
-
-  if (yandex.streaming === null) {
-    yandex.streaming = [{ id: "default-raw-link", mode: "raw-link", proxy: metadataRef, streamerId: null }];
-  } else if (yandex.streaming.some((entry) => entry.mode !== "raw-link")) {
+  if (yandex.streaming?.some((entry) => entry.mode !== "raw-link")) {
     yandex.streaming = yandex.streaming.map((entry) => (
       entry.mode === "raw-link" ? entry : {
         id: entry.id,
         mode: "raw-link" as const,
-        proxy: metadataRef,
+        proxy: entry.proxy,
         streamerId: null,
       }
     ));
@@ -600,7 +590,11 @@ const resolveYdlsProxy = (config: StoredConfig, entry: StoredStreaming): Effecti
   return requireJsProxy(namedProxy(config, entry.proxy));
 };
 
-const resolveRawProxy = resolveYdlsProxy;
+const resolveRawProxy = (
+  config: StoredConfig,
+  provider: MusicProviderId,
+  entry: StoredStreaming,
+): EffectiveProxy => requireJsProxy(resolveYtdlpProxy(config, provider, entry));
 
 const resolveEntryProxy = (
   config: StoredConfig,
@@ -608,7 +602,7 @@ const resolveEntryProxy = (
   entry: StoredStreaming,
 ): EffectiveProxy =>
   entry.mode === "raw-link"
-    ? resolveRawProxy(config, entry)
+    ? resolveRawProxy(config, provider, entry)
     : entry.mode === "ydls"
       ? resolveYdlsProxy(config, entry)
       : resolveYtdlpProxy(config, provider, entry);
@@ -621,7 +615,7 @@ const toPublicArtworkEffective = (proxy: EffectiveProxy | null): PublicArtworkEf
 
 const defaultStreaming = (provider: MusicProviderId): StoredStreaming[] => {
   const mode = defaultStreamingMode(provider);
-  const proxy = mode === "yt-dlp" ? "inherit" : "direct";
+  const proxy = mode === "ydls" ? "direct" : "inherit";
 
   return [{ id: `default-${mode}`, mode, proxy, streamerId: null }];
 };
@@ -1092,7 +1086,7 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
           return {
             id: entry.id?.trim() || newId(),
             mode: entry.mode,
-            proxy: entry.mode !== "yt-dlp" && entry.proxy === "inherit" ? "direct" : asProxyRef(entry.proxy),
+            proxy: entry.mode === "ydls" && entry.proxy === "inherit" ? "direct" : asProxyRef(entry.proxy),
             streamerId: entry.mode === "ydls" ? entry.streamerId?.trim() || null : null,
           };
         });
