@@ -259,7 +259,7 @@ const downloadUsque = (logger: TDownloadLogger): Promise<void> => {
     if (!platform) throw new Error(`No Usque build for architecture: ${getPlatformArch()}`);
 
     const releaseResponse = await fetch("https://api.github.com/repos/Diniboy1123/usque/releases/latest", {
-      headers: { Accept: "application/vnd.github+json", "User-Agent": "sharkord-music-bot" },
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "acoola-music-bot" },
       signal: AbortSignal.timeout(15_000),
     });
     if (!releaseResponse.ok) throw new Error(`Could not read Usque release: HTTP ${releaseResponse.status}`);

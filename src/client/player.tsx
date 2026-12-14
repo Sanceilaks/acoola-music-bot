@@ -107,9 +107,9 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
       : t("player.silence");
 
   return (
-    <div className="ym-panel" style={accentVars(source, player.currentProvider)}>
-      <div className="ym-providers" role="tablist" aria-label={t("player.providerLabel")}>
-        <span className="ym-provider-glide" aria-hidden="true" />
+    <div className="acoola-panel" style={accentVars(source, player.currentProvider)}>
+      <div className="acoola-providers" role="tablist" aria-label={t("player.providerLabel")}>
+        <span className="acoola-provider-glide" aria-hidden="true" />
         {PROVIDERS.map((provider) => {
           const enabled = controller.availability[provider.id];
 
@@ -118,23 +118,23 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
               key={provider.id}
               type="button"
               role="tab"
-              className="ym-provider"
+              className="acoola-provider"
               aria-label={t(provider.labelKey)}
               aria-selected={source === provider.id}
               aria-disabled={!enabled}
               disabled={!enabled}
               onClick={() => controller.setSource(provider.id)}
             >
-              <span className="ym-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
+              <span className="acoola-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
             </button>
           );
         })}
       </div>
-      <div className="ym-search">
-        <div className="ym-search-field">
+      <div className="acoola-search">
+        <div className="acoola-search-field">
           <SearchIcon />
           <input
-            className="ym-search-input"
+            className="acoola-search-input"
             value={query}
             placeholder={t(selected.searchKey)}
             aria-label={t("player.searchLabel")}
@@ -151,22 +151,22 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
         <button
           type="button"
-          className="ym-add"
+          className="acoola-add"
           disabled={!canSubmit}
           aria-busy={isAdding}
           onClick={submit}
         >
-          {isAdding ? <span className="ym-spinner" aria-hidden="true" /> : null}
+          {isAdding ? <span className="acoola-spinner" aria-hidden="true" /> : null}
           {isAdding ? t("player.adding") : isPlaying || isLoading ? t("player.queue") : t("player.play")}
         </button>
       </div>
 
-      <div className="ym-hero">
-        <div className="ym-art">
+      <div className="acoola-hero">
+        <div className="acoola-art">
           {player.currentThumbnailUrl && player.currentThumbnailUrl !== failedArtworkUrl ? (
             <img src={player.currentThumbnailUrl} alt="" onError={() => setFailedArtworkUrl(player.currentThumbnailUrl)} />
           ) : (
-            <span className="ym-art-fallback">
+            <span className="acoola-art-fallback">
               <NoteIcon size={34} />
             </span>
           )}
@@ -174,7 +174,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
         <div>
           <div
-            className={isPlaying ? "ym-eyebrow" : "ym-eyebrow ym-eyebrow-idle"}
+            className={isPlaying ? "acoola-eyebrow" : "acoola-eyebrow acoola-eyebrow-idle"}
           >
             {player.paused
               ? t("player.paused")
@@ -182,13 +182,13 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
                 ? t("player.playingFrom", { provider: t(playing.labelKey) })
                 : t("player.silence")}
           </div>
-          <div className="ym-title">
+          <div className="acoola-title">
             {title}
             {isPlaying && player.currentPreview ? (
-              <span className="ym-preview"> {t("player.preview")}</span>
+              <span className="acoola-preview"> {t("player.preview")}</span>
             ) : null}
           </div>
-          <div className="ym-sub">
+          <div className="acoola-sub">
             {!can.play
               ? t("player.noPermission")
               : isPlaying && addedBy
@@ -198,9 +198,9 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
         </div>
       </div>
 
-      <div className="ym-progress">
+      <div className="acoola-progress">
         <div
-          className="ym-bar-hit"
+          className="acoola-bar-hit"
           data-disabled={canSeek ? "false" : "true"}
           role="slider"
           aria-label={t("player.seek")}
@@ -228,28 +228,28 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
             seek(seconds);
           }}
         >
-          <div className="ym-bar">
+          <div className="acoola-bar">
             <div
               className={
-                scrubSeconds === null ? "ym-bar-fill" : "ym-bar-fill ym-bar-fill-scrub"
+                scrubSeconds === null ? "acoola-bar-fill" : "acoola-bar-fill acoola-bar-fill-scrub"
               }
               style={{ width: `${shownProgress}%` }}
             />
           </div>
         </div>
-        <div className="ym-times">
+        <div className="acoola-times">
           <span>{formatDuration(shownElapsed)}</span>
           <span>{formatDuration(duration)}</span>
         </div>
       </div>
 
-      <div className="ym-controls">
-        <div className="ym-transport">
+      <div className="acoola-controls">
+        <div className="acoola-transport">
           <Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
-            <span className="ym-tip">
+            <span className="acoola-tip">
               <button
                 type="button"
-                className="ym-ctrl"
+                className="acoola-ctrl"
                 aria-label={canStopNow ? t("player.stop") : t("player.nothingToStop")}
                 disabled={isBusy || !canStopNow}
                 onClick={stop}
@@ -260,10 +260,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           </Tooltip>
 
           <Tooltip content={player.paused ? t("player.resume") : t("player.pause")}>
-            <span className="ym-tip">
+            <span className="acoola-tip">
               <button
                 type="button"
-                className="ym-ctrl ym-ctrl-main"
+                className="acoola-ctrl acoola-ctrl-main"
                 aria-label={player.paused ? t("player.resume") : t("player.pause")}
                 disabled={isBusy || !isPlaying || !can.pause}
                 onClick={pause}
@@ -274,10 +274,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           </Tooltip>
 
           <Tooltip content={t("player.next")}>
-            <span className="ym-tip">
+            <span className="acoola-tip">
               <button
                 type="button"
-                className="ym-ctrl"
+                className="acoola-ctrl"
                 aria-label={t("player.next")}
                 disabled={
                   isBusy || !can.skip || (!isPlaying && player.queue.length === 0)
@@ -291,7 +291,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
         </div>
       </div>
 
-      {errorText ? <div className="ym-note">{errorText}</div> : null}
+      {errorText ? <div className="acoola-note">{errorText}</div> : null}
 
       {player.queue.length > 0 ? (
         <Queue
@@ -303,13 +303,13 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           onRemove={remove}
         />
       ) : (
-        <div className="ym-empty">{t("player.emptyQueue")}</div>
+        <div className="acoola-empty">{t("player.emptyQueue")}</div>
       )}
 
       {!hideCredit ? (
-        <div className="ym-credit">
-          <div className="ym-madeby">{t("player.madeBy")}</div>
-          <img className="ym-god" src={godGifUrl} alt={t("credit.alt")} />
+        <div className="acoola-credit">
+          <div className="acoola-madeby">{t("player.madeBy")}</div>
+          <img className="acoola-god" src={godGifUrl} alt={t("credit.alt")} />
         </div>
       ) : null}
     </div>
@@ -344,13 +344,13 @@ const Player = memo(() => {
             style={{ position: "relative", ...accentVars(controller.source, controller.player.currentProvider) }}
           >
             <span
-              className="ym-toolbar-icon"
+              className="acoola-toolbar-icon"
               aria-hidden="true"
               style={{ maskImage: `url("${musicNoteUrl}")`, WebkitMaskImage: `url("${musicNoteUrl}")` }}
             />
             {controller.player.streamActive ? (
-              <span className="ym-dot">
-                <span className="ym-sr">
+              <span className="acoola-dot">
+                <span className="acoola-sr">
                   {t("player.playingFrom", {
                     provider: t(providerById(controller.player.currentProvider).labelKey),
                   })}
@@ -363,7 +363,7 @@ const Player = memo(() => {
 
       <PopoverContent
         align="end"
-        className="ym-popover"
+        className="acoola-popover"
         style={{ ...panelStyle, ...accentVars(controller.source, controller.player.currentProvider) }}
       >
         <PlayerPanel controller={controller} />

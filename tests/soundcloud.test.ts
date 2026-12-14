@@ -17,7 +17,7 @@ const track = {
 
 describe("SoundCloud source", () => {
   test("local metadata uses supplied cookies and removes its temporary jar", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "ym-sc-cookie-test-"));
+    const directory = await mkdtemp(join(tmpdir(), "acoola-sc-cookie-test-"));
     const binary = join(directory, "yt-dlp");
     const marker = join(directory, "cookie-path");
     const oldBin = process.env.YT_DLP_BIN;

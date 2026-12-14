@@ -1,5 +1,5 @@
 import { Permission } from "@sharkord/plugin-sdk";
-import { text, userError } from "../i18n/text";
+import { text, translate, userError } from "../i18n/text";
 import { failureLine } from "./stream/label";
 import { beginSkip, withChannelLock } from "./playback-lock";
 import { getExistingState, getPlayerStateSnapshot, getState, removeQueueItem } from "./player-state";
@@ -31,7 +31,7 @@ const registerPlayerActions = (
 
   ctx.actions.register({
     name: "playMusic",
-    description: "Plays a track, album, or playlist from Yandex Music, or queues it",
+    description: translate("en", "action.playMusicDescription"),
     requires: Permission.JOIN_VOICE_CHANNELS,
     executes: async (invoker, payload) => {
       await assertFfmpegReady();

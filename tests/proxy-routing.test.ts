@@ -170,7 +170,7 @@ describe("fetch proxy routing", () => {
   });
 
   test("authenticated HTTPS CONNECT reaches the target and a different password does not", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "ym-proxy-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "acoola-proxy-"));
     const openssl = spawn(
       "openssl",
       [

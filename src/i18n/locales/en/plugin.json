@@ -10,6 +10,7 @@
   "audio.noUrl": "Yandex Music did not return a track file link.",
   "audio.noVariants": "Yandex Music did not return a file for this track.",
   "audio.xml": "Yandex Music returned a broken file-link response.",
+  "action.playMusicDescription": "Plays or queues music from the selected source.",
   "album.empty": "This album has no playable tracks.",
   "album.emptyTitled": "The album “{{title}}” has no playable tracks.",
   "album.missing": "Album not found.",

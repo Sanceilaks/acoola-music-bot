@@ -32,7 +32,7 @@ const onLoad = async (ctx: TMusicContext) => {
     );
   }
 
-  ctx.logger.log("Yandex Music loaded");
+  ctx.logger.log("Acoola Music Bot loaded");
   ctx.ui.enable({ [PluginSlot.TOPBAR_RIGHT]: Permission.JOIN_VOICE_CHANNELS });
 
   const stored = normalizeConfig(await ctx.storage.get(STORAGE_KEY));
@@ -154,7 +154,7 @@ const onUnload = async (ctx: UnloadPluginContext) => {
   }
 
   clearAllChannelStates();
-  ctx.logger.log("Yandex Music unloaded");
+  ctx.logger.log("Acoola Music Bot unloaded");
 };
 
 export { onLoad, onUnload };
