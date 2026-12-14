@@ -18,7 +18,7 @@ afterEach(() => {
   replaceConfig(defaultConfig());
 });
 
-const callRoute = async (url: string) => {
+const callRoute = async (url: string, logger?: Pick<TMusicContext["logger"], "error">) => {
   let status = 0;
   let headers: Record<string, string | number> = {};
   let body: Buffer = Buffer.alloc(0);
@@ -34,7 +34,7 @@ const callRoute = async (url: string) => {
     },
   } as unknown as ServerResponse;
 
-  await serveArtwork({ url } as IncomingMessage, response);
+  await serveArtwork({ url } as IncomingMessage, response, logger);
   return { status, headers, body };
 };
 
@@ -104,6 +104,33 @@ test("redirects and oversized responses fail without fetching another host", asy
   expect((await callRoute(redirect)).status).toBe(502);
   expect((await callRoute(oversized)).status).toBe(502);
   expect(requested).toEqual(["https://i.ytimg.com/redirect", "https://i.ytimg.com/oversized"]);
+});
+
+test("failed artwork requests log the provider and safe failure reason", async () => {
+  const config = defaultConfig();
+  config.globalArtworkProxy = "direct";
+  replaceConfig(config);
+  const networkRoute = artworkUrlForTrack(config, "spotify", "https://i.scdn.co/image/network")!;
+  const httpRoute = artworkUrlForTrack(config, "spotify", "https://i.scdn.co/image/forbidden")!;
+  const logs: string[] = [];
+  const logger = { error: (...parts: unknown[]) => { logs.push(parts.join(" ")); } } as Pick<TMusicContext["logger"], "error">;
+
+  globalThis.fetch = Object.assign(async () => {
+    throw Object.assign(new Error("proxy https://user:secret@proxy.example:8080 failed"), {
+      cause: { code: "ECONNREFUSED" },
+    });
+  }, { preconnect: originalFetch.preconnect });
+  expect((await callRoute(networkRoute, logger)).status).toBe(502);
+  expect(logs[0]).toContain(networkRoute.split("/").at(-1)!.slice(0, 12));
+  expect(logs[0]).toContain("spotify i.scdn.co: network ECONNREFUSED");
+  expect(logs[0]).not.toContain("proxy.example");
+  expect(logs[0]).not.toContain("secret");
+
+  globalThis.fetch = Object.assign(async () => new Response("forbidden", { status: 403 }), {
+    preconnect: originalFetch.preconnect,
+  });
+  expect((await callRoute(httpRoute, logger)).status).toBe(502);
+  expect(logs[1]).toContain("spotify i.scdn.co: upstream HTTP 403");
 });
 
 test("changing artwork settings invalidates existing artwork IDs", async () => {

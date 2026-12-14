@@ -15,6 +15,27 @@ const IMAGE_TTL_MS = 10 * 60 * 1000;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
 
 type Image = { bytes: Buffer; type: string };
+class ArtworkFailure extends Error {}
+
+const failureDetail = (error: unknown): string => {
+  if (error instanceof ArtworkFailure) return error.message;
+
+  let current: unknown = error;
+  for (let depth = 0; depth < 3 && current && typeof current === "object"; depth++) {
+    const record = current as { name?: unknown; code?: unknown; status?: unknown; cause?: unknown };
+    if (record.name === "TimeoutError" || record.name === "AbortError") return "request timed out or was cancelled";
+    if (typeof record.status === "number" && record.status >= 100 && record.status <= 599) {
+      return `network HTTP ${record.status}`;
+    }
+    if (typeof record.code === "string" && /^[A-Z][A-Z0-9_]{1,39}$/.test(record.code)) {
+      return `network ${record.code}`;
+    }
+    current = record.cause;
+  }
+
+  return "network or response read failed";
+};
+
 type Entry = {
   id: string;
   key: string;
@@ -130,14 +151,14 @@ const artworkUrlForTrack = (
 
 const fetchImage = async (entry: Entry, signal: AbortSignal): Promise<Image> => {
   const proxy = resolveArtworkProxy(getConfig(), entry.provider);
-  if (!proxy || proxyKey(proxy) !== entry.routeKey) throw new Error("Artwork route changed");
+  if (!proxy || proxyKey(proxy) !== entry.routeKey) throw new ArtworkFailure("artwork route changed");
 
   const request = createFetch(proxy);
   let current = entry.sourceUrl;
 
   for (let redirects = 0; redirects <= 3; redirects++) {
     const checked = checkedArtworkUrl(entry.provider, current);
-    if (!checked) throw new Error("Artwork host rejected");
+    if (!checked) throw new ArtworkFailure("CDN host rejected");
 
     const response = await request(checked, {
       redirect: "manual",
@@ -148,24 +169,24 @@ const fetchImage = async (entry: Entry, signal: AbortSignal): Promise<Image> => 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
       await response.body?.cancel();
-      if (!location || redirects === 3) throw new Error("Artwork redirect rejected");
+      if (!location || redirects === 3) throw new ArtworkFailure("redirect rejected");
       current = new URL(location, checked).href;
       continue;
     }
 
     if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw new Error("Artwork request failed");
+      throw new ArtworkFailure(response.ok ? "upstream response has no body" : `upstream HTTP ${response.status}`);
     }
     const type = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
     if (!IMAGE_TYPES.has(type)) {
       await response.body.cancel();
-      throw new Error("Artwork content type rejected");
+      throw new ArtworkFailure("unsupported content type");
     }
     const length = Number(response.headers.get("content-length"));
     if (Number.isFinite(length) && length > MAX_IMAGE_BYTES) {
       await response.body.cancel();
-      throw new Error("Artwork too large");
+      throw new ArtworkFailure("image exceeds 4 MiB");
     }
 
     const chunks: Buffer[] = [];
@@ -176,26 +197,26 @@ const fetchImage = async (entry: Entry, signal: AbortSignal): Promise<Image> => 
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (size > MAX_IMAGE_BYTES) throw new Error("Artwork too large");
+        if (size > MAX_IMAGE_BYTES) throw new ArtworkFailure("image exceeds 4 MiB");
         chunks.push(Buffer.from(value));
       }
     } finally {
       await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
-    if (size === 0) throw new Error("Artwork is empty");
+    if (size === 0) throw new ArtworkFailure("empty image");
 
     return { bytes: Buffer.concat(chunks, size), type };
   }
 
-  throw new Error("Artwork redirect rejected");
+  throw new ArtworkFailure("redirect rejected");
 };
 
 const loadImage = (entry: Entry): Promise<Image> => {
   const now = Date.now();
   if (entry.image && entry.imageExpiresAt > now) return Promise.resolve(entry.image);
   if (entry.pending) return entry.pending;
-  if (inFlight >= MAX_IN_FLIGHT) return Promise.reject(new Error("Artwork requests are busy"));
+  if (inFlight >= MAX_IN_FLIGHT) return Promise.reject(new ArtworkFailure("too many concurrent artwork requests"));
 
   if (entry.image) {
     cachedBytes -= entry.image.bytes.byteLength;
@@ -228,7 +249,11 @@ const loadImage = (entry: Entry): Promise<Image> => {
   return entry.pending;
 };
 
-const serveArtwork = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+const serveArtwork = async (
+  req: IncomingMessage,
+  res: ServerResponse,
+  logger?: Pick<TMusicContext["logger"], "error">,
+): Promise<void> => {
   const id = req.url?.split("?", 1)[0]?.split("/").at(-1) ?? "";
   const entry = /^[a-f0-9]{48}$/.test(id) ? byId.get(id) : undefined;
   let validRoute = false;
@@ -253,14 +278,18 @@ const serveArtwork = async (req: IncomingMessage, res: ServerResponse): Promise<
       "X-Content-Type-Options": "nosniff",
     });
     res.end(image.bytes);
-  } catch {
+  } catch (error) {
+    logger?.error(
+      "Artwork proxy request failed",
+      `${entry.id.slice(0, 12)} ${entry.provider} ${new URL(entry.sourceUrl).hostname}: ${failureDetail(error)}`,
+    );
     res.writeHead(502, { "Cache-Control": "no-store" });
     res.end();
   }
 };
 
 const registerArtworkRoute = (ctx: TMusicContext): void => {
-  ctx.http.get("/artwork/*", serveArtwork);
+  ctx.http.get("/artwork/*", (req, res) => serveArtwork(req, res, ctx.logger));
 };
 
 const clearArtworkCache = (): void => {
