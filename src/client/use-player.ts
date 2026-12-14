@@ -81,6 +81,7 @@ const usePlayer = () => {
 
   queuedBefore.current = player.queue.length;
   const [isBusy, setIsBusy] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
   const [availability, setAvailability] = useState<ProviderAvailability>({
     youtube: true,
     spotify: false,
@@ -146,8 +147,10 @@ const usePlayer = () => {
   const run = useCallback(
     async (
       call: () => Promise<PlayerActionResponse>,
+      adding = false,
     ) => {
       setIsBusy(true);
+      if (adding) setIsAdding(true);
 
       try {
         const response = await call();
@@ -159,6 +162,7 @@ const usePlayer = () => {
         setError(getErrorMessage(err));
       } finally {
         setIsBusy(false);
+        if (adding) setIsAdding(false);
       }
     },
     [],
@@ -180,10 +184,11 @@ const usePlayer = () => {
     elapsedSeconds,
     error: shownError,
     isBusy,
+    isAdding,
     isDisconnected: !currentVoiceChannelId,
     availability,
     play: (query: string) =>
-      run(() => callAction("playMusic", { query, source })),
+      run(() => callAction("playMusic", { query, source }), true),
     setSource,
     source,
     player,

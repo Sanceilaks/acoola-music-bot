@@ -3,7 +3,7 @@ import { useUserData } from "@sharkord/plugin-sdk/client";
 import type { TSharkord } from "../contract";
 import { memo, useEffect, useState, type PointerEvent } from "react";
 import { parseUserText } from "../i18n/text";
-import { godGifUrl, yandexIconUrl } from "./assets/credit-assets";
+import { godGifUrl, musicNoteUrl } from "./assets/credit-assets";
 import { usePluginT } from "./i18n";
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from "./icons";
 import { Queue } from "./queue";
@@ -28,6 +28,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
     elapsedSeconds,
     error,
     isBusy,
+    isAdding,
     jumpTo,
     pause,
     play,
@@ -117,12 +118,13 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
               type="button"
               role="tab"
               className="ym-provider"
+              aria-label={t(provider.labelKey)}
               aria-selected={source === provider.id}
               aria-disabled={!enabled}
               disabled={!enabled}
               onClick={() => controller.setSource(provider.id)}
             >
-              {t(provider.shortLabelKey)}
+              <span className="ym-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
             </button>
           );
         })}
@@ -150,9 +152,11 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           type="button"
           className="ym-add"
           disabled={!canSubmit}
+          aria-busy={isAdding}
           onClick={submit}
         >
-          {isPlaying || isLoading ? t("player.queue") : t("player.play")}
+          {isAdding ? <span className="ym-spinner" aria-hidden="true" /> : null}
+          {isAdding ? t("player.adding") : isPlaying || isLoading ? t("player.queue") : t("player.play")}
         </button>
       </div>
 
@@ -338,13 +342,10 @@ const Player = memo(() => {
             aria-label={t("player.open")}
             style={{ position: "relative", ...accentVars(controller.source, controller.player.currentProvider) }}
           >
-            <img
-              src={yandexIconUrl}
-              alt=""
-              width={22}
-              height={22}
-              draggable={false}
-              style={{ display: "block", objectFit: "contain" }}
+            <span
+              className="ym-toolbar-icon"
+              aria-hidden="true"
+              style={{ maskImage: `url("${musicNoteUrl}")`, WebkitMaskImage: `url("${musicNoteUrl}")` }}
             />
             {controller.player.streamActive ? (
               <span className="ym-dot">

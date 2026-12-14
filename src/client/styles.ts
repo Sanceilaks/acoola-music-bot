@@ -49,9 +49,13 @@ const CSS = `
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ym-provider {
-  position: relative; z-index: 2; flex: 1; min-height: 32px; border: 0; border-radius: 999px;
+  position: relative; z-index: 2; flex: 1; min-width: 0; min-height: 32px; border: 0; border-radius: 999px;
   background: transparent; color: #fff; font: inherit; font-weight: 700;
   cursor: pointer; transition: color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ym-provider-label {
+  display: block; min-width: 0; padding: 0 4px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
 }
 .ym-provider[aria-selected="true"] { color: var(--ym-search-ink); }
 .ym-provider:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -71,13 +75,24 @@ const CSS = `
 .ym-search-input:disabled { cursor: not-allowed; }
 
 .ym-add {
-  flex: none; height: 38px; padding: 0 18px; border: 0; border-radius: 999px;
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 38px; padding: 0 18px; border: 0; border-radius: 999px;
   background: var(--ym-search); color: var(--ym-search-ink); font: inherit; font-weight: 700;
   letter-spacing: 0.02em; cursor: pointer;
   transition: transform 0.1s ease, filter 0.15s ease;
 }
 .ym-add:hover:not(:disabled) { filter: brightness(0.92); transform: scale(1.04); }
 .ym-add:disabled { opacity: 0.4; cursor: not-allowed; }
+.ym-spinner {
+  width: 14px; height: 14px; flex: none; border: 2px solid currentColor;
+  border-right-color: transparent; border-radius: 50%; animation: ym-spin 0.7s linear infinite;
+}
+@keyframes ym-spin { to { transform: rotate(360deg); } }
+.ym-toolbar-icon {
+  display: block; width: 22px; height: 22px; background: currentColor;
+  mask-position: center; mask-repeat: no-repeat; mask-size: contain;
+  -webkit-mask-position: center; -webkit-mask-repeat: no-repeat; -webkit-mask-size: contain;
+}
 
 .ym-hero {
   display: grid; grid-template-columns: 88px 1fr; gap: 14px;

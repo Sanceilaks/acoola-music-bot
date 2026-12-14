@@ -11,7 +11,7 @@ import {
   type QueueItem,
 } from "./player-state";
 import { introQueueItem } from "./intro";
-import { yandexIconUrl } from "./logo-url";
+import { avatarUrlForTrack } from "./logo-url";
 import { shouldPrefixIntro } from "./intro-plan";
 import { resolveMetadataProxy } from "./config/model";
 import { createFetch, directFetch } from "./net/fetch";
@@ -234,7 +234,7 @@ const startMusicStream = async (
       key: "yandex-music",
       channelId,
       title: playing.label,
-      avatarUrl: yandexIconUrl,
+      avatarUrl: avatarUrlForTrack(playing.sourceId),
       bannerUrl: playing.coverUrl ?? undefined,
       producers: { audio: producer },
     });
