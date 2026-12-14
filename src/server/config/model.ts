@@ -47,6 +47,7 @@ type StoredConfig = {
   version: 1;
   migrated: boolean;
   bitrate: string;
+  introEnabled: boolean;
   globalProxy: "direct" | string;
   ytDlpCookies: string;
   proxies: StoredProxy[];
@@ -102,6 +103,7 @@ type PublicProvider = {
 
 type PublicConfig = {
   bitrate: string;
+  introEnabled: boolean;
   globalProxy: "direct" | string;
   ytDlpCookiesConfigured: boolean;
   globalEffective: PublicEffective;
@@ -186,6 +188,7 @@ const defaultConfig = (): StoredConfig => ({
   version: 1,
   migrated: false,
   bitrate: "128k",
+  introEnabled: true,
   globalProxy: "direct",
   ytDlpCookies: "",
   proxies: [],
@@ -295,6 +298,7 @@ const normalizeConfig = (value: unknown): StoredConfig => {
     bitrate: BITRATE.test(asString(value.bitrate).trim())
       ? asString(value.bitrate).trim().toLowerCase()
       : "128k",
+    introEnabled: value.introEnabled !== false,
     globalProxy:
       value.globalProxy === "direct" || typeof value.globalProxy === "string"
         ? value.globalProxy === "direct"
@@ -496,6 +500,7 @@ const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boole
 
 const publicConfig = (config: StoredConfig): PublicConfig => ({
   bitrate: config.bitrate,
+  introEnabled: config.introEnabled,
   globalProxy: config.globalProxy,
   ytDlpCookiesConfigured: config.ytDlpCookies.length > 0,
   globalEffective: toPublicEffective(resolveGlobal(config)),
@@ -778,11 +783,18 @@ type ProviderInput = {
 
 const saveGeneral = (
   config: StoredConfig,
-  input: { bitrate: string; globalProxy: "direct" | string; ytDlpCookies?: string; clearYtDlpCookies?: boolean },
+  input: {
+    bitrate: string;
+    introEnabled?: boolean;
+    globalProxy: "direct" | string;
+    ytDlpCookies?: string;
+    clearYtDlpCookies?: boolean;
+  },
 ): StoredConfig => {
   const next = normalizeConfig(structuredClone(config));
 
   next.bitrate = assertBitrate(input.bitrate);
+  if (input.introEnabled !== undefined) next.introEnabled = input.introEnabled;
   next.globalProxy = input.globalProxy;
   if (input.clearYtDlpCookies) next.ytDlpCookies = "";
   else if (input.ytDlpCookies?.trim()) {

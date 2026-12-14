@@ -99,6 +99,8 @@
   "voice.stop": "Join a voice channel before stopping.",
   "admin.add": "Add",
   "admin.bitrateHint": "Required. A number followed by k, such as 128k.",
+  "admin.introEnabled": "Play the dedication intro",
+  "admin.introEnabledHint": "Adds the short local intro before the first track in an empty channel.",
   "admin.clearRefresh": "Clear the saved refresh token",
   "admin.clearRefreshHint": "On save, deletes the refresh token instead of keeping it.",
   "admin.clearSecret": "Clear the saved secret",

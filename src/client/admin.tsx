@@ -219,6 +219,7 @@ const ChoiceSelect = ({
 const GeneralTab = () => {
   const { config, error, run, t } = useAdminConfig();
   const [bitrate, setBitrate] = useState("128k");
+  const [introEnabled, setIntroEnabled] = useState(true);
   const [globalProxy, setGlobalProxy] = useState("direct");
   const [ytDlpCookies, setYtDlpCookies] = useState("");
   const [clearYtDlpCookies, setClearYtDlpCookies] = useState(false);
@@ -227,6 +228,7 @@ const GeneralTab = () => {
     if (!config) return;
 
     setBitrate(config.bitrate);
+    setIntroEnabled(config.introEnabled);
     setGlobalProxy(config.globalProxy);
   }, [config]);
 
@@ -242,6 +244,14 @@ const GeneralTab = () => {
             value={bitrate}
             placeholder="128k"
             onChange={(event) => setBitrate(event.target.value)}
+          />
+        </Field>
+        <Field label={t("admin.introEnabled")} hint={t("admin.introEnabledHint")}>
+          <Switch
+            id="ym-intro-enabled"
+            checked={introEnabled}
+            onCheckedChange={setIntroEnabled}
+            aria-label={t("admin.introEnabled")}
           />
         </Field>
       </SettingsSection>
@@ -274,7 +284,7 @@ const GeneralTab = () => {
       <Button
         type="button"
         onClick={() => run(async () => {
-          const result = await callAction("saveGeneral", { bitrate, globalProxy, ytDlpCookies, clearYtDlpCookies });
+          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, ytDlpCookies, clearYtDlpCookies });
           setYtDlpCookies("");
           setClearYtDlpCookies(false);
           return result;

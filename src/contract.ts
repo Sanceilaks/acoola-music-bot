@@ -72,6 +72,7 @@ type PublicProvider = {
 
 type PublicConfig = {
   bitrate: string;
+  introEnabled: boolean;
   globalProxy: "direct" | string;
   ytDlpCookiesConfigured: boolean;
   globalEffective: PublicEffective;
@@ -110,7 +111,13 @@ type TSharkord = {
       response: PublicConfig;
     };
     saveGeneral: {
-      payload: { bitrate: string; globalProxy: "direct" | string; ytDlpCookies?: string; clearYtDlpCookies?: boolean };
+      payload: {
+        bitrate: string;
+        introEnabled?: boolean;
+        globalProxy: "direct" | string;
+        ytDlpCookies?: string;
+        clearYtDlpCookies?: boolean;
+      };
       response: AdminResult;
     };
     saveProxy: {

@@ -548,7 +548,7 @@ const queueOrStart = async (
   }
 
   if (prefixIntro) {
-    const intro = introQueueItem(invokerUserId);
+    const intro = introQueueItem(invokerUserId, options.config.introEnabled !== false);
 
     if (intro) {
       for (const track of tracks) enqueueTrack(channelId, track, invokerUserId);
