@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildRtpUrl, reserveUdpPort } from "../src/server/ffmpeg";
+import { buildRtpUrl, opusRtpCodecParameters, reserveUdpPort } from "../src/server/ffmpeg";
 
 describe("rtp url", () => {
   test("pins the ffmpeg source port", () => {
@@ -14,4 +14,14 @@ describe("rtp url", () => {
     expect(port).toBeGreaterThan(0);
     expect(port).toBeLessThan(65536);
   });
+});
+
+test("Opus RTP parameters declare stereo and the configured bitrate", () => {
+  expect(opusRtpCodecParameters("96k")).toEqual({
+    stereo: 1,
+    "sprop-stereo": 1,
+    maxplaybackrate: 48000,
+    maxaveragebitrate: 96000,
+  });
+  expect(opusRtpCodecParameters(undefined).maxaveragebitrate).toBe(128000);
 });

@@ -1,6 +1,11 @@
 import { parseUserText, text, userError, type UserText } from "../i18n/text";
 import { failureLine } from "./stream/label";
-import { killMusicStream, reserveUdpPort, spawnMusicStream } from "./ffmpeg";
+import {
+  killMusicStream,
+  opusRtpCodecParameters,
+  reserveUdpPort,
+  spawnMusicStream,
+} from "./ffmpeg";
 import { queuedDropsForExtraSkips, claimSkips, withChannelLock } from "./playback-lock";
 import {
   enqueueTrack,
@@ -186,7 +191,7 @@ const startMusicStream = async (
             payloadType: 111,
             clockRate: 48000,
             channels: 2,
-            parameters: {},
+            parameters: opusRtpCodecParameters(options.bitrate),
             rtcpFeedback: [],
           },
         ],
