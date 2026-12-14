@@ -226,6 +226,7 @@ type TSharkord = {
     channelId: number;
     player?: PlayerStateSnapshot;
   };
+  userData: PluginUserData;
 };
 
 export type {
@@ -241,4 +242,8 @@ export type {
   PublicProvider,
   TSharkord,
   UserText,
+};
+
+type PluginUserData = {
+  hideCredit?: boolean;
 };

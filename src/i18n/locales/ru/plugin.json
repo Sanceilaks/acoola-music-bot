@@ -268,5 +268,7 @@
   "stream.none": "Не настроено ни одного варианта потоковой передачи.",
   "stream.timeout": "Запуск потока занял слишком много времени.",
   "stream.ytdlpMissing": "yt-dlp недоступен на этом сервере.",
-  "youtube.failed": "YouTube не ответил."
+  "youtube.failed": "YouTube не ответил.",
+  "settings.hideCredit": "Скрыть креды IMGUI",
+  "settings.hideCreditHint": "Скрывает нижний блок с кредами в плеере для этого аккаунта."
 }

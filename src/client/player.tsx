@@ -1,10 +1,13 @@
 import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip } from "@sharkord/ui";
+import { useUserData } from "@sharkord/plugin-sdk/client";
+import type { TSharkord } from "../contract";
 import { memo, useEffect, useState, type PointerEvent } from "react";
 import { parseUserText } from "../i18n/text";
 import { godGifUrl, yandexIconUrl } from "./assets/credit-assets";
 import { usePluginT } from "./i18n";
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from "./icons";
 import { Queue } from "./queue";
+import { UserPreferences } from "./user-settings";
 import { useUserName } from "./store";
 import { panelStyle } from "./styles";
 import { PROVIDERS, accentVars, providerById } from "./providers";
@@ -17,6 +20,8 @@ type PlayerPanelProps = {
 
 const PlayerPanel = ({ controller }: PlayerPanelProps) => {
   const t = usePluginT();
+  const { data: userData } = useUserData<TSharkord>();
+  const hideCredit = userData.hideCredit === true;
   const {
     can,
     elapsedSeconds,
@@ -287,10 +292,12 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
         <div className="ym-empty">{t("player.emptyQueue")}</div>
       )}
 
-      <div className="ym-credit">
-        <div className="ym-madeby">{t("player.madeBy")}</div>
-        <img className="ym-god" src={godGifUrl} alt={t("credit.alt")} />
-      </div>
+      {!hideCredit ? (
+        <div className="ym-credit">
+          <div className="ym-madeby">{t("player.madeBy")}</div>
+          <img className="ym-god" src={godGifUrl} alt={t("credit.alt")} />
+        </div>
+      ) : null}
     </div>
   );
 };

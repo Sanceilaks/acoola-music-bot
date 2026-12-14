@@ -268,5 +268,7 @@
   "stream.none": "No streaming option is configured.",
   "stream.timeout": "The stream took too long to start.",
   "stream.ytdlpMissing": "yt-dlp is not available on this server.",
-  "youtube.failed": "YouTube did not answer."
+  "youtube.failed": "YouTube did not answer.",
+  "settings.hideCredit": "Hide the IMGUI credit",
+  "settings.hideCreditHint": "Hides the credit at the bottom of the player for this account."
 }
