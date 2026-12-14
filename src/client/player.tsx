@@ -108,7 +108,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
               disabled={!enabled}
               onClick={() => controller.setSource(provider.id)}
             >
-              {t(provider.labelKey)}
+              {t(provider.shortLabelKey)}
             </button>
           );
         })}

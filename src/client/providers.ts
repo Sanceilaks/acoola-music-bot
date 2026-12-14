@@ -5,6 +5,7 @@ type ProviderAccent = {
   accent: string;
   ink: string;
   labelKey: "provider.youtube" | "provider.spotify" | "provider.soundcloud" | "provider.yandex";
+  shortLabelKey: "provider.youtubeShort" | "provider.spotifyShort" | "provider.soundcloudShort" | "provider.yandexShort";
   searchKey: "player.searchYouTube" | "player.searchSpotify" | "player.searchSoundCloud" | "player.searchYandex";
 };
 
@@ -14,6 +15,7 @@ const PROVIDERS: readonly ProviderAccent[] = [
     accent: "#FF0033",
     ink: "#ffffff",
     labelKey: "provider.youtube",
+    shortLabelKey: "provider.youtubeShort",
     searchKey: "player.searchYouTube",
   },
   {
@@ -21,6 +23,7 @@ const PROVIDERS: readonly ProviderAccent[] = [
     accent: "#1ED760",
     ink: "#000000",
     labelKey: "provider.spotify",
+    shortLabelKey: "provider.spotifyShort",
     searchKey: "player.searchSpotify",
   },
   {
@@ -28,6 +31,7 @@ const PROVIDERS: readonly ProviderAccent[] = [
     accent: "#FF5500",
     ink: "#ffffff",
     labelKey: "provider.soundcloud",
+    shortLabelKey: "provider.soundcloudShort",
     searchKey: "player.searchSoundCloud",
   },
   {
@@ -35,6 +39,7 @@ const PROVIDERS: readonly ProviderAccent[] = [
     accent: "#FFDB4D",
     ink: "#000000",
     labelKey: "provider.yandex",
+    shortLabelKey: "provider.yandexShort",
     searchKey: "player.searchYandex",
   },
 ];
