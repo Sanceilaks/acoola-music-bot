@@ -1,12 +1,25 @@
 <p align="center">
-  <img src="docs/logo.svg" width="620" alt="Acoola">
+  <img src="docs/logo.svg" width="407" alt="Acoola">
 </p>
 
-**Multi-source music playback for Sharkord voice channels.**
+<p align="center">
+  <strong>Multi-source music playback for Sharkord voice channels.</strong>
+</p>
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-242424?style=flat-square&logo=bun&logoColor=white)](https://bun.sh/) [![Sharkord SDK v2](https://img.shields.io/badge/Sharkord-SDK%20v2-5865F2?style=flat-square)](https://sharkord.com/) [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?style=flat-square&logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
+<p align="center">
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript" height="20"></a>
+  <a href="https://bun.sh/"><img src="https://img.shields.io/badge/Bun-242424?style=flat-square&amp;logo=bun&amp;logoColor=white" alt="Bun" height="20"></a>
+  <a href="https://sharkord.com/"><img src="https://img.shields.io/badge/Sharkord-SDK%20v2-5865F2?style=flat-square" alt="Sharkord SDK v2" height="20"></a>
+  <a href="https://ffmpeg.org/"><img src="https://img.shields.io/badge/FFmpeg-007808?style=flat-square&amp;logo=ffmpeg&amp;logoColor=white" alt="FFmpeg" height="20"></a>
+</p>
 
-[Install](#install) · [Providers](#providers) · [Administration](#administration) · [Player](#player) · [Development](#development)
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#providers">Providers</a> ·
+  <a href="#administration">Administration</a> ·
+  <a href="#player">Player</a> ·
+  <a href="#development">Development</a>
+</p>
 
 > [!WARNING]
 > This project is slopware. No line of it, including this warning, was written by a human.
