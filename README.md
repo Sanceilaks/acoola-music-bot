@@ -1,4 +1,6 @@
-# Acoola Music Bot
+<p align="center">
+  <img src="docs/logo.svg" width="620" alt="Acoola">
+</p>
 
 **Multi-source music playback for Sharkord voice channels.**
 
@@ -146,3 +148,7 @@ ln -sfn ../../../music-bot/.repos/sharkord/packages/ui node_modules/@sharkord/ui
 ```
 
 `bun test` covers routing, proxy inheritance, matching, the streaming race, and the Yandex host checks. It does not open Sharkord or play audio. `bunx tsc --noEmit` typechecks. `bun run build` builds the plugin.
+
+## Related project
+
+[Volna](https://github.com/Sanceilaks/volna) is a standalone Rust music gateway exposing YDLS-compatible HTTP endpoints. It is an optional server to explore for supported providers, not a required dependency. End-to-end compatibility has not been verified here.
