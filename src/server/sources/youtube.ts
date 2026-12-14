@@ -1,4 +1,4 @@
-import { Innertube, UniversalCache } from "youtubei.js";
+import { Innertube, UniversalCache, YTNodes } from "youtubei.js";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
@@ -341,21 +341,71 @@ const searchSongItems = async (
 ): Promise<{ id: string; recording: Recording }[]> => {
   const yt = await youtubeClient(config);
   const results = await yt.music.search(query, { type: "song" });
-  const shelf = results.songs;
 
-  if (!shelf) return [];
+  const shelves = results.contents?.filterType(YTNodes.MusicShelf) ?? [];
+  const seen = new Set<string>();
 
-  return shelf.contents.flatMap((item) => {
-    if (!item.title || !item.id) return [];
+  return shelves.flatMap((shelf) =>
+    shelf.contents.flatMap((item) => {
+      if (item.item_type !== "song") return [];
+      if (!item.title || !item.id || seen.has(item.id)) return [];
+
+      seen.add(item.id);
+
+      return [
+        {
+          id: item.id,
+          recording: {
+            title: item.title,
+            artists: (item.artists ?? []).map((artist) => artist.name),
+            durationSeconds: item.duration?.seconds ?? null,
+            album: item.album?.name ?? null,
+            isrc: null,
+          },
+        },
+      ];
+    }),
+  );
+};
+
+const searchVideoItems = async (
+  config: StoredConfig,
+  query: string,
+): Promise<{ id: string; recording: Recording }[]> => {
+  const yt = await youtubeClient(config);
+  const results = await yt.search(query, { type: "video" });
+
+  return results.results.filterType(YTNodes.Video).flatMap((video) => {
+    const rawTitle = asText(video.title);
+    const duration = video.duration.seconds;
+
+    if (!video.video_id || !rawTitle || duration <= 0) return [];
+
+    const cleaned = rawTitle
+      .replace(
+        /\s*[\[(](?:official\s+)?(?:music\s+video|audio|video|lyric\s+video|lyrics)[\])]/gi,
+        "",
+      )
+      .trim();
+
+    const separator = /\s+[-–—]\s+/.exec(cleaned);
+
+    const artist = separator
+      ? cleaned.slice(0, separator.index).trim()
+      : video.author?.name?.replace(/\s*-\s*Topic$/i, "").trim();
+
+    const title = separator
+      ? cleaned.slice(separator.index + separator[0].length).trim()
+      : cleaned;
 
     return [
       {
-        id: item.id,
+        id: video.video_id,
         recording: {
-          title: item.title,
-          artists: (item.artists ?? []).map((artist) => artist.name),
-          durationSeconds: item.duration?.seconds ?? null,
-          album: item.album?.name ?? null,
+          title,
+          artists: artist ? [artist] : [],
+          durationSeconds: duration,
+          album: null,
           isrc: null,
         },
       },
@@ -401,4 +451,12 @@ const youtubeSource: MusicSource = {
   },
 };
 
-export { claimsYouTube, parseYouTubeUrl, searchSongItems, searchSongs, youtubeClient, youtubeSource };
+export {
+  claimsYouTube,
+  parseYouTubeUrl,
+  searchSongItems,
+  searchSongs,
+  searchVideoItems,
+  youtubeClient,
+  youtubeSource,
+};
