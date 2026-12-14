@@ -119,6 +119,10 @@ const releaseOwnedResources = (
   state.audioTransport = null;
   state.streamActive = false;
   state.streamStarting = false;
+  const removePrepared = state.preparedAudio?.remove ?? null;
+
+  state.preparedAudio = null;
+  void removePrepared?.();
 };
 
 const requestChannelStop = (

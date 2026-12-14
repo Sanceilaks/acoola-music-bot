@@ -5,7 +5,9 @@ import {
   queuedDropsForExtraSkips,
   withChannelLock,
 } from "../src/server/playback-lock";
-import { getState, takeExternalStreams } from "../src/server/player-state";
+import { clearAllChannelStates, getState, takeExternalStreams } from "../src/server/player-state";
+import { releaseOwnedResources } from "../src/server/channel-runtime";
+import type { TCleanupContext } from "../src/server/context";
 
 describe("channel lock", () => {
   test("does not run two tasks for the same channel at once", async () => {
@@ -100,4 +102,25 @@ describe("takeExternalStreams", () => {
     expect(state.externalStreams).toEqual([]);
     expect(state.streamHandle).toBeNull();
   });
+});
+
+test("detached channel cleanup removes prepared audio", () => {
+  const channelId = 91005;
+  const state = getState(channelId);
+  let removed = 0;
+  state.preparedAudio = {
+    url: "pipe:0",
+    decryptionKey: null,
+    codec: null,
+    remove: async () => { removed++; },
+    body: null,
+    fetchImpl: null,
+    reopen: null,
+  };
+
+  clearAllChannelStates();
+  releaseOwnedResources({} as TCleanupContext, channelId, state);
+
+  expect(removed).toBe(1);
+  expect(state.preparedAudio).toBeNull();
 });

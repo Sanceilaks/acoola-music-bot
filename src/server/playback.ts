@@ -129,6 +129,15 @@ const startMusicStream = async (
     });
 
     opened = audio;
+    state.preparedAudio = {
+      url: audio.url,
+      decryptionKey: audio.decryptionKey,
+      codec: audio.codec,
+      remove: audio.remove ?? null,
+      body: audio.body ?? null,
+      fetchImpl: request,
+      reopen: audio.reopen ?? null,
+    };
 
     if (!stillCurrent() || audioAbort.signal.aborted) return cancelStart(null);
 
@@ -192,15 +201,6 @@ const startMusicStream = async (
     // A fast ffmpeg exit queues onEnd before this function returns. onEnd
     // waits for the channel lock and checks ffmpegEpoch again, so the previous
     // track's exit cannot start a second stream.
-    state.preparedAudio = {
-      url: audio.url,
-      decryptionKey: audio.decryptionKey,
-      codec: audio.codec,
-      remove: audio.remove ?? null,
-      body: audio.body ?? null,
-      fetchImpl: request,
-      reopen: audio.reopen ?? null,
-    };
     state.audioSsrc = audioSsrc;
     state.rtpHost = ip;
 
