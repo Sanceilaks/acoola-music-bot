@@ -1,7 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { EffectiveProxy } from "../config/model";
 import { userError } from "../../i18n/text";
+import { redactSecrets, technicalDetail } from "../net/error-detail";
+import { isDeadline } from "./deadline";
 import { probeAudio, type ProbedBody } from "./probe";
+import { getYtDlpExecutable } from "../paths";
+import { createCookieFile } from "./cookies";
 
 const PROXY_ENV = [
   "http_proxy",
@@ -58,44 +62,82 @@ const openYtDlp = async (
   mediaUrl: string,
   proxy: EffectiveProxy,
   signal: AbortSignal,
+  deadline?: AbortSignal,
+  cookies = "",
 ): Promise<ProbedBody> => {
-  const bin = process.env.YT_DLP_BIN?.trim() || "yt-dlp";
-  const child = spawn(bin, ytDlpArgs(mediaUrl, proxy), {
+  const cookieFile = await createCookieFile(cookies);
+  const bin = getYtDlpExecutable();
+  const args = ytDlpArgs(mediaUrl, proxy);
+  if (cookieFile) args.splice(args.length - 1, 0, "--cookies", cookieFile.path);
+  const child = spawn(bin, args, {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
     env: childEnv(),
   });
+  if (cookieFile) child.once("close", () => { void cookieFile.remove(); });
 
-  child.stderr?.resume();
+  let stderr = "";
+
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr = `${stderr}${chunk.toString()}`.slice(-400);
+  });
 
   const cancel = (): void => {
     killGroup(child);
+  };
+
+  const deadlineError = (): Error => {
+    const detail = redactSecrets(stderr).trim();
+
+    return userError("stream.timeout", {
+      detail: (detail ? `yt-dlp: ${detail}` : "yt-dlp produced no output before the start deadline").slice(0, 400),
+    });
   };
 
   const onAbort = (): void => cancel();
 
   if (signal.aborted) {
     cancel();
-    throw userError("stream.cancelled");
+    throw isDeadline(signal) ? deadlineError() : userError("stream.cancelled");
   }
 
   signal.addEventListener("abort", onAbort, { once: true });
 
   let settled = false;
+
+  const onDeadline = (): void => {
+    if (!settled) cancel();
+  };
+
+  if (deadline?.aborted) {
+    cancel();
+    throw deadlineError();
+  }
+
+  deadline?.addEventListener("abort", onDeadline, { once: true });
+
   const failed = new Promise<never>((_, reject) => {
-    child.once("error", () => {
-      if (!settled) reject(userError("stream.ytdlpMissing"));
+    child.once("error", (error: unknown) => {
+      if (!settled) reject(userError("stream.ytdlpMissing", { detail: technicalDetail(error) }));
     });
     child.once("exit", (code) => {
       if (settled) return;
 
       if (signal.aborted) {
-        reject(userError("stream.cancelled"));
+        reject(isDeadline(signal) ? deadlineError() : userError("stream.cancelled"));
 
         return;
       }
 
-      if (code !== 0 && code !== null) reject(userError("stream.invalid"));
+      if (deadline?.aborted) {
+        reject(deadlineError());
+
+        return;
+      }
+
+      if (code !== 0 && code !== null) {
+        reject(userError("stream.invalid", { detail: redactSecrets(`yt-dlp exit ${code}: ${stderr}`).slice(0, 400) }));
+      }
     });
   });
 
@@ -145,17 +187,23 @@ const openYtDlp = async (
 
   try {
     const result = await Promise.race([
-      probeAudio(stream, signal),
+      probeAudio(stream, deadline ? AbortSignal.any([signal, deadline]) : signal),
       failed,
     ]);
 
     settled = true;
+    deadline?.removeEventListener("abort", onDeadline);
 
     return result;
   } catch (error) {
     settled = true;
+    deadline?.removeEventListener("abort", onDeadline);
     signal.removeEventListener("abort", onAbort);
     cancel();
+
+    if (deadline?.aborted && !signal.aborted) throw deadlineError();
+    if (isDeadline(signal)) throw deadlineError();
+
     throw error;
   }
 };

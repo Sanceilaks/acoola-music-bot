@@ -10,7 +10,7 @@ const ydls = unescapeShell(rawYdls);
 const resource = unescapeShell(rawResource);
 
 if (!ydls || !resource) {
-	console.error("usage: node ydls-helper/ydls.mjs <ydls-url> <resource-url>");
+	console.error("usage: node scripts/ydls.mjs <ydls-url> <resource-url>");
 	console.error("stdout is audio. Set YDL_TOKEN to send Authorization: Bearer.");
 	process.exit(2);
 }

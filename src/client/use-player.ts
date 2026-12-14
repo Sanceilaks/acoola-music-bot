@@ -1,5 +1,5 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
@@ -17,6 +17,7 @@ const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
   queue: [],
+  playbackError: null,
 };
 
 const getErrorMessage = (error: unknown): string =>
@@ -75,24 +76,37 @@ const usePlayer = () => {
   };
   const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
   const [error, setError] = useState("");
+  const queuedBefore = useRef(0);
+  const queueCleared = queuedBefore.current > 0 && player.queue.length === 0 && !player.playbackError;
+
+  queuedBefore.current = player.queue.length;
   const [isBusy, setIsBusy] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
   const [availability, setAvailability] = useState<ProviderAvailability>({
     youtube: true,
     spotify: false,
+    soundcloud: true,
     yandex: true,
   });
   const [source, setSource] = useState<MusicSourceId>("yandex");
+  const playerUpdates = useRef(0);
 
   usePush<TSharkord>(({ channelId, player: pushedPlayer }) => {
     if (channelId !== currentVoiceChannelId || !pushedPlayer) return;
 
+    playerUpdates.current += 1;
     setPlayer(pushedPlayer);
   });
+
+  useEffect(() => {
+    if (player.streamActive || queueCleared) setError("");
+  }, [player.streamActive, player.playbackStartedAtEpochMs, queueCleared]);
 
   useEffect(() => {
     setError("");
 
     if (!currentVoiceChannelId) {
+      playerUpdates.current += 1;
       setPlayer(EMPTY_PLAYER_STATE);
 
       return;
@@ -110,15 +124,18 @@ const usePlayer = () => {
           if (next.yandex) return "yandex";
           if (next.youtube) return "youtube";
           if (next.spotify) return "spotify";
+          if (next.soundcloud) return "soundcloud";
 
           return current;
         });
       })
       .catch(() => {});
 
-    callAction("getPlayerState")
+    const updatesAtRequest = playerUpdates.current;
+
+    callAction("getPlayerState", { channelId: currentVoiceChannelId })
       .then((state) => {
-        if (!cancelled) setPlayer(state);
+        if (!cancelled && playerUpdates.current === updatesAtRequest) setPlayer(state);
       })
       .catch(() => {});
 
@@ -130,23 +147,31 @@ const usePlayer = () => {
   const run = useCallback(
     async (
       call: () => Promise<PlayerActionResponse>,
+      adding = false,
     ) => {
       setIsBusy(true);
+      if (adding) setIsAdding(true);
 
       try {
         const response = await call();
 
+        playerUpdates.current += 1;
         setPlayer(response.player);
         setError("");
       } catch (err) {
         setError(getErrorMessage(err));
       } finally {
         setIsBusy(false);
+        if (adding) setIsAdding(false);
       }
     },
     [],
   );
 
+  const shownError =
+    player.streamActive || queueCleared
+      ? ""
+      : error || (player.playbackError ? JSON.stringify(player.playbackError) : "");
   const elapsedSeconds = useElapsedSeconds(player);
   const duration = player.currentTrackDurationSeconds;
   const progressPercent =
@@ -157,12 +182,13 @@ const usePlayer = () => {
   return {
     can,
     elapsedSeconds,
-    error,
+    error: shownError,
     isBusy,
+    isAdding,
     isDisconnected: !currentVoiceChannelId,
     availability,
     play: (query: string) =>
-      run(() => callAction("playMusic", { query, source })),
+      run(() => callAction("playMusic", { query, source }), true),
     setSource,
     source,
     player,

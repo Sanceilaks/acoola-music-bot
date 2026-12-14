@@ -4,8 +4,9 @@ type ProviderAccent = {
   id: MusicSourceId;
   accent: string;
   ink: string;
-  labelKey: "provider.youtube" | "provider.spotify" | "provider.yandex";
-  searchKey: "player.searchYouTube" | "player.searchSpotify" | "player.searchYandex";
+  labelKey: "provider.youtube" | "provider.spotify" | "provider.soundcloud" | "provider.yandex";
+  shortLabelKey: "provider.youtubeShort" | "provider.spotifyShort" | "provider.soundcloudShort" | "provider.yandexShort";
+  searchKey: "player.searchYouTube" | "player.searchSpotify" | "player.searchSoundCloud" | "player.searchYandex";
 };
 
 const PROVIDERS: readonly ProviderAccent[] = [
@@ -14,6 +15,7 @@ const PROVIDERS: readonly ProviderAccent[] = [
     accent: "#FF0033",
     ink: "#ffffff",
     labelKey: "provider.youtube",
+    shortLabelKey: "provider.youtubeShort",
     searchKey: "player.searchYouTube",
   },
   {
@@ -21,19 +23,32 @@ const PROVIDERS: readonly ProviderAccent[] = [
     accent: "#1ED760",
     ink: "#000000",
     labelKey: "provider.spotify",
+    shortLabelKey: "provider.spotifyShort",
     searchKey: "player.searchSpotify",
+  },
+  {
+    id: "soundcloud",
+    accent: "#FF5500",
+    ink: "#ffffff",
+    labelKey: "provider.soundcloud",
+    shortLabelKey: "provider.soundcloudShort",
+    searchKey: "player.searchSoundCloud",
   },
   {
     id: "yandex",
     accent: "#FFDB4D",
     ink: "#000000",
     labelKey: "provider.yandex",
+    shortLabelKey: "provider.yandexShort",
     searchKey: "player.searchYandex",
   },
 ];
 
 const providerById = (id: string | null | undefined): ProviderAccent =>
-  PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[2]!;
+  PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[3]!;
+
+const isProviderId = (id: string | null | undefined): id is MusicSourceId =>
+  PROVIDERS.some((provider) => provider.id === id);
 
 const washOf = (accent: string): string => {
   const value = Number.parseInt(accent.slice(1), 16);
@@ -61,5 +76,5 @@ const accentVars = (
   };
 };
 
-export { PROVIDERS, accentVars, providerById };
+export { PROVIDERS, accentVars, isProviderId, providerById };
 export type { ProviderAccent };

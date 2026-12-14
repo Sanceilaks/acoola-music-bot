@@ -1,6 +1,7 @@
-import { Innertube, UniversalCache } from "youtubei.js";
+import { Innertube, UniversalCache, YTNodes } from "youtubei.js";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
+import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxyKey } from "../net/fetch";
 import type { Recording } from "../match/recording";
 import { openProviderAudio } from "../stream/deliver";
@@ -169,19 +170,21 @@ const searchOne = async (runtime: PlaybackRuntime, text: string): Promise<Playab
   return track;
 };
 
-const videoById = async (
-  runtime: PlaybackRuntime,
+const trackFromInfo = (
+  info: {
+    basic_info: {
+      id?: string;
+      title?: string;
+      author?: string;
+      duration?: number;
+      thumbnail?: { url?: string }[];
+    };
+  },
   id: string,
-): Promise<PlayableTrack> => {
-  const yt = await youtubeClient(runtime.config);
-  const info = await yt.getBasicInfo(id);
-
-  if (info.playability_status && info.playability_status.status !== "OK") {
-    throw userError("track.linkUnavailable");
-  }
-
+): PlayableTrack | null => {
   const basic = info.basic_info;
-  const track = trackFromVideo(
+
+  return trackFromVideo(
     basic.id || id,
     basic.title?.trim() || "",
     basic.author ? [basic.author] : [],
@@ -189,10 +192,39 @@ const videoById = async (
     artwork(basic.thumbnail),
     "link",
   );
+};
 
-  if (!track) throw userError("track.linkMissing");
+const videoById = async (
+  runtime: PlaybackRuntime,
+  id: string,
+): Promise<PlayableTrack> => {
+  const yt = await youtubeClient(runtime.config);
 
-  return track;
+  // Innertube often marks a public video LOGIN_REQUIRED or UNPLAYABLE. Audio
+  // still comes from yt-dlp or YDLS, so that status does not reject the link.
+  let failure = "";
+
+  try {
+    const track = trackFromInfo(await yt.getBasicInfo(id), id);
+
+    if (track) return track;
+  } catch (error) {
+    if (error instanceof Error && "userKey" in error) throw error;
+
+    failure = technicalDetail(error) || failure;
+  }
+
+  try {
+    const track = trackFromInfo(await yt.music.getInfo(id), id);
+
+    if (track) return track;
+  } catch (error) {
+    if (error instanceof Error && "userKey" in error) throw error;
+
+    failure = technicalDetail(error) || failure;
+  }
+
+  throw userError("track.linkMissing", failure ? { detail: failure } : {});
 };
 
 const collectPlaylist = async (runtime: PlaybackRuntime, id: string): Promise<LoadedTracks> => {
@@ -309,21 +341,71 @@ const searchSongItems = async (
 ): Promise<{ id: string; recording: Recording }[]> => {
   const yt = await youtubeClient(config);
   const results = await yt.music.search(query, { type: "song" });
-  const shelf = results.songs;
 
-  if (!shelf) return [];
+  const shelves = results.contents?.filterType(YTNodes.MusicShelf) ?? [];
+  const seen = new Set<string>();
 
-  return shelf.contents.flatMap((item) => {
-    if (!item.title || !item.id) return [];
+  return shelves.flatMap((shelf) =>
+    shelf.contents.flatMap((item) => {
+      if (item.item_type !== "song") return [];
+      if (!item.title || !item.id || seen.has(item.id)) return [];
+
+      seen.add(item.id);
+
+      return [
+        {
+          id: item.id,
+          recording: {
+            title: item.title,
+            artists: (item.artists ?? []).map((artist) => artist.name),
+            durationSeconds: item.duration?.seconds ?? null,
+            album: item.album?.name ?? null,
+            isrc: null,
+          },
+        },
+      ];
+    }),
+  );
+};
+
+const searchVideoItems = async (
+  config: StoredConfig,
+  query: string,
+): Promise<{ id: string; recording: Recording }[]> => {
+  const yt = await youtubeClient(config);
+  const results = await yt.search(query, { type: "video" });
+
+  return results.results.filterType(YTNodes.Video).flatMap((video) => {
+    const rawTitle = asText(video.title);
+    const duration = video.duration.seconds;
+
+    if (!video.video_id || !rawTitle || duration <= 0) return [];
+
+    const cleaned = rawTitle
+      .replace(
+        /\s*[\[(](?:official\s+)?(?:music\s+video|audio|video|lyric\s+video|lyrics)[\])]/gi,
+        "",
+      )
+      .trim();
+
+    const separator = /\s+[-–—]\s+/.exec(cleaned);
+
+    const artist = separator
+      ? cleaned.slice(0, separator.index).trim()
+      : video.author?.name?.replace(/\s*-\s*Topic$/i, "").trim();
+
+    const title = separator
+      ? cleaned.slice(separator.index + separator[0].length).trim()
+      : cleaned;
 
     return [
       {
-        id: item.id,
+        id: video.video_id,
         recording: {
-          title: item.title,
-          artists: (item.artists ?? []).map((artist) => artist.name),
-          durationSeconds: item.duration?.seconds ?? null,
-          album: item.album?.name ?? null,
+          title,
+          artists: artist ? [artist] : [],
+          durationSeconds: duration,
+          album: null,
           isrc: null,
         },
       },
@@ -355,16 +437,26 @@ const youtubeSource: MusicSource = {
     } catch (error) {
       if (error instanceof Error && "userKey" in error) throw error;
 
-      throw userError("youtube.failed");
+      const detail = technicalDetail(error);
+
+      throw userError("youtube.failed", detail ? { detail } : {});
     }
   },
-  openAudio: (track, runtime, signal) => {
+  openAudio: (track, runtime, signal, log) => {
     requireEnabled(runtime);
 
     const media = track.canonicalUrl || watchUrl(track.trackId);
 
-    return openProviderAudio(runtime.config, "youtube", media, signal);
+    return openProviderAudio(runtime.config, "youtube", media, signal, log);
   },
 };
 
-export { claimsYouTube, parseYouTubeUrl, searchSongItems, searchSongs, youtubeSource };
+export {
+  claimsYouTube,
+  parseYouTubeUrl,
+  searchSongItems,
+  searchSongs,
+  searchVideoItems,
+  youtubeClient,
+  youtubeSource,
+};

@@ -1,4 +1,5 @@
 import { userError } from "../../i18n/text";
+import type { StreamLog } from "../stream/label";
 import type {
   LoadedTracks,
   MusicSource,
@@ -8,13 +9,14 @@ import type {
   ResolvedAudio,
 } from "./types";
 import { spotifySource } from "./spotify";
+import { soundcloudSource } from "./soundcloud";
 import { yandexSource } from "./yandex";
 import { youtubeSource } from "./youtube";
 
-const sources: MusicSource[] = [youtubeSource, spotifySource, yandexSource];
+const sources: MusicSource[] = [youtubeSource, spotifySource, soundcloudSource, yandexSource];
 
 const isProvider = (value: string | undefined): value is MusicSourceId =>
-  value === "youtube" || value === "spotify" || value === "yandex";
+  value === "youtube" || value === "spotify" || value === "soundcloud" || value === "yandex";
 
 const selectSource = (query: string, sourceId: string | undefined): MusicSourceId => {
   const trimmed = query.trim();
@@ -49,6 +51,7 @@ const openTrackAudio = async (
   track: PlayableTrack & { localFilePath?: string },
   runtime: PlaybackRuntime,
   signal: AbortSignal = new AbortController().signal,
+  log?: StreamLog,
 ): Promise<ResolvedAudio> => {
   if (track.localFilePath) {
     return {
@@ -56,6 +59,7 @@ const openTrackAudio = async (
       preview: false,
       decryptionKey: null,
       codec: track.localFilePath.endsWith(".ogg") ? "ogg" : "mp3",
+      route: "Local file",
       remove: null,
       body: null,
       reopen: null,
@@ -66,7 +70,7 @@ const openTrackAudio = async (
 
   if (!source) throw userError("source.unknown");
 
-  const audio = await source.openAudio(track, runtime, signal);
+  const audio = await source.openAudio(track, runtime, signal, log);
 
   return { ...audio, remove: audio.remove ?? null };
 };

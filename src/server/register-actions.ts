@@ -1,5 +1,6 @@
 import { Permission } from "@sharkord/plugin-sdk";
 import { text, userError } from "../i18n/text";
+import { failureLine } from "./stream/label";
 import { beginSkip, withChannelLock } from "./playback-lock";
 import { getExistingState, getPlayerStateSnapshot, getState, removeQueueItem } from "./player-state";
 import { signalMusicStream } from "./ffmpeg";
@@ -22,9 +23,10 @@ const registerPlayerActions = (
 ): void => {
   ctx.actions.register({
     name: "getPlayerState",
-    description: "Reads what is playing in the caller's voice channel",
-    executes: async (invoker) =>
-      getPlayerStateSnapshot(invoker.currentVoiceChannelId),
+    description: "Reads what is playing in the selected voice channel",
+    // The client can observe a rejoin before the invoker's voice channel is updated.
+    executes: async (_invoker, payload) =>
+      getPlayerStateSnapshot(payload.channelId),
   });
 
   ctx.actions.register({
@@ -39,7 +41,10 @@ const registerPlayerActions = (
         "voice.play",
       );
       const options = getPlaybackSettings();
-      const loaded = await resolveMusic(payload.query, payload.source, options);
+      const loaded = await resolveMusic(payload.query, payload.source, options).catch((error: unknown) => {
+        ctx.logger.error("Music request failed", failureLine(error));
+        throw error;
+      });
       const message = await withChannelLock(channelId, () =>
         queueOrStart(ctx, channelId, loaded.tracks, invoker.userId, options),
       );
@@ -57,9 +62,14 @@ const registerPlayerActions = (
         invoker.currentVoiceChannelId,
         "voice.queue",
       );
-      const removedItem = await withChannelLock(channelId, () =>
-        removeQueueItem(channelId, payload.position),
-      );
+      const removedItem = await withChannelLock(channelId, () => {
+        const removed = removeQueueItem(channelId, payload.position);
+        const state = getExistingState(channelId);
+
+        if (state && state.queue.length === 0) state.playbackError = null;
+
+        return removed;
+      });
 
       if (!removedItem) throw userError("queue.missing");
 
@@ -224,6 +234,7 @@ const registerPlayerActions = (
         state.skipWaiters = 0;
         state.queue = [];
         state.fastFails = 0;
+        state.playbackError = null;
         retireLivePlayback(ctx, channelId);
       });
 

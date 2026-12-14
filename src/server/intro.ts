@@ -20,8 +20,8 @@ const prepareIntroFile = async (): Promise<void> => {
   introFilePath = target;
 };
 
-const introQueueItem = (invokerUserId: number): QueueItem | null => {
-  if (!introFilePath) return null;
+const introQueueItem = (invokerUserId: number, enabled = true): QueueItem | null => {
+  if (!enabled || !introFilePath) return null;
 
   return {
     sourceId: "local",

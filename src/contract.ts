@@ -1,4 +1,4 @@
-type MusicSourceId = "youtube" | "spotify" | "yandex";
+type MusicSourceId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
 type PlayerQueueEntry = {
   position: number;
@@ -11,6 +11,14 @@ type UserText = {
   key: string;
   params?: Record<string, string | number>;
 };
+
+type DiagnosticStep = {
+  ok: boolean;
+  title: UserText;
+  lines: UserText[];
+};
+
+type DiagnosticStepId = "disabled" | "connection" | "auth" | "api" | "match" | "stream";
 
 type PlayerStateSnapshot = {
   currentSong: string | null;
@@ -26,6 +34,7 @@ type PlayerStateSnapshot = {
   playbackStartedAtEpochMs: number | null;
   currentTrackDurationSeconds: number | null;
   queue: PlayerQueueEntry[];
+  playbackError: UserText | null;
 };
 
 type PlayerActionResponse = {
@@ -35,10 +44,13 @@ type PlayerActionResponse = {
 };
 
 type ProxyRef = "inherit" | "direct" | string;
+type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
 
 type PublicEffective =
   | { kind: "direct" }
   | { kind: "proxy"; id: string; name: string };
+
+type PublicArtworkEffective = PublicEffective | { kind: "disabled" };
 
 type PublicStreaming = {
   id: string;
@@ -54,22 +66,39 @@ type PublicProvider = {
   available: boolean;
   proxy: ProxyRef;
   effective: PublicEffective;
+  artworkProxy: ArtworkProxyRef;
+  artworkEffective: PublicArtworkEffective;
   secretConfigured: boolean;
+  refreshConfigured: boolean;
   clientId: string;
   streaming: PublicStreaming[] | null;
   defaultStreaming: boolean;
-  matching: boolean;
 };
 
 type PublicConfig = {
   bitrate: string;
+  introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalArtworkProxy: "disabled" | "direct" | string;
+  ytDlpCookiesConfigured: boolean;
+  usque: {
+    enabled: boolean;
+    proxyType: "http" | "socks5";
+    mode: "standard" | "l4";
+    transport: "h3" | "h2";
+    sni: string;
+    endpointAddress: string;
+    endpointPort: number | null;
+    listenPort: number | null;
+    proxyId: string | null;
+    authConfigured: boolean;
+  };
   globalEffective: PublicEffective;
+  globalArtworkEffective: PublicArtworkEffective;
   proxies: {
     id: string;
     name: string;
-    url: string;
-    username: string;
+    protocol: "http" | "https" | "socks5";
     passwordConfigured: boolean;
   }[];
   streamers: {
@@ -83,12 +112,23 @@ type PublicConfig = {
 
 type AdminResult = { config: PublicConfig };
 
+type UsqueStatus = {
+  installed: boolean;
+  version: string | null;
+  registered: boolean;
+  process: "stopped" | "running" | "restarting";
+  connection: "unknown" | "connected" | "disconnected";
+  downloading: boolean;
+  supportsHttp2: boolean;
+  supportsSni: boolean;
+};
+
 type ProviderAvailability = Record<MusicSourceId, boolean>;
 
 type TSharkord = {
   actions: {
     getPlayerState: {
-      payload: void;
+      payload: { channelId: number };
       response: PlayerStateSnapshot;
     };
     getProviderAvailability: {
@@ -99,8 +139,29 @@ type TSharkord = {
       payload: void;
       response: PublicConfig;
     };
+    getUsqueStatus: { payload: void; response: UsqueStatus };
+    saveUsque: {
+      payload: Omit<PublicConfig["usque"], "proxyId" | "authConfigured"> & {
+        username?: string;
+        password?: string;
+        clearAuth?: boolean;
+      };
+      response: AdminResult;
+    };
+    testUsque: { payload: void; response: { ok: boolean; message: UserText } };
+    addWarpProxy: { payload: void; response: AdminResult };
+    registerUsque: { payload: void; response: { message: UserText; status: UsqueStatus } };
+    unregisterUsque: { payload: void; response: { message: UserText; status: UsqueStatus } };
+    uninstallUsque: { payload: { confirm: boolean }; response: { message: UserText; status: UsqueStatus; config: PublicConfig } };
     saveGeneral: {
-      payload: { bitrate: string; globalProxy: "direct" | string };
+      payload: {
+        bitrate: string;
+        introEnabled?: boolean;
+        globalProxy: "direct" | string;
+        globalArtworkProxy?: "disabled" | "direct" | string;
+        ytDlpCookies?: string;
+        clearYtDlpCookies?: boolean;
+      };
       response: AdminResult;
     };
     saveProxy: {
@@ -139,17 +200,32 @@ type TSharkord = {
       payload: { id: string };
       response: { ok: boolean; message: UserText };
     };
+    runDiagnostic: {
+      payload: {
+        provider: MusicSourceId;
+        step: DiagnosticStepId;
+        mediaUrl?: string | null;
+        trackId?: string | null;
+      };
+      response: {
+        step: DiagnosticStep;
+        mediaUrl: string | null;
+        trackId: string | null;
+      };
+    };
     saveSource: {
       payload: {
         id: MusicSourceId;
         enabled: boolean;
         proxy: ProxyRef;
+        artworkProxy?: ArtworkProxyRef;
         token?: string;
         clearToken?: boolean;
         clientId?: string;
         clientSecret?: string;
         clearClientSecret?: boolean;
-        matching?: boolean;
+        refreshToken?: string;
+        clearRefreshToken?: boolean;
         streaming?: {
           id?: string;
           mode: "yt-dlp" | "ydls";
@@ -193,15 +269,23 @@ type TSharkord = {
       args: void;
       response: string;
     };
+    "update-yt-dlp": {
+      args: void;
+      response: string;
+    };
+    "update-usque": { args: void; response: string };
   };
   push: {
     channelId: number;
     player?: PlayerStateSnapshot;
   };
+  userData: PluginUserData;
 };
 
 export type {
   AdminResult,
+  DiagnosticStep,
+  DiagnosticStepId,
   MusicSourceId,
   PlayerActionResponse,
   PlayerQueueEntry,
@@ -210,5 +294,10 @@ export type {
   PublicConfig,
   PublicProvider,
   TSharkord,
+  UsqueStatus,
   UserText,
+};
+
+type PluginUserData = {
+  hideCredit?: boolean;
 };

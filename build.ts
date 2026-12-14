@@ -8,13 +8,13 @@ const introMp3Path = path.join(import.meta.dir, "src/server/assets/intro.mp3");
 
 const writeCreditAssets = async (): Promise<void> => {
   const [icon, gif] = await Promise.all([
-    fs.readFile(path.join(assetsDir, "yandex-music.svg")),
+    fs.readFile(path.join(assetsDir, "music-note.svg")),
     fs.readFile(path.join(assetsDir, "bog-imgui.gif")),
   ]);
-  const source = `const yandexIconUrl = "data:image/svg+xml;base64,${icon.toString("base64")}";
+  const source = `const musicNoteUrl = "data:image/svg+xml;base64,${icon.toString("base64")}";
 const godGifUrl = "data:image/gif;base64,${gif.toString("base64")}";
 
-export { godGifUrl, yandexIconUrl };
+export { godGifUrl, musicNoteUrl };
 `;
 
   await fs.writeFile(path.join(assetsDir, "credit-assets.ts"), source);
@@ -22,12 +22,28 @@ export { godGifUrl, yandexIconUrl };
 
 await writeCreditAssets();
 
-const iconSvg = await fs.readFile(path.join(assetsDir, "yandex-music.svg"));
-const yandexIconUrl = `data:image/svg+xml;base64,${iconSvg.toString("base64")}`;
+const avatarFiles = {
+  local: "music-note.svg",
+  youtube: "youtubemusic.svg",
+  spotify: "spotify.svg",
+  soundcloud: "soundcloud.svg",
+  yandex: "yandex-music.svg",
+} as const;
+const avatarUrls = Object.fromEntries(
+  await Promise.all(Object.entries(avatarFiles).map(async ([provider, filename]) => {
+    const svg = await fs.readFile(path.join(assetsDir, filename), "utf8");
+    const whiteSvg = svg.replaceAll("currentColor", "#fff");
+
+    return [provider, `data:image/svg+xml;base64,${Buffer.from(whiteSvg).toString("base64")}`];
+  })),
+);
 
 await fs.writeFile(
   path.join(import.meta.dir, "src/server/logo-url.ts"),
-  `const yandexIconUrl = "${yandexIconUrl}";\n\nexport { yandexIconUrl };\n`,
+  `const avatarUrls = ${JSON.stringify(avatarUrls)} as const;\n` +
+  `const avatarUrlForTrack = (sourceId: string): string => {\n` +
+  `  return sourceId in avatarUrls ? avatarUrls[sourceId as keyof typeof avatarUrls] : avatarUrls.local;\n` +
+  `};\n\nexport { avatarUrlForTrack };\n`,
 );
 
 const introMp3 = await fs.readFile(introMp3Path);

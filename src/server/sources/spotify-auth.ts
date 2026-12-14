@@ -6,16 +6,23 @@ const TOKEN_URL = "https://accounts.spotify.com/api/token";
 // ClientCredentialsStrategy calls the global fetch for tokens and ignores the
 // fetch passed to SpotifyApi. This strategy uses the same transport for the
 // token request and leaves API calls on that transport via SpotifyApi options.
+// A saved user refresh token uses the refresh grant. Otherwise the request is
+// client credentials. A rotated refresh token stays in this instance.
 class ProxiedClientCredentials implements IAuthStrategy {
   private configuration: SdkConfiguration | null = null;
   private cached: AccessToken | null = null;
   private pending: Promise<AccessToken> | null = null;
 
+  private refreshToken: string;
+
   constructor(
     private readonly clientId: string,
     private readonly clientSecret: string,
     private readonly request: ProxyFetch,
-  ) {}
+    refreshToken = "",
+  ) {
+    this.refreshToken = refreshToken.trim();
+  }
 
   setConfiguration(configuration: SdkConfiguration): void {
     this.configuration = configuration;
@@ -52,13 +59,16 @@ class ProxiedClientCredentials implements IAuthStrategy {
 
   private async requestToken(): Promise<AccessToken> {
     const credentials = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString("base64");
+    const refresh = this.refreshToken;
     const response = await this.transport()(TOKEN_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Authorization: `Basic ${credentials}`,
       },
-      body: "grant_type=client_credentials",
+      body: refresh
+        ? `grant_type=refresh_token&refresh_token=${encodeURIComponent(refresh)}`
+        : "grant_type=client_credentials",
     });
 
     if (!response.ok) throw new Error("Failed to get access token.");
@@ -74,6 +84,7 @@ class ProxiedClientCredentials implements IAuthStrategy {
     };
 
     if (!token.access_token) throw new Error("Failed to get access token.");
+    if (token.refresh_token) this.refreshToken = token.refresh_token;
 
     this.cached = token;
 

@@ -7,6 +7,7 @@ import {
   plansFor,
   publicConfig,
   requireAdmin,
+  resolveArtworkProxy,
   resolveMetadataProxy,
   resolveYdlsProxy,
   resolveYtdlpProxy,
@@ -42,6 +43,56 @@ const entry = (mode: "yt-dlp" | "ydls", ref: string, streamerId: string | null =
 });
 
 describe("proxy inheritance", () => {
+  test("artwork defaults are independent from metadata and persist per source", () => {
+    const old = structuredClone(defaultConfig()) as unknown as Record<string, unknown>;
+    delete old.globalArtworkProxy;
+    const providers = old.providers as Record<string, Record<string, unknown>>;
+    delete providers.spotify!.artworkProxy;
+    const loaded = normalizeConfig(old);
+
+    expect(loaded.globalArtworkProxy).toBe("disabled");
+    expect(loaded.providers.spotify.artworkProxy).toBe("inherit");
+    expect(resolveArtworkProxy(loaded, "spotify")).toBeNull();
+    expect(publicConfig(loaded).globalArtworkEffective).toEqual({ kind: "disabled" });
+
+    const configured = saveGeneral(withProxies(), {
+      bitrate: "128k", globalProxy: "a", globalArtworkProxy: "b",
+    });
+    const spotify = saveProvider(configured, {
+      id: "spotify", enabled: true, proxy: "inherit", artworkProxy: "direct",
+    });
+    expect(resolveMetadataProxy(spotify, "spotify")).toMatchObject({ kind: "proxy", id: "a" });
+    expect(resolveArtworkProxy(configured, "spotify")).toMatchObject({ kind: "proxy", id: "b" });
+    expect(resolveArtworkProxy(spotify, "spotify")).toEqual({ kind: "direct" });
+    expect(publicConfig(spotify).providers.find((provider) => provider.id === "spotify")?.artworkProxy).toBe("direct");
+    expect(saveProvider(spotify, { id: "spotify", enabled: true, proxy: "inherit", artworkProxy: "disabled" }).providers.spotify.artworkProxy).toBe("disabled");
+  });
+
+  test("artwork proxy references block deletion and SOCKS is rejected", () => {
+    const config = withProxies();
+    config.globalProxy = "direct";
+    config.globalArtworkProxy = "b";
+    expect(() => deleteProxy(config, "b")).toThrow(/admin\.proxyInUse/);
+    config.globalArtworkProxy = "disabled";
+    config.providers.youtube.artworkProxy = "a";
+    expect(() => deleteProxy(config, "a")).toThrow(/admin\.proxyInUse/);
+
+    const socks = upsertProxy(defaultConfig(), { name: "socks", url: "socks5://127.0.0.1:1080" });
+    const id = socks.proxies[0]!.id;
+    expect(() => saveGeneral(socks, { bitrate: "128k", globalProxy: "direct", globalArtworkProxy: id })).toThrow(/admin\.proxyTransport/);
+    expect(() => saveProvider(socks, { id: "youtube", enabled: true, proxy: "direct", artworkProxy: id })).toThrow(/admin\.proxyTransport/);
+  });
+  test("yt-dlp cookies are write-only, retained on blank save, and removable", () => {
+    const cookie = "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tFALSE\t0\tsession\tsecret\n";
+    const first = saveGeneral(defaultConfig(), { bitrate: "128k", globalProxy: "direct", ytDlpCookies: cookie });
+    expect(first.ytDlpCookies).toBe(cookie);
+    expect(publicConfig(first).ytDlpCookiesConfigured).toBe(true);
+    expect(JSON.stringify(publicConfig(first))).not.toContain("session\\tsecret");
+    const retained = saveGeneral(first, { bitrate: "128k", globalProxy: "direct", ytDlpCookies: "" });
+    expect(retained.ytDlpCookies).toBe(cookie);
+    expect(saveGeneral(retained, { bitrate: "128k", globalProxy: "direct", clearYtDlpCookies: true }).ytDlpCookies).toBe("");
+    expect(() => saveGeneral(first, { bitrate: "128k", globalProxy: "direct", ytDlpCookies: "bad" })).toThrow(/admin\.invalidYtDlpCookies/);
+  });
   test("uses the global proxy when the provider and yt-dlp inherit", () => {
     const config = withProxies();
 
@@ -183,6 +234,8 @@ describe("config migration and secrets", () => {
 
     expect(cleared.proxies[0]!.password).toBe("");
     expect(view).not.toContain("\"password\"");
+    expect(view).not.toContain("proxy.example");
+    expect(view).not.toContain("\"username\"");
     expect(publicConfig(kept).proxies[0]!.passwordConfigured).toBe(true);
   });
 

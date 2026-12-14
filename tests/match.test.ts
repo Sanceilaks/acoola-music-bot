@@ -47,4 +47,49 @@ describe("recording match", () => {
       ]),
     ).toBe(1);
   });
+
+  test("accepts duplicate equally good recordings", () => {
+    expect(pickMatch(song({}), [song({}), song({})])).toBe(0);
+  });
+
+  test("accepts Infohazard with a slightly longer duration", () => {
+    const requested = song({
+      title: "Infohazard",
+      artists: ["Ninajirachi"],
+      durationSeconds: 269,
+      album: null,
+    });
+
+    expect(
+      pickMatch(requested, [
+        { ...requested, durationSeconds: 274 },
+      ]),
+    ).toBe(0);
+  });
+
+  test("tolerates spelling differences in artist names", () => {
+    const requested = song({
+      title: "HIGHSCHOOL OF THE DEAD",
+      artists: ["KISIDA KYODAN & THE AKEBOSI ROCKETS"],
+      durationSeconds: 202,
+      album: null,
+    });
+
+    expect(
+      pickMatch(requested, [
+        {
+          ...requested,
+          artists: ["Kishida Kyoudan & The Akeboshi Rockets"],
+        },
+      ]),
+    ).toBe(0);
+  });
+
+  test("rejects recordings with very different durations", () => {
+    expect(
+      pickMatch(song({}), [
+        song({ durationSeconds: 90 }),
+      ]),
+    ).toBeNull();
+  });
 });

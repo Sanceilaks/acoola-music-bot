@@ -99,13 +99,6 @@ const probeAudio = async (
         if (preview.length > 0) controller.enqueue(preview);
       }
 
-      if (signal.aborted) {
-        cancel();
-        controller.close();
-
-        return;
-      }
-
       const { done, value } = await reader.read();
 
       if (done) {

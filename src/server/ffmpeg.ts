@@ -158,6 +158,20 @@ const normalizeBitrate = (bitrate: string | undefined): string => {
   return "128k";
 };
 
+const opusAverageBitrate = (bitrate: string | undefined): number => {
+  const normalized = normalizeBitrate(bitrate);
+  const kilobits = Number.parseFloat(normalized);
+
+  return Number.isFinite(kilobits) ? Math.round(kilobits * 1000) : 128000;
+};
+
+const opusRtpCodecParameters = (bitrate: string | undefined) => ({
+  stereo: 1,
+  "sprop-stereo": 1,
+  maxplaybackrate: 48000,
+  maxaveragebitrate: opusAverageBitrate(bitrate),
+});
+
 const writeChunk = async (
   stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number> },
   chunk: Uint8Array,
@@ -346,6 +360,10 @@ const spawnMusicStream = async (
     "48000",
     "-ac",
     "2",
+    "-mapping_family",
+    "0",
+    "-vbr",
+    "on",
     "-b:a",
     audioBitrate,
     "-application",
@@ -442,5 +460,5 @@ const signalMusicStream = (
   process.ffmpeg.kill(signal);
 };
 
-export { buildRtpUrl, killMusicStream, reserveUdpPort, signalMusicStream, spawnMusicStream };
+export { buildRtpUrl, killMusicStream, opusRtpCodecParameters, reserveUdpPort, signalMusicStream, spawnMusicStream };
 export type { TSpawnedStreamProcess };

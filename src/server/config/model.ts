@@ -1,10 +1,26 @@
 import { userError } from "../../i18n/text";
+import { isIP } from "node:net";
 
-type MusicProviderId = "youtube" | "spotify" | "yandex";
+type MusicProviderId = "youtube" | "spotify" | "soundcloud" | "yandex";
 
 type ProxyRef = "inherit" | "direct" | string;
+type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
 
 type StreamMode = "yt-dlp" | "ydls";
+
+type StoredUsque = {
+  enabled: boolean;
+  proxyType: "http" | "socks5";
+  mode: "standard" | "l4";
+  transport: "h3" | "h2";
+  sni: string;
+  endpointAddress: string;
+  endpointPort: number | null;
+  listenPort: number | null;
+  username: string;
+  password: string;
+  proxyId: string | null;
+};
 
 type StoredProxy = {
   id: string;
@@ -36,10 +52,11 @@ type StoredStreaming = {
 type StoredProvider = {
   enabled: boolean;
   proxy: ProxyRef;
+  artworkProxy: ArtworkProxyRef;
   token: string;
   clientId: string;
   clientSecret: string;
-  matching: boolean;
+  refreshToken: string;
   streaming: StoredStreaming[] | null;
 };
 
@@ -47,7 +64,11 @@ type StoredConfig = {
   version: 1;
   migrated: boolean;
   bitrate: string;
+  introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalArtworkProxy: "disabled" | "direct" | string;
+  ytDlpCookies: string;
+  usque: StoredUsque;
   proxies: StoredProxy[];
   streamers: StoredStreamer[];
   providers: Record<MusicProviderId, StoredProvider>;
@@ -62,8 +83,7 @@ type EffectiveProxy =
 type PublicProxy = {
   id: string;
   name: string;
-  url: string;
-  username: string;
+  protocol: ProxyProtocol;
   passwordConfigured: boolean;
 };
 
@@ -77,6 +97,8 @@ type PublicStreamer = {
 type PublicEffective =
   | { kind: "direct" }
   | { kind: "proxy"; id: string; name: string };
+
+type PublicArtworkEffective = PublicEffective | { kind: "disabled" };
 
 type PublicStreaming = {
   id: string;
@@ -92,17 +114,24 @@ type PublicProvider = {
   available: boolean;
   proxy: ProxyRef;
   effective: PublicEffective;
+  artworkProxy: ArtworkProxyRef;
+  artworkEffective: PublicArtworkEffective;
   secretConfigured: boolean;
+  refreshConfigured: boolean;
   clientId: string;
   streaming: PublicStreaming[] | null;
   defaultStreaming: boolean;
-  matching: boolean;
 };
 
 type PublicConfig = {
   bitrate: string;
+  introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalArtworkProxy: "disabled" | "direct" | string;
+  ytDlpCookiesConfigured: boolean;
+  usque: Omit<StoredUsque, "username" | "password"> & { authConfigured: boolean };
   globalEffective: PublicEffective;
+  globalArtworkEffective: PublicArtworkEffective;
   proxies: PublicProxy[];
   streamers: PublicStreamer[];
   providers: PublicProvider[];
@@ -113,7 +142,7 @@ type LegacySettings = {
   bitrate: string;
 };
 
-const PROVIDER_IDS: readonly MusicProviderId[] = ["youtube", "spotify", "yandex"];
+const PROVIDER_IDS: readonly MusicProviderId[] = ["youtube", "spotify", "soundcloud", "yandex"];
 
 const BITRATE = /^\d+(?:\.\d+)?k$/i;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -173,23 +202,65 @@ const readHeaders = (entry: Record<string, unknown>): StoredHeader[] => {
 const emptyProvider = (): StoredProvider => ({
   enabled: true,
   proxy: "inherit",
+  artworkProxy: "inherit",
   token: "",
   clientId: "",
   clientSecret: "",
-  matching: false,
+  refreshToken: "",
   streaming: null,
 });
+
+const defaultUsque = (): StoredUsque => ({
+  enabled: false,
+  proxyType: "http",
+  mode: "standard",
+  transport: "h3",
+  sni: "",
+  endpointAddress: "",
+  endpointPort: null,
+  listenPort: null,
+  username: "",
+  password: "",
+  proxyId: null,
+});
+
+const savedPort = (value: unknown): number | null =>
+  Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 65535 ? Number(value) : null;
+
+const normalizeUsque = (value: unknown): StoredUsque => {
+  const base = defaultUsque();
+  if (!isRecord(value)) return base;
+
+  return {
+    enabled: value.enabled === true,
+    proxyType: value.proxyType === "socks5" ? "socks5" : "http",
+    mode: value.mode === "l4" ? "l4" : "standard",
+    transport: value.transport === "h2" ? "h2" : "h3",
+    sni: asString(value.sni),
+    endpointAddress: asString(value.endpointAddress),
+    endpointPort: savedPort(value.endpointPort),
+    listenPort: savedPort(value.listenPort),
+    username: asString(value.username),
+    password: asString(value.password),
+    proxyId: typeof value.proxyId === "string" && value.proxyId ? value.proxyId : null,
+  };
+};
 
 const defaultConfig = (): StoredConfig => ({
   version: 1,
   migrated: false,
   bitrate: "128k",
+  introEnabled: true,
   globalProxy: "direct",
+  globalArtworkProxy: "disabled",
+  ytDlpCookies: "",
+  usque: defaultUsque(),
   proxies: [],
   streamers: [],
   providers: {
     youtube: emptyProvider(),
     spotify: emptyProvider(),
+    soundcloud: emptyProvider(),
     yandex: emptyProvider(),
   },
 });
@@ -204,6 +275,13 @@ const asProxyRef = (value: unknown): ProxyRef => {
   if (typeof value === "string" && value.trim()) return value.trim();
 
   return "inherit";
+};
+
+const asArtworkProxyRef = (value: unknown, fallback: "inherit" | "disabled"): ArtworkProxyRef => {
+  if (value === "inherit" || value === "disabled" || value === "direct") return value;
+  if (typeof value === "string" && value.trim()) return value.trim();
+
+  return fallback;
 };
 
 const normalizeStreaming = (value: unknown): StoredStreaming[] | null => {
@@ -239,10 +317,11 @@ const normalizeProvider = (value: unknown): StoredProvider => {
   return {
     enabled: value.enabled !== false,
     proxy: asProxyRef(value.proxy),
+    artworkProxy: asArtworkProxyRef(value.artworkProxy, "inherit"),
     token: asString(value.token),
     clientId: asString(value.clientId).trim(),
     clientSecret: asString(value.clientSecret),
-    matching: value.matching === true,
+    refreshToken: asString(value.refreshToken),
     streaming: normalizeStreaming(value.streaming),
   };
 };
@@ -251,6 +330,8 @@ const normalizeConfig = (value: unknown): StoredConfig => {
   const base = defaultConfig();
 
   if (!isRecord(value) || value.version !== 1) return base;
+
+  const usque = normalizeUsque(value.usque);
 
   const proxies = Array.isArray(value.proxies)
     ? value.proxies.flatMap((entry) => {
@@ -291,17 +372,27 @@ const normalizeConfig = (value: unknown): StoredConfig => {
     bitrate: BITRATE.test(asString(value.bitrate).trim())
       ? asString(value.bitrate).trim().toLowerCase()
       : "128k",
+    introEnabled: value.introEnabled !== false,
     globalProxy:
       value.globalProxy === "direct" || typeof value.globalProxy === "string"
         ? value.globalProxy === "direct"
           ? "direct"
           : value.globalProxy.trim() || "direct"
         : "direct",
+    globalArtworkProxy: value.globalArtworkProxy === "inherit"
+      ? "disabled"
+      : asArtworkProxyRef(value.globalArtworkProxy, "disabled"),
+    ytDlpCookies: asString(value.ytDlpCookies),
+    usque: {
+      ...usque,
+      proxyId: usque.proxyId && proxies.some((proxy) => proxy.id === usque.proxyId) ? usque.proxyId : null,
+    },
     proxies,
     streamers,
     providers: {
       youtube: normalizeProvider(providers.youtube),
       spotify: normalizeProvider(providers.spotify),
+      soundcloud: normalizeProvider(providers.soundcloud),
       yandex: normalizeProvider(providers.yandex),
     },
   };
@@ -440,6 +531,23 @@ const resolveChain = (config: StoredConfig, ref: ProxyRef, fallback: EffectivePr
 const resolveMetadataProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy =>
   requireJsProxy(resolveChain(config, config.providers[provider].proxy, resolveGlobal(config)));
 
+const resolveArtworkProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy | null => {
+  const selected = config.providers[provider].artworkProxy;
+  const ref = selected === "inherit" ? config.globalArtworkProxy : selected;
+
+  if (ref === "disabled") return null;
+  if (ref === "direct") return { kind: "direct" };
+
+  return requireJsProxy(namedProxy(config, ref));
+};
+
+const resolveGlobalArtworkProxy = (config: StoredConfig): EffectiveProxy | null => {
+  if (config.globalArtworkProxy === "disabled") return null;
+  if (config.globalArtworkProxy === "direct") return { kind: "direct" };
+
+  return requireJsProxy(namedProxy(config, config.globalArtworkProxy));
+};
+
 const resolveYtdlpProxy = (
   config: StoredConfig,
   provider: MusicProviderId,
@@ -469,6 +577,9 @@ const resolveEntryProxy = (
 const toPublicEffective = (proxy: EffectiveProxy): PublicEffective =>
   proxy.kind === "direct" ? { kind: "direct" } : { kind: "proxy", id: proxy.id, name: proxy.name };
 
+const toPublicArtworkEffective = (proxy: EffectiveProxy | null): PublicArtworkEffective =>
+  proxy ? toPublicEffective(proxy) : { kind: "disabled" };
+
 const defaultStreaming = (): StoredStreaming[] => [
   { id: "default-ytdlp", mode: "yt-dlp", proxy: "inherit", streamerId: null },
 ];
@@ -482,11 +593,7 @@ const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boole
   if (!provider.enabled) return false;
   if (id === "yandex") return provider.token.trim().length > 0;
   if (id === "spotify") {
-    return (
-      provider.clientId.trim().length > 0 &&
-      provider.clientSecret.trim().length > 0 &&
-      provider.matching
-    );
+    return provider.clientId.trim().length > 0 && provider.clientSecret.trim().length > 0;
   }
 
   return true;
@@ -494,13 +601,28 @@ const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boole
 
 const publicConfig = (config: StoredConfig): PublicConfig => ({
   bitrate: config.bitrate,
+  introEnabled: config.introEnabled,
   globalProxy: config.globalProxy,
+  globalArtworkProxy: config.globalArtworkProxy,
+  ytDlpCookiesConfigured: config.ytDlpCookies.length > 0,
+  usque: {
+    enabled: config.usque.enabled,
+    proxyType: config.usque.proxyType,
+    mode: config.usque.mode,
+    transport: config.usque.transport,
+    sni: config.usque.sni,
+    endpointAddress: config.usque.endpointAddress,
+    endpointPort: config.usque.endpointPort,
+    listenPort: config.usque.listenPort,
+    proxyId: config.usque.proxyId,
+    authConfigured: !!(config.usque.username && config.usque.password),
+  },
   globalEffective: toPublicEffective(resolveGlobal(config)),
+  globalArtworkEffective: toPublicArtworkEffective(resolveGlobalArtworkProxy(config)),
   proxies: config.proxies.map((proxy) => ({
     id: proxy.id,
     name: proxy.name,
-    url: publicUrl(proxy.url),
-    username: proxy.username,
+    protocol: proxyProtocol(proxy.url),
     passwordConfigured: proxy.password.length > 0,
   })),
   streamers: config.streamers.map((streamer) => ({
@@ -519,12 +641,15 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
       available: providerAvailable(id, provider),
       proxy: provider.proxy,
       effective: toPublicEffective(resolveMetadataProxy(config, id)),
+      artworkProxy: provider.artworkProxy,
+      artworkEffective: toPublicArtworkEffective(resolveArtworkProxy(config, id)),
       secretConfigured:
         id === "yandex"
           ? provider.token.trim().length > 0
           : id === "spotify"
             ? provider.clientSecret.length > 0
             : false,
+      refreshConfigured: id === "spotify" && provider.refreshToken.trim().length > 0,
       clientId: id === "spotify" ? provider.clientId : "",
       streaming:
         entries?.map((entry) => ({
@@ -535,7 +660,6 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
           effective: toPublicEffective(resolveEntryProxy(config, id, entry)),
         })) ?? null,
       defaultStreaming: id !== "yandex" && usesDefaultStreaming(provider),
-      matching: id === "spotify" ? provider.matching : false,
     };
   }),
 });
@@ -543,16 +667,17 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
 const availability = (config: StoredConfig): Record<MusicProviderId, boolean> => ({
   youtube: providerAvailable("youtube", config.providers.youtube),
   spotify: providerAvailable("spotify", config.providers.spotify),
+  soundcloud: providerAvailable("soundcloud", config.providers.soundcloud),
   yandex: providerAvailable("yandex", config.providers.yandex),
 });
 
 const proxyReferencedBy = (config: StoredConfig, id: string): boolean => {
-  if (config.globalProxy === id) return true;
+  if (config.globalProxy === id || config.globalArtworkProxy === id) return true;
 
   return PROVIDER_IDS.some((providerId) => {
     const provider = config.providers[providerId];
 
-    if (provider.proxy === id) return true;
+    if (provider.proxy === id || provider.artworkProxy === id) return true;
 
     return (provider.streaming ?? []).some((entry) => entry.proxy === id);
   });
@@ -589,12 +714,18 @@ const assertSelectable = (config: StoredConfig, id: string, transport: "js" | "a
 
 const assertProxyRefs = (config: StoredConfig): void => {
   if (config.globalProxy !== "direct") assertSelectable(config, config.globalProxy, "js");
+  if (config.globalArtworkProxy !== "disabled" && config.globalArtworkProxy !== "direct") {
+    assertSelectable(config, config.globalArtworkProxy, "js");
+  }
 
   for (const providerId of PROVIDER_IDS) {
     const provider = config.providers[providerId];
 
     if (provider.proxy !== "inherit" && provider.proxy !== "direct") {
       assertSelectable(config, provider.proxy, "js");
+    }
+    if (provider.artworkProxy !== "inherit" && provider.artworkProxy !== "disabled" && provider.artworkProxy !== "direct") {
+      assertSelectable(config, provider.artworkProxy, "js");
     }
 
     for (const entry of provider.streaming ?? []) {
@@ -654,6 +785,86 @@ const upsertProxy = (config: StoredConfig, input: ProxyInput): StoredConfig => {
 
   assertProxyRefs(next);
 
+  return next;
+};
+
+type UsqueInput = Omit<StoredUsque, "username" | "password" | "proxyId"> & {
+  username?: string;
+  password?: string;
+  clearAuth?: boolean;
+};
+
+const usquePort = (value: number | null): number | null => {
+  if (value === null) return null;
+  if (!Number.isInteger(value) || value < 1 || value > 65535) throw userError("usque.invalidPort");
+  return value;
+};
+
+const usqueProxyUrl = (settings: StoredUsque): string =>
+  `${settings.proxyType}://127.0.0.1:${settings.listenPort ?? (settings.proxyType === "http" ? 8000 : 1080)}`;
+
+const saveUsque = (config: StoredConfig, input: UsqueInput): StoredConfig => {
+  if (input.proxyType !== "http" && input.proxyType !== "socks5") throw userError("usque.invalidSettings");
+  if (input.mode !== "standard" && input.mode !== "l4") throw userError("usque.invalidSettings");
+  if (input.transport !== "h3" && input.transport !== "h2") throw userError("usque.invalidSettings");
+  if (input.mode === "l4" && input.transport === "h2") throw userError("usque.l4Http2");
+  const sni = input.sni.trim();
+  const endpointAddress = input.endpointAddress.trim();
+  if (sni && (sni.length > 253 || !/^[a-zA-Z0-9.-]+$/.test(sni))) throw userError("usque.invalidSni");
+  if (endpointAddress && isIP(endpointAddress) === 0) throw userError("usque.invalidEndpoint");
+  const username = input.clearAuth ? "" : input.username?.trim() || config.usque.username;
+  const password = input.clearAuth ? "" : input.password || config.usque.password;
+  if (username.length > 255 || password.length > 255 || /[\r\n]/.test(username + password) || (!!username !== !!password)) {
+    throw userError("usque.invalidAuth");
+  }
+
+  let next = normalizeConfig(structuredClone(config));
+  next.usque = {
+    enabled: input.enabled,
+    proxyType: input.proxyType,
+    mode: input.mode,
+    transport: input.transport,
+    sni,
+    endpointAddress,
+    endpointPort: usquePort(input.endpointPort),
+    listenPort: usquePort(input.listenPort),
+    username,
+    password,
+    proxyId: config.usque.proxyId,
+  };
+  if (next.usque.proxyId) {
+    next = upsertProxy(next, {
+      id: next.usque.proxyId,
+      name: "WARP",
+      url: usqueProxyUrl(next.usque),
+      username,
+      password,
+      clearPassword: !password,
+    });
+  }
+  return next;
+};
+
+const addWarpProxy = (config: StoredConfig): StoredConfig => {
+  if (config.proxies.some((proxy) => proxy.name.trim().toLowerCase() === "warp" && proxy.id !== config.usque.proxyId)) {
+    throw userError("usque.duplicateWarp");
+  }
+  const next = upsertProxy(config, {
+    id: config.usque.proxyId ?? undefined,
+    name: "WARP",
+    url: usqueProxyUrl(config.usque),
+    username: config.usque.username,
+    password: config.usque.password,
+    clearPassword: !config.usque.password,
+  });
+  next.usque.proxyId = config.usque.proxyId ?? next.proxies.at(-1)!.id;
+  return next;
+};
+
+const removeWarpProxy = (config: StoredConfig): StoredConfig => {
+  if (!config.usque.proxyId) return config;
+  const next = deleteProxy(config, config.usque.proxyId);
+  next.usque.proxyId = null;
   return next;
 };
 
@@ -737,6 +948,7 @@ const deleteProxy = (config: StoredConfig, id: string): StoredConfig => {
   const next = normalizeConfig(structuredClone(config));
 
   next.proxies = next.proxies.filter((proxy) => proxy.id !== id);
+  if (next.usque.proxyId === id) next.usque.proxyId = null;
 
   return next;
 };
@@ -762,23 +974,42 @@ type ProviderInput = {
   id: MusicProviderId;
   enabled: boolean;
   proxy: ProxyRef;
+  artworkProxy?: ArtworkProxyRef;
   token?: string;
   clearToken?: boolean;
   clientId?: string;
   clientSecret?: string;
   clearClientSecret?: boolean;
-  matching?: boolean;
+  refreshToken?: string;
+  clearRefreshToken?: boolean;
   streaming?: StreamingInput[] | null;
 };
 
 const saveGeneral = (
   config: StoredConfig,
-  input: { bitrate: string; globalProxy: "direct" | string },
+  input: {
+    bitrate: string;
+    introEnabled?: boolean;
+    globalProxy: "direct" | string;
+    globalArtworkProxy?: "disabled" | "direct" | string;
+    ytDlpCookies?: string;
+    clearYtDlpCookies?: boolean;
+  },
 ): StoredConfig => {
   const next = normalizeConfig(structuredClone(config));
 
   next.bitrate = assertBitrate(input.bitrate);
+  if (input.introEnabled !== undefined) next.introEnabled = input.introEnabled;
   next.globalProxy = input.globalProxy;
+  if (input.globalArtworkProxy !== undefined) next.globalArtworkProxy = input.globalArtworkProxy;
+  if (input.clearYtDlpCookies) next.ytDlpCookies = "";
+  else if (input.ytDlpCookies?.trim()) {
+    const cookies = input.ytDlpCookies.replace(/\r\n/g, "\n");
+    if (cookies.length > 1024 * 1024 || !/^# (?:Netscape )?HTTP Cookie File(?:\n|\r?\n)/.test(cookies)) {
+      throw userError("admin.invalidYtDlpCookies");
+    }
+    next.ytDlpCookies = cookies;
+  }
   assertProxyRefs(next);
 
   return next;
@@ -790,6 +1021,7 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
 
   current.enabled = input.enabled;
   current.proxy = input.proxy;
+  if (input.artworkProxy !== undefined) current.artworkProxy = input.artworkProxy;
 
   if (input.id === "yandex") {
     current.token = keepSecret(input.token, input.clearToken, current.token);
@@ -799,7 +1031,7 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
     if (input.clientId !== undefined) current.clientId = input.clientId.trim();
 
     current.clientSecret = keepSecret(input.clientSecret, input.clearClientSecret, current.clientSecret);
-    current.matching = input.matching === true;
+    current.refreshToken = keepSecret(input.refreshToken, input.clearRefreshToken, current.refreshToken);
   }
 
   if (input.id !== "yandex") {
@@ -835,7 +1067,7 @@ type StreamingPlan = {
 
 const plansFor = (
   config: StoredConfig,
-  provider: "youtube" | "spotify",
+  provider: "youtube" | "spotify" | "soundcloud",
   mediaUrl: string,
 ): StreamingPlan[] =>
   streamingEntries(config.providers[provider]).map((entry) => ({
@@ -856,6 +1088,7 @@ const plansFor = (
   }));
 
 export type {
+  ArtworkProxyRef,
   EffectiveProxy,
   LegacySettings,
   ProxyProtocol,
@@ -863,15 +1096,19 @@ export type {
   ProviderInput,
   ProxyInput,
   PublicConfig,
+  PublicArtworkEffective,
   PublicEffective,
   StoredConfig,
   StoredProxy,
   StoredStreamer,
+  StoredUsque,
   StreamerInput,
   StreamingPlan,
+  UsqueInput,
 };
 export {
   applyLegacy,
+  addWarpProxy,
   availability,
   defaultConfig,
   deleteProxy,
@@ -882,14 +1119,18 @@ export {
   providerAvailable,
   proxyEndpoint,
   publicConfig,
+  removeWarpProxy,
   requireAdmin,
   resolveEntryProxy,
   resolveGlobal,
   resolveMetadataProxy,
+  resolveArtworkProxy,
   resolveYdlsProxy,
   resolveYtdlpProxy,
   saveGeneral,
   saveProvider,
+  saveUsque,
+  usqueProxyUrl,
   upsertProxy,
   upsertStreamer,
 };

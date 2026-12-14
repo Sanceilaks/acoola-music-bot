@@ -1,13 +1,17 @@
 import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip } from "@sharkord/ui";
+import { useUserData } from "@sharkord/plugin-sdk/client";
+import type { TSharkord } from "../contract";
 import { memo, useEffect, useState, type PointerEvent } from "react";
 import { parseUserText } from "../i18n/text";
-import { godGifUrl, yandexIconUrl } from "./assets/credit-assets";
+import { godGifUrl, musicNoteUrl } from "./assets/credit-assets";
 import { usePluginT } from "./i18n";
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from "./icons";
 import { Queue } from "./queue";
+import { providerForLink } from "./link-provider";
+import { UserPreferences } from "./user-settings";
 import { useUserName } from "./store";
 import { panelStyle } from "./styles";
-import { PROVIDERS, accentVars, providerById } from "./providers";
+import { PROVIDERS, accentVars, isProviderId, providerById } from "./providers";
 import { formatDuration, usePlayer } from "./use-player";
 
 
@@ -17,11 +21,14 @@ type PlayerPanelProps = {
 
 const PlayerPanel = ({ controller }: PlayerPanelProps) => {
   const t = usePluginT();
+  const { data: userData } = useUserData<TSharkord>();
+  const hideCredit = userData.hideCredit === true;
   const {
     can,
     elapsedSeconds,
     error,
     isBusy,
+    isAdding,
     jumpTo,
     pause,
     play,
@@ -33,12 +40,14 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
     stop,
   } = controller;
   const [query, setQuery] = useState("");
+  const [failedArtworkUrl, setFailedArtworkUrl] = useState<string | null>(null);
   const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
 
   const addedBy = useUserName(player.currentInvokerUserId);
   const isPlaying = player.streamActive;
   const isLoading = player.streamStarting;
+  const canStopNow = can.stop && (isPlaying || isLoading || player.queue.length > 0);
   const selected = providerById(source);
   const playing = providerById(player.currentProvider);
   const canSubmit = query.trim() !== "" && !isBusy && can.play && controller.availability[source];
@@ -76,6 +85,14 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
     setQuery("");
   };
 
+  const changeQuery = (next: string) => {
+    setQuery(next);
+
+    const provider = providerForLink(next);
+
+    if (provider && controller.availability[provider]) controller.setSource(provider);
+  };
+
   const parsedError = error ? parseUserText(error) : null;
   const errorText = parsedError
     ? t(parsedError.key, parsedError.params ?? {})
@@ -102,12 +119,13 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
               type="button"
               role="tab"
               className="ym-provider"
+              aria-label={t(provider.labelKey)}
               aria-selected={source === provider.id}
               aria-disabled={!enabled}
               disabled={!enabled}
               onClick={() => controller.setSource(provider.id)}
             >
-              {t(provider.labelKey)}
+              <span className="ym-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
             </button>
           );
         })}
@@ -121,7 +139,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
             placeholder={t(selected.searchKey)}
             aria-label={t("player.searchLabel")}
             disabled={!can.play}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => changeQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;
 
@@ -135,16 +153,18 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           type="button"
           className="ym-add"
           disabled={!canSubmit}
+          aria-busy={isAdding}
           onClick={submit}
         >
-          {isPlaying || isLoading ? t("player.queue") : t("player.play")}
+          {isAdding ? <span className="ym-spinner" aria-hidden="true" /> : null}
+          {isAdding ? t("player.adding") : isPlaying || isLoading ? t("player.queue") : t("player.play")}
         </button>
       </div>
 
       <div className="ym-hero">
         <div className="ym-art">
-          {player.currentThumbnailUrl ? (
-            <img src={player.currentThumbnailUrl} alt="" />
+          {player.currentThumbnailUrl && player.currentThumbnailUrl !== failedArtworkUrl ? (
+            <img src={player.currentThumbnailUrl} alt="" onError={() => setFailedArtworkUrl(player.currentThumbnailUrl)} />
           ) : (
             <span className="ym-art-fallback">
               <NoteIcon size={34} />
@@ -225,13 +245,13 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
       <div className="ym-controls">
         <div className="ym-transport">
-          <Tooltip content={isPlaying ? t("player.stop") : t("player.nothingToStop")}>
+          <Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
             <span className="ym-tip">
               <button
                 type="button"
                 className="ym-ctrl"
-                aria-label={isPlaying ? t("player.stop") : t("player.nothingToStop")}
-                disabled={isBusy || !isPlaying || !can.stop}
+                aria-label={canStopNow ? t("player.stop") : t("player.nothingToStop")}
+                disabled={isBusy || !canStopNow}
                 onClick={stop}
               >
                 <StopIcon size={22} />
@@ -286,10 +306,12 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
         <div className="ym-empty">{t("player.emptyQueue")}</div>
       )}
 
-      <div className="ym-credit">
-        <div className="ym-madeby">{t("player.madeBy")}</div>
-        <img className="ym-god" src={godGifUrl} alt={t("credit.alt")} />
-      </div>
+      {!hideCredit ? (
+        <div className="ym-credit">
+          <div className="ym-madeby">{t("player.madeBy")}</div>
+          <img className="ym-god" src={godGifUrl} alt={t("credit.alt")} />
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -299,10 +321,20 @@ const Player = memo(() => {
   const [open, setOpen] = useState(false);
   const controller = usePlayer();
 
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+
+    const currentProvider = controller.player.currentProvider;
+
+    if (next && isProviderId(currentProvider)) {
+      controller.setSource(currentProvider);
+    }
+  };
+
   if (controller.isDisconnected) return null;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <Tooltip content={t("player.open")}>
         <PopoverTrigger asChild>
           <Button
@@ -311,13 +343,10 @@ const Player = memo(() => {
             aria-label={t("player.open")}
             style={{ position: "relative", ...accentVars(controller.source, controller.player.currentProvider) }}
           >
-            <img
-              src={yandexIconUrl}
-              alt=""
-              width={22}
-              height={22}
-              draggable={false}
-              style={{ display: "block", objectFit: "contain" }}
+            <span
+              className="ym-toolbar-icon"
+              aria-hidden="true"
+              style={{ maskImage: `url("${musicNoteUrl}")`, WebkitMaskImage: `url("${musicNoteUrl}")` }}
             />
             {controller.player.streamActive ? (
               <span className="ym-dot">

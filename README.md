@@ -3,30 +3,43 @@
 > [!WARNING]
 > This project is slopware. No line of it, including this warning, was written by a person.
 
-A Sharkord plugin that plays YouTube, Spotify metadata, and Yandex Music into a voice channel. Plugin SDK v2.
+A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex Music into a voice channel. Plugin SDK v2.
 
-Yandex Music uses `ya-music-api-ts-lib` and the existing native download and decryption path. YouTube and YouTube Music metadata use `youtubei.js`. Spotify metadata uses `@spotify/web-api-ts-sdk` with client credentials. Audio for YouTube and Spotify is either local yt-dlp or a YDLS-compatible HTTP server. Yandex is never sent through yt-dlp or YDLS.
+Yandex Music uses `ya-music-api-ts-lib` and the existing native download and decryption path. YouTube and YouTube Music metadata use `youtubei.js`. Spotify metadata uses `@spotify/web-api-ts-sdk` with client credentials. SoundCloud metadata uses local yt-dlp without an API key or SoundCloud SDK. Audio for YouTube, Spotify, and SoundCloud is either local yt-dlp or a YDLS-compatible HTTP server. Yandex is never sent through yt-dlp or YDLS.
 
 There is no separate music backend. Configuration lives in Sharkord plugin storage and is edited from the plugin's General, Sources, Proxies, and YDLS tabs.
 
 ## Providers
 
 - **YouTube / YouTube Music.** Text search, video and song links, playlists, YouTube Music albums and playlists, and `youtu.be` links. Metadata does not request download formats.
-- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Playback is not Spotify audio. It is off until an administrator turns on YouTube Music matching. That switch is not a compliant Spotify playback feature. Spotify's developer policy does not allow mixing Spotify content with another service's streams. Leave matching off unless you have authorization to do it.
+- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Playback matches a YouTube Music recording and uses Spotify's configured streaming entries; it is not Spotify audio. Spotify's developer policy does not allow mixing Spotify content with another service's streams.
+- **SoundCloud.** Text search, track links, albums and playlists, user profiles and uploads, public likes, and `on.soundcloud.com` or `snd.sc` short links. Metadata uses local yt-dlp even when audio is configured for remote YDLS. Flat collection entries with a title and SoundCloud URL need no further request; entries missing that information are resolved individually. Flat profile and likes entries may omit artwork and duration. Collections are capped at 500 tracks.
 - **Yandex Music.** Search, track, album, and playlist links. The OAuth token is sent only to `https://api.music.yandex.net`.
 
 A text query uses the provider selected in the player. A recognized URL uses the provider that owns it. The choice is per viewer. There is no server-wide default provider.
 
 ## Administration
 
-Open the plugin in server settings. The tabs are General, Sources, Proxies, and YDLS. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
+Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
-- **General.** Opus bitrate, default `128k`. Global proxy, default Direct.
-- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Passwords are write-only. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
+- **General.** Opus bitrate, default `128k`. The Proxy section has independent Metadata Proxy (default Direct) and Artwork Proxy (default Disabled) selectors. The optional Usque section appears here after it is installed.
+- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
 - **YDLS.** Named YDLS-compatible servers. The base URL may include a path prefix. YDLS itself has no authentication. Each server can have several custom request headers when the deployment requires them. Header values are write-only. No hostname is built in.
-- **Sources.** Enable a provider, pick its metadata proxy, and set credentials. YouTube needs no Google API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube and Spotify have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
+- **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. YouTube, Spotify, and SoundCloud have a list of streaming entries (`yt-dlp` or `ydls`, plus a proxy, plus a YDLS server when the mode is `ydls`).
 
-An empty streaming list is not implied. If the list has never been saved, YouTube and Spotify use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
+## Optional Usque (Cloudflare WARP)
+
+The optional Usque section is in **General**. Before installation it shows the current status and points to the native `update-usque` command in Commands.
+
+The Commands button downloads an architecture-specific release ZIP from [usque](https://github.com/Diniboy1123/usque), verifies its SHA-256 checksum, and replaces the binary under plugin data. **Register** runs Usque's `register --accept-tos`; this accepts Cloudflare's terms and creates a local WARP device. The private key and access token stay in plugin data and are never sent to the admin client. **Unregister** removes only those local credentials. Usque 5.0 has no plugin-accessible command that revokes the remote WARP device; remove it separately if device revocation is required.
+
+The section shows installed version, local registration, process state, and the latest connection state. Settings include enable, HTTP or SOCKS5 local proxy, Standard or optimized L4 mode, HTTP/3 or HTTP/2 transport, custom SNI, custom endpoint address and port, local port, and optional proxy authentication. L4 supports HTTP/3 only. Unsupported controls are disabled based on mode and the installed CLI's help output; blank values use upstream defaults. The local listener always binds to `127.0.0.1`. Settings are saved only after validation and restart the enabled process with exponential restart backoff.
+
+**Test Connection** makes a Cloudflare trace request through the configured local proxy and requires `warp=on`. HTTP authentication uses Bun's proxy fetch. SOCKS5 uses a direct local SOCKS/TLS probe because Bun's fetch cannot use SOCKS. A SOCKS5 WARP proxy therefore can be selected only by local yt-dlp, not provider, YDLS, artwork, or metadata requests. Proxy authentication credentials are passed on the Usque command line because its current CLI accepts them only as flags; avoid process-list exposure where that matters.
+
+**Add WARP to Proxies** creates or synchronizes one managed entry named `WARP` using the local endpoint and authentication; duplicate names are rejected case-insensitively. Ordinary proxy-reference rules still protect it. **Uninstall** first removes the managed WARP proxy through those same safeguards, stops the process, and deletes the binary. It keeps the local WARP registration and its credentials unless Unregister was used separately.
+
+An empty streaming list is not implied. If the list has never been saved, YouTube, Spotify, and SoundCloud use one local yt-dlp entry with the inherited proxy. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
 
 Streaming entries run at the same time. The first one that produces real audio wins, and the others are cancelled. A successful HTTP status or a spawned process is not enough. HTML, JSON, and empty bodies lose. Skip, stop, seek, and unload cancel the race. One track never opens two RTP streams.
 
@@ -47,6 +60,10 @@ Remote YDLS:
 `streaming proxy → direct`
 
 YDLS does not inherit the provider or global proxy. The value Direct always means direct, including for Yandex when the global proxy is something else. A missing proxy id is rejected.
+
+Artwork uses its own settings: `source artwork proxy → global artwork proxy`. Disabled returns the original CDN URL for the client to fetch. Direct and a selected HTTP or HTTPS proxy return an opaque URL on Sharkord's plugin HTTP route for both the player thumbnail and External Stream banner. Direct fetches on the server with no upstream proxy. Artwork never inherits the metadata proxy. The default global setting is Disabled, and every source defaults to Inherit, so existing installations keep their current behavior. A referenced artwork proxy cannot be deleted.
+
+The artwork route accepts only server-generated IDs. It fetches HTTPS images from the selected provider's CDN allowlist and checks every redirect. It accepts JPEG, PNG, WebP, GIF, and AVIF up to 4 MiB. The server keeps at most 256 artwork IDs and 32 MiB of image data, caches images for ten minutes, and shares concurrent requests for the same image. Failed artwork requests do not start a direct fallback fetch.
 
 Direct mode sets Bun's `proxy: false`, so environment proxies are not used. The proxy is applied per request. It is not a process-wide setting. Local yt-dlp gets the proxy on its own `--proxy` argument. Its environment does not inherit the process proxy variables. Remote YDLS uses the same HTTP transport as provider requests.
 
@@ -73,13 +90,13 @@ Build the plugin and put the `yandex-music-bot` directory in Sharkord's plugin d
 
 `SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. The Rust helper in `ydls-helper/` is not called by the plugin.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/yandex-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud always needs local `yt-dlp` for metadata, including when its audio uses remote YDLS. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
 
 ## Player
 
 The note button is in the top bar while you are in a voice channel.
 
-YouTube, Spotify, and Yandex are tabs above the search field. YouTube is red (`#FF0033`), Spotify is green (`#1ED760`), and Yandex is yellow (`#FFDB4D`). The tab colors the search controls. The track that is actually playing colors the indicator and the progress bar. Switching tabs does not recolor the current track. A Spotify item that is played through YouTube Music stays green.
+YouTube, Spotify, SoundCloud, and Yandex are tabs above the search field. YouTube is red (`#FF0033`), Spotify is green (`#1ED760`), SoundCloud is orange (`#FF5500`), and Yandex is yellow (`#FFDB4D`). The tab colors the search controls. The track that is actually playing colors the indicator and the progress bar. Switching tabs does not recolor the current track. A Spotify item that is played through YouTube Music stays green.
 
 The first available provider is Yandex when Yandex is configured, otherwise the first provider that is available. A disabled or unconfigured provider does not accept a request.
 

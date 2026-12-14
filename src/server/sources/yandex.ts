@@ -1,6 +1,7 @@
 import { userError } from "../../i18n/text";
 import { resolveMetadataProxy } from "../config/model";
 import { createFetch } from "../net/fetch";
+import { failureLine, routeLabel } from "../stream/label";
 import {
   albumByLink,
   classifyQuery,
@@ -62,10 +63,18 @@ const yandexSource: MusicSource = {
 
     return playlistByLink(client, parsed);
   },
-  openAudio: async (track, runtime) => {
+  openAudio: async (track, runtime, _signal, log) => {
     const { token, fetchImpl } = requireYandex(runtime);
+    const route = routeLabel("Yandex download", resolveMetadataProxy(runtime.config, "yandex"));
 
-    return resolveAudioUrl(createClient(token, fetchImpl), token, track.trackId, fetchImpl);
+    try {
+      const audio = await resolveAudioUrl(createClient(token, fetchImpl), token, track.trackId, fetchImpl);
+
+      return { ...audio, route };
+    } catch (error) {
+      log?.error(`Streaming option failed: ${route}`, failureLine(error));
+      throw error;
+    }
   },
 };
 

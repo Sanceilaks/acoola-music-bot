@@ -3,9 +3,14 @@ import { SpotifyApi } from "@spotify/web-api-ts-sdk";
 import type { Album } from "@spotify/web-api-ts-sdk";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
+import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxyKey } from "../net/fetch";
-import { pickMatch, type Recording } from "../match/recording";
-import { searchSongItems } from "./youtube";
+import {
+  pickMatch,
+  scoreRecording,
+  type Recording,
+} from "../match/recording";
+import { searchSongItems, searchVideoItems } from "./youtube";
 import { ProxiedClientCredentials } from "./spotify-auth";
 import { openProviderAudio } from "../stream/deliver";
 import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack, type PlaybackRuntime } from "./types";
@@ -16,8 +21,9 @@ const spotifyCacheKey = (config: StoredConfig): string => {
   const provider = config.providers.spotify;
   const proxy = resolveMetadataProxy(config, "spotify");
   const secret = createHash("sha256").update(provider.clientSecret).digest("hex").slice(0, 12);
+  const refresh = createHash("sha256").update(provider.refreshToken).digest("hex").slice(0, 12);
 
-  return `${provider.clientId}:${secret}:${proxyKey(proxy)}`;
+  return `${provider.clientId}:${secret}:${refresh}:${proxyKey(proxy)}`;
 };
 
 const spotifyClient = (config: StoredConfig): SpotifyApi => {
@@ -29,7 +35,12 @@ const spotifyClient = (config: StoredConfig): SpotifyApi => {
 
   const fetchImpl = createFetch(resolveMetadataProxy(config, "spotify"));
   const created = new SpotifyApi(
-    new ProxiedClientCredentials(provider.clientId, provider.clientSecret, fetchImpl),
+    new ProxiedClientCredentials(
+      provider.clientId,
+      provider.clientSecret,
+      fetchImpl,
+      provider.refreshToken,
+    ),
     { fetch: fetchImpl },
   );
 
@@ -47,12 +58,14 @@ const statusOf = (error: unknown): number | null => {
 const explainSpotify = (error: unknown): Error => {
   if (error instanceof Error && "userKey" in error) return error;
 
+  const detail = technicalDetail(error);
+  const params = detail ? { detail } : {};
   const status = statusOf(error);
 
-  if (status === 401 || status === 403) return userError("spotify.forbidden");
-  if (status === 404) return userError("spotify.missing");
+  if (status === 401 || status === 403) return userError("spotify.forbidden", params);
+  if (status === 404) return userError("spotify.missing", params);
 
-  return userError("spotify.failed");
+  return userError("spotify.failed", params);
 };
 
 type SpotifyTarget =
@@ -190,8 +203,6 @@ const spotifySource: MusicSource = {
   resolve: async (query, runtime) => {
     requireCredentials(runtime);
 
-    if (!runtime.config.providers.spotify.matching) throw userError("spotify.policy");
-
     const api = spotifyClient(runtime.config);
     const target = parseSpotifyUrl(query);
 
@@ -270,36 +281,81 @@ const spotifySource: MusicSource = {
       throw explainSpotify(error);
     }
   },
-  openAudio: async (track, runtime, signal) => {
+
+  openAudio: async (track, runtime, signal, log) => {
     requireCredentials(runtime);
 
-    if (!runtime.config.providers.spotify.matching) throw userError("spotify.policy");
-
     const requested = recordingOf(track);
-    let songs: Awaited<ReturnType<typeof searchSongItems>>;
 
-    try {
-      songs = await searchSongItems(
-        runtime.config,
-        `${requested.artists.join(" ")} ${requested.title}`.trim(),
+    const query =
+      `${requested.artists.join(" ")} ${requested.title}`.trim();
+
+    const searches = [
+      { name: "YouTube Music", search: searchSongItems },
+      { name: "YouTube", search: searchVideoItems },
+    ];
+
+    let lastFailure = "";
+
+    for (const { name, search } of searches) {
+      if (signal.aborted) throw userError("stream.cancelled");
+
+      let songs: Awaited<ReturnType<typeof searchSongItems>>;
+
+      try {
+        songs = await search(runtime.config, query);
+      } catch (error) {
+        if (signal.aborted) throw userError("stream.cancelled");
+
+        lastFailure = technicalDetail(error) || `${name} search failed`;
+
+        log?.error(`${name} search failed`, lastFailure);
+
+        continue;
+      }
+
+      if (signal.aborted) throw userError("stream.cancelled");
+
+      const index = pickMatch(
+        requested,
+        songs.map((song) => song.recording),
       );
-    } catch {
-      throw userError("spotify.noMatch");
+
+      const chosen = index === null ? null : songs[index];
+
+      if (!chosen) {
+        const diagnostics = songs.slice(0, 10).map((song) => ({
+          id: song.id,
+          title: song.recording.title,
+          artists: song.recording.artists,
+          duration: song.recording.durationSeconds,
+          score: scoreRecording(requested, song.recording),
+        }));
+
+        lastFailure = songs.length === 0
+          ? `${name} returned no candidates`
+          : `${name} returned no acceptable match`;
+
+        log?.error(
+          `Spotify matching: ${lastFailure}`,
+          JSON.stringify({ requested, candidates: diagnostics }),
+        );
+
+        continue;
+      }
+
+      return openProviderAudio(
+        runtime.config,
+        "spotify",
+        `https://www.youtube.com/watch?v=${chosen.id}`,
+        signal,
+        log,
+      );
     }
 
-    const index = pickMatch(
-      requested,
-      songs.map((song) => song.recording),
-    );
-    const chosen = index === null ? null : songs[index];
-
-    if (!chosen) throw userError("spotify.noMatch");
-
-    return openProviderAudio(
-      runtime.config,
-      "spotify",
-      `https://www.youtube.com/watch?v=${chosen.id}`,
-      signal,
+    throw userError(
+      "spotify.noMatch",
+      lastFailure ? { detail: lastFailure } : {},
     );
   },
 };
