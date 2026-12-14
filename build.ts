@@ -24,7 +24,7 @@ await writeCreditAssets();
 
 const avatarFiles = {
   local: "music-note.svg",
-  youtube: "youtube.svg",
+  youtube: "youtubemusic.svg",
   spotify: "spotify.svg",
   soundcloud: "soundcloud.svg",
   yandex: "yandex-music.svg",
