@@ -12,6 +12,7 @@ import {
 } from "../match/recording";
 import { searchSongItems, searchVideoItems } from "./youtube";
 import { ProxiedClientCredentials } from "./spotify-auth";
+import type { StreamLog } from "../stream/label";
 import { openProviderAudio } from "../stream/deliver";
 import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack, type PlaybackRuntime } from "./types";
 
@@ -197,6 +198,80 @@ const pageTracks = async (
 
 const albumCover = (album: Album): string | null => album.images[0]?.url ?? null;
 
+const matchSpotifyAudio = async (
+  track: PlayableTrack,
+  runtime: PlaybackRuntime,
+  signal: AbortSignal,
+  log?: StreamLog,
+): Promise<string> => {
+  const requested = recordingOf(track);
+
+  const query =
+    `${requested.artists.join(" ")} ${requested.title}`.trim();
+
+  const searches = [
+    { name: "YouTube Music", search: searchSongItems },
+    { name: "YouTube", search: searchVideoItems },
+  ];
+
+  let lastFailure = "";
+
+  for (const { name, search } of searches) {
+    if (signal.aborted) throw userError("stream.cancelled");
+
+    let songs: Awaited<ReturnType<typeof searchSongItems>>;
+
+    try {
+      songs = await search(runtime.config, query);
+    } catch (error) {
+      if (signal.aborted) throw userError("stream.cancelled");
+
+      lastFailure = technicalDetail(error) || `${name} search failed`;
+
+      log?.error(`${name} search failed`, lastFailure);
+
+      continue;
+    }
+
+    if (signal.aborted) throw userError("stream.cancelled");
+
+    const index = pickMatch(
+      requested,
+      songs.map((song) => song.recording),
+    );
+
+    const chosen = index === null ? null : songs[index];
+
+    if (!chosen) {
+      const diagnostics = songs.slice(0, 10).map((song) => ({
+        id: song.id,
+        title: song.recording.title,
+        artists: song.recording.artists,
+        duration: song.recording.durationSeconds,
+        score: scoreRecording(requested, song.recording),
+      }));
+
+      lastFailure = songs.length === 0
+        ? `${name} returned no candidates`
+        : `${name} returned no acceptable match`;
+
+      log?.error(
+        `Spotify matching: ${lastFailure}`,
+        JSON.stringify({ requested, candidates: diagnostics }),
+      );
+
+      continue;
+    }
+
+    return `https://www.youtube.com/watch?v=${chosen.id}`;
+  }
+
+  throw userError(
+    "spotify.noMatch",
+    lastFailure ? { detail: lastFailure } : {},
+  );
+};
+
 const spotifySource: MusicSource = {
   id: "spotify",
   claim: claimsSpotify,
@@ -282,81 +357,18 @@ const spotifySource: MusicSource = {
     }
   },
 
-  openAudio: async (track, runtime, signal, log) => {
-    requireCredentials(runtime);
+  openAudio: (track, runtime, signal, log) => {
+    if (!runtime.config.providers.spotify.enabled) throw userError("source.disabled");
 
-    const requested = recordingOf(track);
-
-    const query =
-      `${requested.artists.join(" ")} ${requested.title}`.trim();
-
-    const searches = [
-      { name: "YouTube Music", search: searchSongItems },
-      { name: "YouTube", search: searchVideoItems },
-    ];
-
-    let lastFailure = "";
-
-    for (const { name, search } of searches) {
-      if (signal.aborted) throw userError("stream.cancelled");
-
-      let songs: Awaited<ReturnType<typeof searchSongItems>>;
-
-      try {
-        songs = await search(runtime.config, query);
-      } catch (error) {
-        if (signal.aborted) throw userError("stream.cancelled");
-
-        lastFailure = technicalDetail(error) || `${name} search failed`;
-
-        log?.error(`${name} search failed`, lastFailure);
-
-        continue;
-      }
-
-      if (signal.aborted) throw userError("stream.cancelled");
-
-      const index = pickMatch(
-        requested,
-        songs.map((song) => song.recording),
-      );
-
-      const chosen = index === null ? null : songs[index];
-
-      if (!chosen) {
-        const diagnostics = songs.slice(0, 10).map((song) => ({
-          id: song.id,
-          title: song.recording.title,
-          artists: song.recording.artists,
-          duration: song.recording.durationSeconds,
-          score: scoreRecording(requested, song.recording),
-        }));
-
-        lastFailure = songs.length === 0
-          ? `${name} returned no candidates`
-          : `${name} returned no acceptable match`;
-
-        log?.error(
-          `Spotify matching: ${lastFailure}`,
-          JSON.stringify({ requested, candidates: diagnostics }),
-        );
-
-        continue;
-      }
-
-      return openProviderAudio(
-        runtime.config,
-        "spotify",
-        `https://www.youtube.com/watch?v=${chosen.id}`,
-        signal,
-        log,
-      );
-    }
-
-    throw userError(
-      "spotify.noMatch",
-      lastFailure ? { detail: lastFailure } : {},
-    );
+    const canonical = track.canonicalUrl ? parseSpotifyUrl(track.canonicalUrl) : null;
+    const url = canonical?.kind === "track" && canonical.id === track.trackId &&
+      track.canonicalUrl?.startsWith("https://open.spotify.com/")
+      ? track.canonicalUrl
+      : `https://open.spotify.com/track/${encodeURIComponent(track.trackId)}`;
+    let matchedUrl: string | undefined;
+    return openProviderAudio(runtime.config, "spotify", url, signal, log, {
+      matchLegacyUrl: async (child) => matchedUrl ??= await matchSpotifyAudio(track, runtime, child, log),
+    });
   },
 };
 

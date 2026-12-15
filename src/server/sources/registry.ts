@@ -12,6 +12,7 @@ import { spotifySource } from "./spotify";
 import { soundcloudSource } from "./soundcloud";
 import { yandexSource } from "./yandex";
 import { youtubeSource } from "./youtube";
+import { resolveWithVolna, volnaMetadataUrl } from "./volna";
 
 const sources: MusicSource[] = [youtubeSource, spotifySource, soundcloudSource, yandexSource];
 
@@ -36,7 +37,7 @@ const selectSource = (query: string, sourceId: string | undefined): MusicSourceI
   return isProvider(sourceId) ? sourceId : "yandex";
 };
 
-const resolveMusic = (
+const resolveMusic = async (
   query: string,
   sourceId: string | undefined,
   runtime: PlaybackRuntime,
@@ -44,6 +45,10 @@ const resolveMusic = (
   const id = selectSource(query, sourceId);
   const source = sources.find((candidate) => candidate.id === id) ?? yandexSource;
 
+  const connection = runtime.config.providers[id].metadataStreamerId;
+  const mediaUrl = connection && source.claim(query) ? volnaMetadataUrl(id, query) : null;
+
+  if (connection && mediaUrl) return resolveWithVolna(runtime.config, id, mediaUrl, connection);
   return source.resolve(query, runtime);
 };
 

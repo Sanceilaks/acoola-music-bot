@@ -1,7 +1,7 @@
 import { userError } from "../../i18n/text";
 import { resolveMetadataProxy } from "../config/model";
 import { createFetch } from "../net/fetch";
-import { openRawLinkAudio } from "../stream/raw-link";
+import { openProviderAudio } from "../stream/deliver";
 import {
   albumByLink,
   classifyQuery,
@@ -64,21 +64,27 @@ const yandexSource: MusicSource = {
     return playlistByLink(client, parsed);
   },
   openAudio: async (track, runtime, signal, log) => {
-    const { token } = requireYandex(runtime);
+    const provider = runtime.config.providers.yandex;
+    if (!provider.enabled) throw userError("source.disabled");
+    const token = provider.token.trim();
+    if (!token) throw userError("auth.missing");
 
-    return openRawLinkAudio(runtime.config, "yandex", async (proxy, child) => {
-      const fetchImpl = createFetch(proxy);
-      const audio = await resolveAudioUrl(createClient(token, fetchImpl), token, track.trackId, fetchImpl, child);
+    const url = track.canonicalUrl ?? `https://music.yandex.ru/track/${encodeURIComponent(track.trackId)}`;
+    return openProviderAudio(runtime.config, "yandex", url, signal, log, {
+      resolveRaw: async (proxy, child) => {
+        const fetchImpl = createFetch(proxy);
+        const audio = await resolveAudioUrl(createClient(token, fetchImpl), token, track.trackId, fetchImpl, child);
 
-      return {
-        url: audio.url,
-        protocol: "unknown",
-        headers: {},
-        decryptionKey: audio.decryptionKey,
-        preview: audio.preview,
-        codec: audio.codec,
-      };
-    }, signal, log);
+        return {
+          url: audio.url,
+          protocol: "unknown",
+          headers: {},
+          decryptionKey: audio.decryptionKey,
+          preview: audio.preview,
+          codec: audio.codec,
+        };
+      },
+    });
   },
 };
 

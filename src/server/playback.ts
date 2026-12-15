@@ -436,6 +436,8 @@ const seekMusicStream = async (
     throw userError("seek.nothing");
   }
 
+  if (audio.body && !audio.reopen) throw userError("seek.unsupported");
+
   state.paused = false;
   state.pausedAtEpochMs = null;
 
@@ -483,8 +485,6 @@ const seekMusicStream = async (
       streamInput: next.streamInput ?? null,
         reopen: next.reopen ?? null,
       };
-    } else if (audio.body) {
-      throw userError("seek.unsupported");
     }
 
     spawned = await spawnMusicStream({

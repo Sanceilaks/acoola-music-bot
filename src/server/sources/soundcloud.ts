@@ -270,9 +270,10 @@ const soundcloudSource: MusicSource = {
     if (!runtime.config.providers.soundcloud.enabled) throw userError("source.disabled");
     if (!track.canonicalUrl || !claimsSoundCloud(track.canonicalUrl)) throw userError("track.linkMissing");
 
-    return openProviderAudio(runtime.config, "soundcloud", track.canonicalUrl, signal, log, (proxy, child) =>
-      resolveYtDlpAudio(track.canonicalUrl!, proxy, child, undefined, runtime.config.ytDlpCookies),
-    );
+    return openProviderAudio(runtime.config, "soundcloud", track.canonicalUrl, signal, log, {
+      resolveRaw: (proxy, child) =>
+        resolveYtDlpAudio(track.canonicalUrl!, proxy, child, undefined, runtime.config.ytDlpCookies),
+    });
   },
 };
 

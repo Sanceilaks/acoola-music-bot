@@ -1,0 +1,265 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  defaultConfig, deleteProxy, deleteStreamer, normalizeConfig, plansFor, publicConfig, saveProvider, upsertProxy, upsertStreamer,
+} from "../src/server/config/model";
+import { checkVolna, openVolna } from "../src/server/net/volna";
+import { openTrackAudio, resolveMusic } from "../src/server/sources/registry";
+import { mapVolnaMetadata, volnaMetadataUrl } from "../src/server/sources/volna";
+import { type MusicProviderId } from "../src/streaming";
+
+const direct = { kind: "direct" } as const;
+const sourceUrl = "https://open.spotify.com/track/Spotify123";
+const yandexUrl = "https://music.yandex.ru/album/10/track/20";
+const soundcloudUrl = "https://soundcloud.com/artist/sets/mix";
+const originalFetch = globalThis.fetch;
+
+const stubFetch = (fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) => {
+  globalThis.fetch = Object.assign(fetchImpl, { preconnect: originalFetch.preconnect });
+};
+afterEach(() => { globalThis.fetch = originalFetch; });
+
+const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/acoola") => {
+  const config = upsertStreamer(defaultConfig(), {
+    name: "Gateway",
+    kind: "volna",
+    baseUrl,
+    trustYandex: provider === "yandex",
+    headers: [{ name: "Authorization", value: "Bearer server-secret" }],
+  });
+  const server = config.streamers[0]!;
+  return saveProvider(config, {
+    id: provider,
+    enabled: true,
+    proxy: "direct",
+    token: provider === "yandex" ? "listener-secret" : undefined,
+    metadataStreamerId: server.id,
+    streaming: [{ mode: "volna", proxy: "direct", streamerId: server.id }],
+  });
+};
+
+describe("Volna", () => {
+  test("normalizes connection settings, protects write-only credentials, and checks references", () => {
+    let config = configure("yandex");
+    const id = config.streamers[0]!.id;
+    const visible = publicConfig(normalizeConfig(config));
+    expect(visible.providers.find(({ id }) => id === "yandex")).toMatchObject({
+      metadataStreamerId: id,
+      streaming: [{ mode: "volna", streamerId: id }],
+    });
+    expect(JSON.stringify(visible)).not.toContain("listener-secret");
+    expect(JSON.stringify(visible)).not.toContain("server-secret");
+    expect(() => deleteStreamer(config, id)).toThrow(/admin\.streamerInUse/);
+    expect(() => upsertStreamer(config, { id, name: "Gateway", baseUrl: "https://other.example" })).toThrow(/admin\.volnaOrigin/);
+    expect(() => configure("yandex", "http://volna.example")).toThrow(/admin\.volnaTrustRequired/);
+
+    config = upsertProxy(config, { url: "http://proxy.example:8080", name: "proxy" });
+    const proxy = config.proxies[0]!.id;
+    config = upsertStreamer(config, { id, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy });
+    expect(plansFor(config, "yandex", yandexUrl)[0]?.proxy).toMatchObject({ kind: "proxy", id: proxy });
+    expect(() => deleteProxy(config, proxy)).toThrow(/admin\.proxyInUse/);
+    const untrusted = configure("youtube");
+    expect(() => saveProvider(untrusted, {
+      id: "yandex", enabled: true, proxy: "direct", metadataStreamerId: untrusted.streamers[0]!.id,
+    })).toThrow(/admin\.volnaTrustRequired/);
+  });
+
+  test("maps playlist entries in source order, including duplicates and missing optional fields", () => {
+    const embed = new URL("https://w.soundcloud.com/player/");
+    embed.searchParams.set("url", soundcloudUrl + "/s-fixture");
+    const metadata = mapVolnaMetadata([
+      { id: "20", source: "soundcloud", artist: "Harbor", title: "Night Tide", duration_ms: 185500, artwork_url: "https://cdn.example/cover.jpg" },
+      { id: "soundcloud:tracks:10", source: "soundcloud", duration_ms: null, artwork_url: null, title: null },
+      { id: "20", source: "soundcloud", title: "Night Tide" },
+    ], "soundcloud", embed.href);
+    expect(metadata.tracks.map(({ trackId }) => trackId)).toEqual(["20", "soundcloud:tracks:10", "20"]);
+    expect(metadata.tracks[0]).toMatchObject({
+      canonicalUrl: "https://api.soundcloud.com/tracks/20?secret_token=s-fixture",
+      source: "playlist",
+      sourceId: "soundcloud",
+      label: "Harbor — Night Tide",
+      artists: ["Harbor"],
+      coverUrl: "https://cdn.example/cover.jpg",
+      durationSeconds: 185.5,
+    });
+    expect(metadata.tracks[1]).toMatchObject({
+      canonicalUrl: "https://api.soundcloud.com/tracks/10?secret_token=s-fixture",
+      label: "soundcloud:tracks:10",
+      coverUrl: null,
+      durationSeconds: null,
+    });
+    expect(() => mapVolnaMetadata([], "soundcloud", soundcloudUrl)).toThrow(/playlist\.empty/);
+    expect(() => mapVolnaMetadata({ id: "10", source: "youtube" }, "soundcloud", soundcloudUrl)).toThrow(/volna\.metadataInvalid/);
+  });
+
+  test("routes supported URL shapes while leaving search and known native album/collection paths", () => {
+    expect(volnaMetadataUrl("youtube", "https://youtu.be/Video?list=PLabc")).toBe("https://www.youtube.com/playlist?list=PLabc");
+    expect(volnaMetadataUrl("youtube", "https://music.youtube.com/playlist?list=OLAK5uy_album")).toBeNull();
+    expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/MPRE_album")).toBeNull();
+    expect(volnaMetadataUrl("yandex", "https://music.yandex.ru/users/test/playlists/300")).toEndWith("/users/test/playlists/300");
+    expect(volnaMetadataUrl("yandex", "https://music.yandex.ru/album/11")).toBeNull();
+    expect(volnaMetadataUrl("yandex", "https://music.yandex.ru/playlists/uuid")).toBeNull();
+    expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/artist/likes")).toBeNull();
+    expect(volnaMetadataUrl("spotify", "text search")).toBeNull();
+    expect(volnaMetadataUrl("spotify", "spotify:album:Album123")).toBeNull();
+    expect(volnaMetadataUrl("spotify", "spotify:track:Spotify123")).toBe(sourceUrl);
+  });
+
+  test("resolves and streams Spotify without credentials or a local matching request", async () => {
+    const config = configure("spotify");
+    const calls: string[] = [];
+    let cancelled = false;
+    stubFetch(async (input, init) => {
+      const url = new URL(String(input));
+      expect(url.origin).toBe("https://volna.example");
+      expect(url.searchParams.get("url")).toBe(sourceUrl);
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer server-secret");
+      expect(new Headers(init?.headers).has("X-Yandex-Music-Token")).toBe(false);
+      calls.push(url.pathname);
+      if (url.pathname.endsWith("/metadata")) {
+        return Response.json({ id: "Spotify123", source: "spotify", artist: "Artist", title: "Title" });
+      }
+
+      return new Response(new ReadableStream({
+        start: (controller) => controller.enqueue(new TextEncoder().encode("ID3audio")),
+        cancel: () => { cancelled = true; },
+      }));
+    });
+
+    const runtime = { config, bitrate: config.bitrate };
+    const { tracks } = await resolveMusic(sourceUrl, "youtube", runtime);
+    expect(tracks[0]).toMatchObject({ sourceId: "spotify", trackId: "Spotify123", canonicalUrl: sourceUrl, label: "Artist — Title" });
+    expect(calls).toEqual(["/acoola/api/v1/metadata"]);
+
+    const audio = await openTrackAudio(tracks[0]!, runtime);
+    expect(audio.reopen).toBeNull();
+    expect(calls).toEqual(["/acoola/api/v1/metadata", "/acoola/api/v1/stream"]);
+    expect(await audio.body!.stream.getReader().read()).toMatchObject({ done: false, value: new TextEncoder().encode("ID3audio") });
+    await audio.remove?.();
+    expect(cancelled).toBe(true);
+  });
+
+  test("uses each playlist row's canonical link for playback", async () => {
+    const config = configure("soundcloud");
+    const runtime = { config, bitrate: config.bitrate };
+    const calls: (string | null)[] = [];
+    stubFetch(async (input) => {
+      const url = new URL(String(input));
+      calls.push(url.searchParams.get("url"));
+      if (url.pathname.endsWith("/metadata")) return Response.json([{ id: "20" }, { id: "10" }, { id: "20" }]);
+      return new Response("ID3audio");
+    });
+    const result = await resolveMusic(soundcloudUrl, undefined, runtime);
+    for (const track of result.tracks) {
+      const opened = await openTrackAudio(track, runtime);
+      await opened.remove?.();
+    }
+    expect(calls).toEqual([
+      soundcloudUrl,
+      "https://api.soundcloud.com/tracks/20",
+      "https://api.soundcloud.com/tracks/10",
+      "https://api.soundcloud.com/tracks/20",
+    ]);
+  });
+
+  test("sends the Yandex token only on native Yandex requests to the configured Volna origin", async () => {
+    const config = configure("yandex");
+    const server = config.streamers[0]!;
+    const seen: [string, string | null, string | undefined][] = [];
+    stubFetch(async (input, init) => {
+      const url = new URL(String(input));
+      const token = new Headers(init?.headers).get("X-Yandex-Music-Token");
+      seen.push([url.pathname, token, init?.redirect]);
+      expect(url.origin).toBe("https://volna.example");
+      if (url.pathname.endsWith("/healthz")) return new Response("ok");
+      if (url.pathname.endsWith("/metadata")) return Response.json({ id: "20", source: "yandex-music" });
+      return Response.redirect("https://unintended.example/audio");
+    });
+    expect((await checkVolna(server, direct)).ok).toBe(true);
+    const runtime = { config, bitrate: config.bitrate };
+    const result = await resolveMusic(yandexUrl, undefined, runtime);
+    expect(result.tracks[0]?.canonicalUrl).toBe(yandexUrl);
+    await expect(openTrackAudio(result.tracks[0]!, runtime)).rejects.toThrow(/stream\.allFailed/);
+    expect(seen).toEqual([
+      ["/acoola/healthz", null, "manual"],
+      ["/acoola/api/v1/metadata", "listener-secret", "manual"],
+      ["/acoola/api/v1/stream", "listener-secret", "manual"],
+    ]);
+  });
+
+  test("handles known error codes without exposing unknown response content or trying a fallback", async () => {
+    const config = configure("spotify");
+    const runtime = { config, bitrate: config.bitrate };
+    let calls = 0;
+    stubFetch(async () => {
+      calls += 1;
+      return Response.json({ error: "spotify_not_found", detail: "server-secret" }, { status: 404 });
+    });
+    await expect(resolveMusic(sourceUrl, undefined, runtime)).rejects.toMatchObject({
+      userKey: "volna.http",
+      userParams: { status: 404, code: "spotify_not_found" },
+    });
+    const track = mapVolnaMetadata({ id: "Spotify123" }, "spotify", sourceUrl).tracks[0]!;
+    await expect(openTrackAudio(track, runtime)).rejects.toMatchObject({
+      userKey: "stream.allFailed",
+      userParams: { details: "HTTP 404 (spotify_not_found)" },
+    });
+    expect(calls).toBe(2);
+
+    stubFetch(async () => Response.json({ error: "server-secret" }, { status: 502 }));
+    await expect(resolveMusic(sourceUrl, undefined, runtime)).rejects.toMatchObject({
+      userKey: "volna.http",
+      userParams: { status: 502, code: "—" },
+    });
+  });
+
+  test("cancels the losing HTTP request and keeps the winning stream past its start deadline", async () => {
+    let config = configure("youtube");
+    config = upsertStreamer(config, { kind: "ydls", name: "Fast", baseUrl: "https://fast.example" });
+    config.providers.youtube.streaming?.push({
+      id: "fast", mode: "ydls", proxy: "direct", streamerId: config.streamers[1]!.id,
+    });
+    let loserStopped = false;
+    stubFetch(async (input, init) => {
+      if (new URL(String(input)).hostname === "fast.example") return new Response("ID3fast");
+      return new Promise<Response>((_, reject) => {
+        init!.signal!.addEventListener("abort", () => {
+          loserStopped = true;
+          reject(init!.signal!.reason);
+        });
+      });
+    });
+    const url = "https://www.youtube.com/watch?v=Video123";
+    const track = mapVolnaMetadata({ id: "Video123" }, "youtube", url).tracks[0]!;
+    const opened = await openTrackAudio(track, { config, bitrate: config.bitrate });
+    expect(loserStopped).toBe(true);
+    expect(opened.route).toContain("Fast");
+    await opened.remove?.();
+
+    const deadline = new AbortController();
+    const handoff = new AbortController();
+    let requestSignal: AbortSignal | undefined;
+    stubFetch(async (_, init) => {
+      requestSignal = init?.signal ?? undefined;
+      return new Response("ID3audio");
+    });
+    const body = await openVolna(config.streamers[0]!, direct, url, handoff.signal, deadline.signal);
+    deadline.abort();
+    expect(requestSignal?.aborted).toBe(false);
+    handoff.abort();
+    expect(requestSignal?.aborted).toBe(true);
+    body.cancel();
+  });
+
+  test("applies the deadline while waiting for the first audio bytes", async () => {
+    const config = configure("spotify");
+    const deadline = new AbortController();
+    stubFetch(async (_, init) => new Response(new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+        queueMicrotask(() => deadline.abort(new DOMException("Test deadline", "TimeoutError")));
+      },
+    })));
+    await expect(openVolna(config.streamers[0]!, direct, sourceUrl, new AbortController().signal, deadline.signal))
+      .rejects.toMatchObject({ userKey: "stream.timeout" });
+  });
+});
