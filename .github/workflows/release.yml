@@ -1,0 +1,80 @@
+name: Build release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check out the Sharkord plugin builder
+        uses: actions/checkout@v6
+        with:
+          repository: Sharkord/plugin-builder
+          ref: 01ecf2936298aeffdc0af368b741e39e091149d4
+          path: .release-deps/plugin-builder
+          persist-credentials: false
+
+      - name: Check out the Sharkord SDK
+        uses: actions/checkout@v6
+        with:
+          repository: Sharkord/sharkord
+          ref: 95fb76101d0cdd572b87f0e45fe09e50e9e581dd
+          path: .release-deps/sharkord
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          bun install --frozen-lockfile
+          (cd .release-deps/plugin-builder && bun install --frozen-lockfile)
+          (
+            cd .release-deps/sharkord
+            bun install --frozen-lockfile --ignore-scripts \
+              --filter '@sharkord/plugin-sdk' --filter '@sharkord/shared' --filter '@sharkord/ui'
+          )
+
+          mkdir -p node_modules/@sharkord
+          ln -s ../../.release-deps/plugin-builder node_modules/@sharkord/plugin-builder
+          for package in plugin-sdk shared ui; do
+            ln -s "../../.release-deps/sharkord/packages/$package" "node_modules/@sharkord/$package"
+          done
+
+      - name: Build the plugin
+        run: bun run build
+
+      - name: Attach the plugin archive to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          archives=(dist/*.tar.gz)
+          if [[ ${#archives[@]} -ne 1 ]]; then
+            echo 'Expected exactly one plugin archive in dist.' >&2
+            exit 1
+          fi
+
+          archive=${archives[0]}
+          # The Sharkord builder can write an uncompressed tar with a .tar.gz suffix.
+          if ! gzip -t "$archive" 2>/dev/null; then
+            gzip -n -c "$archive" > "$archive.tmp"
+            mv "$archive.tmp" "$archive"
+          fi
+          tar -tzf "$archive"
+          gh release upload -- "$RELEASE_TAG" "$archive"
