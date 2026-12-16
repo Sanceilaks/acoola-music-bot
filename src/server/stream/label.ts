@@ -1,3 +1,4 @@
+import type { StreamMode } from "../../streaming";
 import { describeError } from "../../i18n/text";
 import type { EffectiveProxy } from "../config/model";
 import { technicalDetail } from "../net/error-detail";
@@ -19,14 +20,15 @@ const routeLabel = (name: string, proxy: EffectiveProxy): string =>
   proxy.kind === "direct" ? `${name} directly` : `${name} through proxy ${proxy.name}`;
 
 const streamingOptionLabel = (plan: {
-  mode: "yt-dlp" | "ydls" | "raw-link";
+  mode: StreamMode;
   proxy: EffectiveProxy;
   streamerName?: string | null;
 }): string => {
-  if (plan.mode === "ydls") {
-    const name = plan.streamerName?.trim() || "YDLS";
+  if (plan.mode === "ydls" || plan.mode === "volna") {
+    const kind = plan.mode === "volna" ? "Volna" : "YDLS";
+    const name = plan.streamerName?.trim();
 
-    return routeLabel(`YDLS ${name}`, plan.proxy);
+    return routeLabel(name ? `${kind} ${name}` : kind, plan.proxy);
   }
 
   if (plan.mode === "raw-link") return routeLabel("Raw link", plan.proxy);

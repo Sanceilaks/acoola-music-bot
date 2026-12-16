@@ -1,0 +1,40 @@
+# Configure Volna
+
+Acoola can use the [Volna native API](https://github.com/Sanceilaks/volna/blob/main/docs/api.md) for link metadata and audio. Set up a reachable Volna instance before configuring the plugin.
+
+1. Open **Server Settings → Acoola Music Bot → YDLS / Volna**. Add a server of type **Volna** and enter its base address, for example `https://volna.example` or `http://127.0.0.1:8080` for a gateway on the same host. Include a reverse-proxy path prefix if needed. Acoola appends `/healthz` or `/api/v1/…` to that prefix.
+2. Select **Direct** or a saved HTTP/HTTPS proxy on the connection. Acoola uses that choice for both native endpoints and the health check. Add any custom headers required by the deployment. The plugin stores their values on the server and shows only their names after saving. **Test Connection** expects a successful `/healthz` response containing `ok`.
+3. In **Sources**, set **Metadata for links** to the Volna connection for each enabled provider that should use it. Supported track and playlist links use Volna exclusively for metadata. Text search, albums with a distinct URL format, and other collections such as SoundCloud profiles continue through the existing provider. SoundCloud sets share the same URL format as SoundCloud albums, so both can use Volna. Spotify still needs its client ID and secret for native search and albums.
+4. Under **Streaming**, add a **Volna** entry and select the connection. To use Volna for every playback attempt, save only Volna entries. To race it against local yt-dlp, Raw link, or YDLS where offered, add those entries explicitly. The first entry that returns usable audio wins. A Volna stream plays from the beginning and cannot be seeked.
+
+## Yandex Music
+
+Set the OAuth token under **Sources → Yandex** and enable **Trust this server with the Yandex Music token** on the Volna connection. This requires HTTPS or direct HTTP to a loopback address. Select the connection for Yandex metadata, streaming, or both. Acoola adds `X-Yandex-Music-Token` only on Yandex metadata and stream requests to that connection. Native Yandex requests continue to use `Authorization: OAuth …` at `https://api.music.yandex.net`.
+
+Keep the token on the Yandex provider. The health check does not send it, and Acoola does not follow Volna redirects. To move a connection to another host or port, create a new connection and reselect it in Sources.
+
+## Spotify
+
+A Volna streaming entry receives the Spotify track URL and performs its own match. Acoola retains the Spotify identity and display metadata. Local yt-dlp and YDLS entries still use Acoola's YouTube Music matching. If both types of entries are configured, their work can overlap during the race.
+
+## Startup measurements
+
+Measured on one host on 2026-12-15 with a local Volna debug build at `5abeade`, Bun 1.3.9 for direct connections, yt-dlp 2026.08.19, and FFmpeg 9.1. Each row uses the same public track for a first request and two immediate repeats. Volna started in a fresh process for each row that used it, with Redis disabled. The YDLS rows use the same Volna build in YDLS-compatibility mode. The upstream CDN cache state was uncontrolled.
+
+Metadata timing ends when Acoola resolves the track. Audio timing starts with the track already resolved and ends at the first decoded PCM output from FFmpeg. These trials exclude Sharkord and RTP setup.
+
+| Track | Operation | Route | First | Repeat 1 | Repeat 2 |
+| --- | --- | --- | ---: | ---: | ---: |
+| SoundCloud | Metadata | Volna | 2,473 ms | 193 ms | 181 ms |
+| SoundCloud | Metadata | Local yt-dlp | 2,144 ms | 2,106 ms | 2,070 ms |
+| SoundCloud | Audio | Volna | 3,279 ms | 1,336 ms | 1,441 ms |
+| SoundCloud | Audio | Raw link | 4,757 ms | 4,617 ms | 4,840 ms |
+| SoundCloud | Audio | Local yt-dlp | 4,383 ms | 4,605 ms | 4,194 ms |
+| SoundCloud | Audio | YDLS | 3,499 ms | 1,448 ms | 1,361 ms |
+| YouTube | Metadata | Volna | Restricted | 1,219 ms | Restricted |
+| YouTube | Metadata | Innertube | 1,056 ms | 598 ms | 189 ms |
+| YouTube | Audio | Volna | Restricted | 3,628 ms | Restricted |
+| YouTube | Audio | Local yt-dlp | 3,579 ms | 3,123 ms | No playable audio |
+| YouTube | Audio | YDLS | Restricted | 2,532 ms | Restricted |
+
+Track URLs were `https://soundcloud.com/forss/flickermood` and `https://www.youtube.com/watch?v=aqz-KE-bpKQ`. “Restricted” records Volna's `youtube_playback_restricted` response. On this SoundCloud track, Volna audio started sooner than the two local modes and finished in a similar range to YDLS served by Volna. The first Volna metadata call took longer than the local call. Its repeats took about 0.19 seconds. The YouTube samples were too inconsistent to establish a startup advantage. Automated fixtures cover Spotify and Yandex routing and credential handling.

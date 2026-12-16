@@ -16,6 +16,7 @@ const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
   pausedAtEpochMs: null,
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
+  currentSeekable: false,
   queue: [],
   playbackError: null,
 };

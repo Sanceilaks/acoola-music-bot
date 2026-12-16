@@ -11,7 +11,7 @@ import {
   type StoredConfig,
 } from "../src/server/config/model";
 import { defaultStreamingMode, streamingModes } from "../src/streaming";
-import { openRawLinkAudio } from "../src/server/stream/raw-link";
+import { openProviderAudio } from "../src/server/stream/deliver";
 import { createFetch } from "../src/server/net/fetch";
 import { resolveYtDlpAudio } from "../src/server/stream/ytdlp";
 import { blankTrack } from "../src/server/sources/types";
@@ -32,10 +32,10 @@ afterEach(() => {
 
 describe("provider streaming capabilities", () => {
   test("define one centralized mode list and default for every provider", () => {
-    expect(streamingModes("youtube")).toEqual(["yt-dlp", "ydls"]);
-    expect(streamingModes("spotify")).toEqual(["yt-dlp", "ydls"]);
-    expect(streamingModes("soundcloud")).toEqual(["raw-link", "yt-dlp", "ydls"]);
-    expect(streamingModes("yandex")).toEqual(["raw-link"]);
+    expect(streamingModes("youtube")).toEqual(["yt-dlp", "ydls", "volna"]);
+    expect(streamingModes("spotify")).toEqual(["yt-dlp", "ydls", "volna"]);
+    expect(streamingModes("soundcloud")).toEqual(["raw-link", "yt-dlp", "ydls", "volna"]);
+    expect(streamingModes("yandex")).toEqual(["raw-link", "volna"]);
     expect(defaultStreamingMode("youtube")).toBe("yt-dlp");
     expect(defaultStreamingMode("soundcloud")).toBe("raw-link");
     expect(defaultStreamingMode("yandex")).toBe("raw-link");
@@ -45,10 +45,10 @@ describe("provider streaming capabilities", () => {
     const view = publicConfig(defaultConfig()).providers;
     const byId = Object.fromEntries(view.map((provider) => [provider.id, provider]));
 
-    expect(byId.youtube?.streamingModes).toEqual(["yt-dlp", "ydls"]);
+    expect(byId.youtube?.streamingModes).toEqual(["yt-dlp", "ydls", "volna"]);
     expect(byId.youtube?.defaultStreamingMode).toBe("yt-dlp");
     expect(byId.soundcloud?.defaultStreamingMode).toBe("raw-link");
-    expect(byId.yandex?.streamingModes).toEqual(["raw-link"]);
+    expect(byId.yandex?.streamingModes).toEqual(["raw-link", "volna"]);
     expect(byId.youtube?.defaultStreaming).toBe(true);
     expect(byId.soundcloud?.defaultStreaming).toBe(true);
     expect(byId.yandex?.defaultStreaming).toBe(true);
@@ -134,11 +134,13 @@ describe("raw link streaming", () => {
     config.providers.soundcloud.proxy = "metadata";
     let resolvedProxy: unknown;
     try {
-      const audio = await openRawLinkAudio(config, "soundcloud", async (selected) => {
-        resolvedProxy = selected;
-        await createFetch(selected)("http://resolve.example/url");
-        return { url: "http://audio.example/audio.mp3", protocol: "http" };
-      }, new AbortController().signal);
+      const audio = await openProviderAudio(config, "soundcloud", "", new AbortController().signal, undefined, {
+        resolveRaw: async (selected) => {
+          resolvedProxy = selected;
+          await createFetch(selected)("http://resolve.example/url");
+          return { url: "http://audio.example/audio.mp3", protocol: "http" };
+        },
+      });
 
       expect(resolvedProxy).toMatchObject({ kind: "proxy", id: "metadata" });
       expect(fetched).toBe(2);
@@ -163,15 +165,19 @@ describe("raw link streaming", () => {
       return new Response("ID3audio", { headers: { "Content-Type": "audio/mpeg" } });
     }, { preconnect: originalFetch.preconnect });
 
-    const audio = await openRawLinkAudio(
+    const audio = await openProviderAudio(
       config,
       "soundcloud",
-      async () => ({
-        url: "https://cdn.sndcdn.example/audio.mp3",
-        protocol: "http",
-        headers: { "User-Agent": "test-agent" },
-      }),
+      "",
       new AbortController().signal,
+      undefined,
+      {
+        resolveRaw: async () => ({
+          url: "https://cdn.sndcdn.example/audio.mp3",
+          protocol: "http",
+          headers: { "User-Agent": "test-agent" },
+        }),
+      },
     );
     const reader = audio.body!.stream.getReader();
     const first = await reader.read();
@@ -181,7 +187,7 @@ describe("raw link streaming", () => {
     expect(calls[0]?.proxy).toBe(false);
     expect(calls[0]?.headers["accept"]).toBe("*/*");
     expect(new TextDecoder().decode(first.value)).toContain("ID3");
-    reader.cancel();
+    await audio.remove?.();
   });
 
   test("validate HLS through the selected proxy and hand the manifest to FFmpeg", async () => {
@@ -194,15 +200,19 @@ describe("raw link streaming", () => {
       return new Response("#EXTM3U\nsegment.ts", { headers: { "Content-Type": "application/vnd.apple.mpegurl" } });
     }, { preconnect: originalFetch.preconnect });
 
-    const audio = await openRawLinkAudio(
+    const audio = await openProviderAudio(
       config,
       "soundcloud",
-      async () => ({
-        url: "https://playlist.sndcdn.example/hls.m3u8",
-        protocol: "hls",
-        headers: { Referer: "https://soundcloud.com/" },
-      }),
+      "",
       new AbortController().signal,
+      undefined,
+      {
+        resolveRaw: async () => ({
+          url: "https://playlist.sndcdn.example/hls.m3u8",
+          protocol: "hls",
+          headers: { Referer: "https://soundcloud.com/" },
+        }),
+      },
     );
 
     expect(calls).toEqual([{ url: "https://playlist.sndcdn.example/hls.m3u8", proxy: false }]);

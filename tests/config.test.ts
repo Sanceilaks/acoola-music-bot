@@ -165,7 +165,7 @@ describe("proxy inheritance", () => {
     const config = withProxies();
 
     config.providers.youtube.proxy = "b";
-    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/prefix", headers: [] }];
+    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/prefix", headers: [], kind: "ydls", proxy: "direct", trustYandex: false }];
     config.providers.youtube.streaming = [entry("ydls", "inherit", "s")];
 
     expect(resolveYdlsProxy(config, config.providers.youtube.streaming[0]!).kind).toBe("direct");
@@ -189,7 +189,7 @@ describe("proxy inheritance", () => {
   test("an explicit list replaces the default and can contain two modes", () => {
     const config = withProxies();
 
-    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/", headers: [] }];
+    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/", headers: [], kind: "ydls", proxy: "direct", trustYandex: false }];
     const saved = saveProvider(config, {
       id: "youtube",
       enabled: true,

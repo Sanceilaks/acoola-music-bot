@@ -1,4 +1,4 @@
-import type { MusicProviderId, StreamMode } from "./streaming";
+import type { MusicProviderId, StreamMode, StreamerKind } from "./streaming";
 
 type MusicSourceId = MusicProviderId;
 
@@ -35,6 +35,7 @@ type PlayerStateSnapshot = {
   pausedAtEpochMs: number | null;
   playbackStartedAtEpochMs: number | null;
   currentTrackDurationSeconds: number | null;
+  currentSeekable: boolean;
   queue: PlayerQueueEntry[];
   playbackError: UserText | null;
 };
@@ -73,6 +74,7 @@ type PublicProvider = {
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
+  metadataStreamerId: string | null;
   streamingModes: StreamMode[];
   defaultStreamingMode: StreamMode;
   streaming: PublicStreaming[] | null;
@@ -110,6 +112,9 @@ type PublicConfig = {
     name: string;
     baseUrl: string;
     headers: { name: string }[];
+    kind: StreamerKind;
+    proxy: string;
+    trustYandex: boolean;
   }[];
   providers: PublicProvider[];
 };
@@ -193,6 +198,9 @@ type TSharkord = {
         name: string;
         baseUrl: string;
         headers?: { name: string; value?: string; clear?: boolean }[];
+        kind?: StreamerKind;
+        proxy?: string;
+        trustYandex?: boolean;
       };
       response: AdminResult;
     };
@@ -230,6 +238,7 @@ type TSharkord = {
         clearClientSecret?: boolean;
         refreshToken?: string;
         clearRefreshToken?: boolean;
+        metadataStreamerId?: string | null;
         streaming?: {
           id?: string;
           mode: StreamMode;

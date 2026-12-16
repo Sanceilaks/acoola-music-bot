@@ -1,9 +1,8 @@
-import { plansFor, type EffectiveProxy, type MusicProviderId, type StoredConfig } from "../config/model";
+import type { EffectiveProxy } from "../config/model";
 import { userError } from "../../i18n/text";
 import { createFetch } from "../net/fetch";
 import { probeAudio } from "./probe";
-import { failureLine, routeLabel, type StreamLog } from "./label";
-import { firstAudio } from "./race";
+import { routeLabel } from "./label";
 import type { AudioStreamInput, ResolvedAudio } from "../sources/types";
 
 const START_TIMEOUT_MS = 20_000;
@@ -22,14 +21,6 @@ type RawLinkResolver = (
   proxy: EffectiveProxy,
   signal: AbortSignal,
 ) => Promise<RawLinkAudio>;
-
-type RawAudioWin = {
-  id: string;
-  stream: ReadableStream<Uint8Array>;
-  cancel: () => void;
-  codec: string | null;
-  audio: ResolvedAudio;
-};
 
 const safeHeaders = (headers: Record<string, string> | undefined): Record<string, string> =>
   Object.fromEntries(
@@ -102,81 +93,58 @@ const resolved = (
     body,
     streamInput,
     fetchImpl: createFetch(proxy),
-    reopen: (next) => openRawLinkPlan(proxy, resolve, next),
+    reopen: (next) => openRawLinkPlan(proxy, resolve, AbortSignal.any([next, AbortSignal.timeout(START_TIMEOUT_MS)]), next),
   };
 };
 
 const openRawLinkPlan = async (
   proxy: EffectiveProxy,
   resolve: RawLinkResolver,
-  signal: AbortSignal,
+  startup: AbortSignal,
+  lifetime: AbortSignal = startup,
 ): Promise<ResolvedAudio> => {
-  const deadline = AbortSignal.timeout(START_TIMEOUT_MS);
-  const audio = await resolve(proxy, AbortSignal.any([signal, deadline]));
-
-  if (deadline.aborted && !signal.aborted) throw userError("stream.timeout");
+  const audio = await resolve(proxy, startup);
+  startup.throwIfAborted();
 
   if (audio.decryptionKey) return resolved(audio, proxy, null, resolve);
 
   if (isHls(audio)) {
-    await assertHlsPlaylist(audio, proxy, AbortSignal.any([signal, deadline]));
-
+    await assertHlsPlaylist(audio, proxy, startup);
     return resolved(audio, proxy, null, resolve);
   }
 
-  const response = await createFetch(proxy)(audio.url, {
-    signal,
-    redirect: "follow",
-    headers: { Accept: "*/*", ...safeHeaders(audio.headers) },
-  });
+  const request = new AbortController();
+  const cancel = (): void => {
+    lifetime.removeEventListener("abort", cancel);
+    request.abort();
+  };
+  startup.addEventListener("abort", cancel, { once: true });
+  try {
+    const response = await createFetch(proxy)(audio.url, {
+      signal: request.signal,
+      redirect: "follow",
+      headers: { Accept: "*/*", ...safeHeaders(audio.headers) },
+    });
 
-  if (!response.ok || !response.body) {
-    await response.body?.cancel().catch(() => undefined);
-    throw userError("stream.invalid", { detail: `HTTP ${response.status}` });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => undefined);
+      throw userError("stream.invalid", { detail: `HTTP ${response.status}` });
+    }
+
+    const body = await probeAudio(response.body, request.signal);
+    startup.throwIfAborted();
+    lifetime.addEventListener("abort", cancel, { once: true });
+    return resolved(audio, proxy, {
+      stream: body.stream,
+      cancel: () => { body.cancel(); cancel(); },
+    }, resolve);
+  } catch (error) {
+    cancel();
+    throw error;
+  } finally {
+    startup.removeEventListener("abort", cancel);
   }
-
-  const body = await probeAudio(response.body, signal);
-
-  return resolved(audio, proxy, body, resolve);
 };
 
-const openRawLinkAudio = async (
-  config: StoredConfig,
-  provider: MusicProviderId,
-  resolve: RawLinkResolver,
-  signal: AbortSignal,
-  log?: StreamLog,
-): Promise<ResolvedAudio> => {
-  const plans = plansFor(config, provider, "").filter((plan) => plan.mode === "raw-link");
-
-  if (plans.length === 0) throw userError("stream.none");
-
-  const labels = new Map(plans.map((plan) => [plan.id, plan.proxy.kind === "direct" ? "Raw link directly" : `Raw link through proxy ${plan.proxy.name}`]));
-  const winner = await firstAudio(
-    plans.map((plan) => ({
-      id: plan.id,
-      start: async (child) => {
-        const audio = await openRawLinkPlan(plan.proxy, resolve, child);
-
-        return {
-          id: plan.id,
-          stream: audio.body?.stream ?? new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } }),
-          cancel: () => { void audio.remove?.(); },
-          codec: audio.codec,
-          audio,
-        };
-      },
-    })),
-    signal,
-    {
-      failed: (id, error) => {
-        log?.error(`Streaming option failed: ${labels.get(id) ?? id}`, failureLine(error));
-      },
-    },
-  );
-
-  return (winner as RawAudioWin).audio;
-};
-
-export { openRawLinkPlan, openRawLinkAudio };
+export { openRawLinkPlan };
 export type { RawLinkAudio, RawLinkResolver };

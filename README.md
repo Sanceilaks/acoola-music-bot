@@ -26,18 +26,18 @@
 
 A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex Music into a voice channel. Plugin SDK v2.
 
-Yandex Music uses `ya-music-api-ts-lib` and the existing native download and decryption path. YouTube and YouTube Music metadata use `youtubei.js`. Spotify metadata uses `@spotify/web-api-ts-sdk` with client credentials. SoundCloud metadata uses local yt-dlp without an API key or SoundCloud SDK. Audio for YouTube, Spotify, and SoundCloud is either local yt-dlp or a YDLS-compatible HTTP server. Yandex is never sent through yt-dlp or YDLS.
+The plugin can use [Volna](docs/volna.md) for track and playlist metadata and audio across all four providers. Existing installations keep their default routes until an administrator selects Volna.
 
-There is no separate music backend. Configuration lives in Sharkord plugin storage and is edited from the plugin's General, Sources, Proxies, and YDLS tabs.
+Configuration lives in Sharkord plugin storage. Administrators edit it from General, Sources, Proxies, and YDLS / Volna.
 
 ## At a glance
 
-| Source | Search & metadata | Audio path |
+| Source | Search and default metadata | Audio options |
 | --- | --- | --- |
-| YouTube / YouTube Music | youtubei.js | Local yt-dlp or YDLS |
-| Spotify | Spotify Web API | YouTube Music match; no native Spotify audio |
-| SoundCloud | Local yt-dlp | Raw link, local yt-dlp or YDLS |
-| Yandex Music | ya-music-api-ts-lib | Native Raw link |
+| YouTube / YouTube Music | youtubei.js | Local yt-dlp, YDLS, Volna |
+| Spotify | Spotify Web API | YouTube recording matched by Acoola (local yt-dlp or YDLS) or Volna |
+| SoundCloud | Local yt-dlp | Raw link, local yt-dlp, YDLS, Volna |
+| Yandex Music | ya-music-api-ts-lib | Native Raw link, trusted Volna |
 
 The plugin includes a per-channel queue, playback controls, independent metadata and artwork proxy settings, concurrent streaming candidates, optional Usque/WARP integration, and English/Russian localization.
 
@@ -46,20 +46,20 @@ For a new installation, start with [Install](#install) and [Development](#develo
 ## Providers
 
 - **YouTube / YouTube Music.** Text search, video and song links, playlists, YouTube Music albums and playlists, and `youtu.be` links. Metadata does not request download formats.
-- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Playback matches a YouTube Music recording and uses Spotify's configured streaming entries; it is not Spotify audio. Spotify's developer policy does not allow mixing Spotify content with another service's streams.
-- **SoundCloud.** Text search, track links, albums and playlists, user profiles and uploads, public likes, and `on.soundcloud.com` or `snd.sc` short links. Metadata uses local yt-dlp even when audio is configured for remote YDLS. Flat collection entries with a title and SoundCloud URL need no further request; entries missing that information are resolved individually. Flat profile and likes entries may omit artwork and duration. Collections are capped at 500 tracks.
-- **Yandex Music.** Search, track, album, and playlist links. The OAuth token is sent only to `https://api.music.yandex.net`.
+- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Local yt-dlp and YDLS play Acoola's YouTube Music match. Volna receives the Spotify URL and matches the recording itself. Spotify's developer policy does not allow mixing Spotify content with another service's streams.
+- **SoundCloud.** Text search, track links, albums and playlists, user profiles and uploads, public likes, and `on.soundcloud.com` or `snd.sc` short links. The default metadata backend uses local yt-dlp. Volna can resolve supported links when selected in Sources. Flat collection entries with a title and SoundCloud URL need no further request; entries missing that information are resolved individually. Flat profile and likes entries may omit artwork and duration. Collections are capped at 500 tracks.
+- **Yandex Music.** Search, track, album, and playlist links. The OAuth token goes to `https://api.music.yandex.net` for native requests. Using Volna with Yandex requires explicit trust on the selected connection.
 
 A text query uses the provider selected in the player. A recognized URL uses the provider that owns it. The choice is per viewer. There is no server-wide default provider.
 
 ## Administration
 
-Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
+Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS / Volna, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
 - **General.** Opus bitrate, default `128k`. The Proxy section has independent Metadata Proxy (default Direct) and Artwork Proxy (default Disabled) selectors. The optional Usque section appears here after it is installed.
-- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. A SOCKS5 proxy cannot be selected for metadata or YDLS, and any other scheme is rejected instead of connecting directly. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
-- **YDLS.** Named YDLS-compatible servers. The base URL may include a path prefix. YDLS itself has no authentication. Each server can have several custom request headers when the deployment requires them. Header values are write-only. No hostname is built in.
-- **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token. Every provider has a list of streaming entries. Yandex is Raw link only. SoundCloud defaults to Raw link and can also use local yt-dlp and YDLS. YouTube and Spotify default to local yt-dlp and can also use YDLS. A YDLS entry also picks a server from the YDLS tab.
+- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider, Volna, and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. Metadata, Volna, and YDLS accept HTTP or HTTPS proxies. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
+- **YDLS / Volna.** Named server connections with optional path prefixes and write-only custom headers. A Volna connection also has a proxy selector, Yandex token trust setting, and health check. See [Configure Volna](docs/volna.md).
+- **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify's native metadata backend needs a client ID and client secret. Yandex needs the OAuth token. Choose the metadata backend for supported links and save the desired streaming entries. Volna and YDLS entries each select a saved connection.
 
 ## Optional Usque (Cloudflare WARP)
 
@@ -81,7 +81,7 @@ Secrets are not returned to the client, written into player state, or logged. `c
 
 ## Proxy inheritance
 
-Metadata and provider API requests:
+Default metadata and provider API requests:
 
 `provider proxy → global proxy → direct`
 
@@ -92,6 +92,8 @@ Local yt-dlp and Raw link:
 Remote YDLS:
 
 `streaming proxy → direct`
+
+Volna metadata, streaming, and health checks use the proxy selected on the Volna connection, which defaults to Direct.
 
 Raw link uses the resolved proxy for both audio URL resolution and audio retrieval. It accepts only HTTP and HTTPS proxies, including inherited ones. YDLS does not inherit the provider or global proxy. Direct always means direct, and a named streaming proxy overrides inheritance. A missing proxy id is rejected. Old Yandex streaming modes migrate to Raw link while preserving their saved proxy choices; an unsaved default continues to inherit dynamically.
 
@@ -106,7 +108,7 @@ Direct mode sets Bun's `proxy: false`, so environment proxies are not used. The 
 The client is [`ya-music-api-ts-lib`](https://github.com/Stmol/yandex-music-api-ts-lib) 1.2.0.
 
 - The only host in that library is `https://api.music.yandex.net`.
-- The token is sent as `Authorization: OAuth …` and only to that host.
+- The native path sends `Authorization: OAuth …` to that host. An explicitly trusted Volna connection receives the same token in `X-Yandex-Music-Token` for Yandex metadata or streaming.
 - HTTP logging is off.
 - After `download-info`, track files must be `https` on `yandex.ru`, `yandex.com`, `yandex.net`, `yandex.kz`, `yandex.by`, `yandex.uz`, or `yandex.ua`, including subdomains. The token is not sent to the CDN.
 
@@ -126,7 +128,7 @@ Build the plugin and put the `acoola-music-bot` directory in Sharkord's plugin d
 
 `SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/acoola-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud always needs local `yt-dlp` for metadata, including when its audio uses remote YDLS. Remote streaming needs a YDLS-compatible server configured on the YDLS tab. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/acoola-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud's default metadata backend needs local `yt-dlp`. Remote streaming requires a configured Volna or YDLS connection. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
 
 ## Player
 
@@ -164,4 +166,4 @@ ln -sfn ../../../music-bot/.repos/sharkord/packages/ui node_modules/@sharkord/ui
 
 ## Related project
 
-[Volna](https://github.com/Sanceilaks/volna) is a standalone Rust music gateway exposing YDLS-compatible HTTP endpoints. It is an optional server to explore for supported providers, not a required dependency. End-to-end compatibility has not been verified here.
+[Volna](https://github.com/Sanceilaks/volna) is a standalone Rust music gateway with a native HTTP API and YDLS-compatible endpoints.
