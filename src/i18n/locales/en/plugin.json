@@ -371,6 +371,7 @@
   "admin.volnaOrigin": "Add a new Volna connection to change the server origin.",
   "admin.volnaPickHint": "Select a saved Volna connection.",
   "admin.metadataBackend": "Metadata Source",
+  "admin.metadataEffective": "Effective: {{source}}",
   "admin.metadataBackendHint": "Inherit uses the global Metadata Source. Provider Default uses the original provider. Volna resolves supported track and playlist links through Metadata Proxy. Search and dedicated album paths still use the provider.",
   "admin.metadataNative": "Provider Default",
   "volna.healthOk": "Volna is responding.",

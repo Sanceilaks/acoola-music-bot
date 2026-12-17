@@ -218,6 +218,9 @@ const ChoiceSelect = ({
   </Select>
 );
 
+const metadataSourceLabel = (id: string | null, config: PublicConfig, t: ReturnType<typeof usePluginT>): string =>
+  id ? config.streamers.find((server) => server.id === id)?.name ?? t("admin.streamerMissing") : t("admin.metadataNative");
+
 const GeneralTab = () => {
   const { config, error, run, t } = useAdminConfig();
   const [bitrate, setBitrate] = useState("128k");
@@ -273,6 +276,9 @@ const GeneralTab = () => {
             onChange={(next) => setGlobalMetadataStreamerId(next === "native" ? null : next)}
           />
         </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
+          source: metadataSourceLabel(config.globalMetadataStreamerId, config, t),
+        })}</p>
         <Field label={t("admin.metadataProxy")} hint={t("admin.globalProxyHint")} required>
           <ChoiceSelect
             id="acoola-global-proxy"
@@ -668,6 +674,10 @@ const SourceCard = ({
           ]}
           onChange={(next) => setMetadataStreamerId(next === "native" ? null : next)} />
       </Field>
+      <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
+        source: metadataSourceLabel(provider.metadataStreamerId === "inherit"
+          ? config.globalMetadataStreamerId : provider.metadataStreamerId, config, t),
+      })}</p>
       <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
         <ChoiceSelect
           id={`${provider.id}-proxy`}
