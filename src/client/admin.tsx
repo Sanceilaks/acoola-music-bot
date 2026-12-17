@@ -223,6 +223,7 @@ const GeneralTab = () => {
   const [bitrate, setBitrate] = useState("128k");
   const [introEnabled, setIntroEnabled] = useState(true);
   const [globalProxy, setGlobalProxy] = useState("direct");
+  const [globalMetadataStreamerId, setGlobalMetadataStreamerId] = useState<string | null>(null);
   const [globalArtworkProxy, setGlobalArtworkProxy] = useState("disabled");
   const [ytDlpCookies, setYtDlpCookies] = useState("");
   const [clearYtDlpCookies, setClearYtDlpCookies] = useState(false);
@@ -233,6 +234,7 @@ const GeneralTab = () => {
     setBitrate(config.bitrate);
     setIntroEnabled(config.introEnabled);
     setGlobalProxy(config.globalProxy);
+    setGlobalMetadataStreamerId(config.globalMetadataStreamerId);
     setGlobalArtworkProxy(config.globalArtworkProxy);
   }, [config]);
 
@@ -260,6 +262,17 @@ const GeneralTab = () => {
         </Field>
       </SettingsSection>
       <SettingsSection title={t("admin.sectionGeneralProxy")}>
+        <Field label={t("admin.metadataBackend")} hint={t("admin.globalMetadataSourceHint")}>
+          <ChoiceSelect
+            id="acoola-global-metadata-source"
+            label={t("admin.metadataBackend")}
+            value={globalMetadataStreamerId ?? "native"}
+            options={[{ id: "native", label: t("admin.metadataNative") }, ...config.streamers
+              .filter((item) => item.kind === "volna")
+              .map((item) => ({ id: item.id, label: item.name }))]}
+            onChange={(next) => setGlobalMetadataStreamerId(next === "native" ? null : next)}
+          />
+        </Field>
         <Field label={t("admin.metadataProxy")} hint={t("admin.globalProxyHint")} required>
           <ChoiceSelect
             id="acoola-global-proxy"
@@ -298,7 +311,7 @@ const GeneralTab = () => {
       <Button
         type="button"
         onClick={() => run(async () => {
-          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalArtworkProxy, ytDlpCookies, clearYtDlpCookies });
+          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalMetadataStreamerId, globalArtworkProxy, ytDlpCookies, clearYtDlpCookies });
           setYtDlpCookies("");
           setClearYtDlpCookies(false);
           return result;
@@ -394,9 +407,9 @@ const VolnaConnectionFields = ({
   const t = usePluginT();
   return (
     <>
-      <Field label={t("admin.generalProxy")} hint={t("admin.volnaProxyHint")}>
+      <Field label={t("admin.healthProxy")} hint={t("admin.volnaHealthProxyHint")}>
         <ChoiceSelect
-          label={t("admin.generalProxy")}
+          label={t("admin.healthProxy")}
           value={proxy}
           options={proxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
           onChange={setProxy}
@@ -525,34 +538,31 @@ const StreamerCard = ({
   );
 };
 
-const StreamersTab = () => {
+const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
   const { config, error, run, t } = useAdminConfig();
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [headers, setHeaders] = useState<{ name: string; value: string }[]>([]);
-  const [kind, setKind] = useState<StreamerKind>("ydls");
   const [proxy, setProxy] = useState("direct");
   const [trustYandex, setTrustYandex] = useState(false);
 
-  if (!config) return <AdminFrame title={t("admin.tabStreamers")}>{error}</AdminFrame>;
+  const title = kind === "volna" ? "Volna" : "YDLS";
+  const servers = config?.streamers.filter((streamer) => streamer.kind === kind) ?? [];
+
+  if (!config) return <AdminFrame title={title}>{error}</AdminFrame>;
 
   return (
-    <AdminFrame title={t("admin.tabStreamers")}>
-      {config.streamers.length > 0 ? (
+    <AdminFrame title={title}>
+      {servers.length > 0 ? (
         <SettingsSection title={t("admin.sectionSavedStreamers")}>
           <div className="flex flex-col gap-3">
-            {config.streamers.map((streamer) => (
+            {servers.map((streamer) => (
               <StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} />
             ))}
           </div>
         </SettingsSection>
       ) : null}
       <SettingsSection title={t("admin.sectionAddStreamer")} description={t("admin.streamerHelp")}>
-        <Field label={t("admin.streamerKind")} required>
-          <ChoiceSelect label={t("admin.streamerKind")} value={kind}
-            options={[{ id: "ydls", label: "YDLS" }, { id: "volna", label: "Volna" }]}
-            onChange={(next) => setKind(next === "volna" ? "volna" : "ydls")} />
-        </Field>
         <Field label={t("admin.name")} hint={t("admin.streamerNameHint")} required>
           <Input id="acoola-streamer-name" aria-label={t("admin.name")} value={name} placeholder={kind === "volna" ? "Volna" : "YDLS"} onChange={(event) => setName(event.target.value)} />
         </Field>
@@ -566,7 +576,7 @@ const StreamersTab = () => {
           />
         </Field>
         {kind === "volna" ? (
-          <VolnaConnectionFields id="acoola-volna-trust-new" config={config}
+            <VolnaConnectionFields id="acoola-volna-trust-new" config={config}
             proxy={proxy} setProxy={setProxy} trust={trustYandex} setTrust={setTrustYandex} />
         ) : null}
         <Block title={t("admin.headers")}>
@@ -682,6 +692,15 @@ const SourceCard = ({
       <Field label={t("admin.enabled")} hint={t("admin.enabledHint")}>
         <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
       </Field>
+      <Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
+        <ChoiceSelect label={t("admin.metadataBackend")} value={metadataStreamerId ?? "native"}
+          options={[
+            { id: "inherit", label: t("admin.inherit") },
+            { id: "native", label: t("admin.metadataNative") },
+            ...volnaServers.map((item) => ({ id: item.id, label: item.name })),
+          ]}
+          onChange={(next) => setMetadataStreamerId(next === "native" ? null : next)} />
+      </Field>
       <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
         <ChoiceSelect
           id={`${provider.id}-proxy`}
@@ -759,11 +778,6 @@ const SourceCard = ({
           />
         </Block>
       ) : null}
-      <Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
-        <ChoiceSelect label={t("admin.metadataBackend")} value={metadataStreamerId ?? "native"}
-          options={[{ id: "native", label: t("admin.metadataNative") }, ...volnaServers.map((item) => ({ id: item.id, label: item.name }))]}
-          onChange={(next) => setMetadataStreamerId(next === "native" ? null : next)} />
-      </Field>
       <Block
         title={t("admin.sectionStreaming")}
         hint={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
@@ -791,11 +805,11 @@ const SourceCard = ({
                   }}
                 />
               </Field>
-              {entry.mode !== "volna" ? <Field label={t("admin.generalProxy")} hint={streamingProxyHint(entry.mode, t)}>
+              <Field label={t("admin.generalProxy")} hint={streamingProxyHint(entry.mode, t)}>
                 <ChoiceSelect
                   label={t("admin.generalProxy")}
                   value={entry.proxy}
-                  options={proxyChoices(config, entry.mode !== "ydls", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
+                  options={proxyChoices(config, entry.mode !== "ydls" && entry.mode !== "volna", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
                     id: choice.id,
                     label: choiceText(choice, t),
                   }))}
@@ -807,7 +821,7 @@ const SourceCard = ({
                     )
                   }
                 />
-              </Field> : <p className="text-sm text-muted-foreground">{t("admin.volnaProxyHint")}</p>}
+              </Field>
               {entry.mode === "ydls" || entry.mode === "volna" ? (
                 <Field label={t("admin.streamer")} hint={t(entry.mode === "volna" ? "admin.volnaPickHint" : "admin.streamerPickHint")} required>
                   <ChoiceSelect
@@ -894,6 +908,7 @@ const streamingModeLabel = (mode: PublicStreaming["mode"], t: ReturnType<typeof 
 };
 
 const streamingProxyHint = (mode: PublicStreaming["mode"], t: ReturnType<typeof usePluginT>): string => {
+  if (mode === "volna") return t("admin.volnaProxyHint");
   if (mode === "raw-link") return t("admin.rawProxyHint");
   if (mode === "ydls") return t("admin.ydlsProxyHint");
 
@@ -1284,11 +1299,15 @@ const UsqueSection = () => {
   );
 };
 
+const YdlsTab = () => <StreamersTab kind="ydls" />;
+const VolnaTab = () => <StreamersTab kind="volna" />;
+
 const tabs = [
   { id: "general", label: "General", component: GeneralTab },
   { id: "sources", label: "Sources", component: SourcesTab },
   { id: "proxies", label: "Proxies", component: ProxiesTab },
-  { id: "streamers", label: "YDLS / Volna", component: StreamersTab },
+  { id: "streamers", label: "YDLS", component: YdlsTab },
+  { id: "volna", label: "Volna", component: VolnaTab },
   { id: "diagnostic", label: "Diagnostic", component: DiagnosticTab },
 ];
 

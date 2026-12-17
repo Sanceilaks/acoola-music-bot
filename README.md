@@ -28,7 +28,7 @@ A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex M
 
 The plugin can use [Volna](docs/volna.md) for track and playlist metadata and audio across all four providers. Existing installations keep their default routes until an administrator selects Volna.
 
-Configuration lives in Sharkord plugin storage. Administrators edit it from General, Sources, Proxies, and YDLS / Volna.
+Configuration lives in Sharkord plugin storage. Administrators edit it from General, Sources, Proxies, YDLS, and Volna.
 
 ## At a glance
 
@@ -54,12 +54,12 @@ A text query uses the provider selected in the player. A recognized URL uses the
 
 ## Administration
 
-Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS / Volna, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
+Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, Volna, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
-- **General.** Opus bitrate, default `128k`. The Proxy section has independent Metadata Proxy (default Direct) and Artwork Proxy (default Disabled) selectors. The optional Usque section appears here after it is installed.
+- **General.** Opus bitrate, default `128k`. The Proxy section has Metadata Source (Provider Default or a saved Volna server), Metadata Proxy (default Direct), and Artwork Proxy (default Disabled) selectors. Metadata Proxy applies to both provider and Volna requests and may be unnecessary when Volna is reachable directly. Set Volna's streaming proxy separately on each streaming entry. The optional Usque section appears here after it is installed.
 - **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider, Volna, and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. Metadata, Volna, and YDLS accept HTTP or HTTPS proxies. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
-- **YDLS / Volna.** Named server connections with optional path prefixes and write-only custom headers. A Volna connection also has a proxy selector, Yandex token trust setting, and health check. See [Configure Volna](docs/volna.md).
-- **Sources.** Enable a provider, pick its metadata proxy and artwork proxy, and set credentials. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify's native metadata backend needs a client ID and client secret. Yandex needs the OAuth token. Choose the metadata backend for supported links and save the desired streaming entries. Volna and YDLS entries each select a saved connection.
+- **YDLS and Volna.** Separate tabs for named server connections with optional path prefixes and write-only custom headers. The Volna tab follows YDLS. A Volna connection also has a health check proxy selector, Yandex token trust setting, and health check. See [Configure Volna](docs/volna.md).
+- **Sources.** Enable a provider, choose Metadata Source above Metadata Proxy, pick an artwork proxy, and set credentials. Metadata Source offers Inherit, Provider Default, and saved Volna servers. Metadata Proxy applies to provider and Volna metadata requests, inherits the global proxy by default, and may be unnecessary when Volna is reachable directly. Volna's streaming proxy is configured separately. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify's native metadata backend needs a client ID and client secret. Yandex needs the OAuth token. Volna and YDLS streaming entries each select a saved connection and default to Direct without proxy inheritance.
 
 ## Optional Usque (Cloudflare WARP)
 
