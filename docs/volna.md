@@ -12,7 +12,7 @@ Supported track and playlist links use Volna exclusively for metadata when selec
 
 ## Yandex Music
 
-Set the OAuth token under **Sources → Yandex** and enable **Trust this server with the Yandex Music token** on the Volna connection. This requires HTTPS or direct HTTP to a loopback address. Select the connection for Yandex metadata, streaming, or both. Acoola adds `X-Yandex-Music-Token` only on Yandex metadata and stream requests to that connection. Native Yandex requests continue to use `Authorization: OAuth …` at `https://api.music.yandex.net`.
+Set the OAuth token under **Sources → Yandex** and enable **Allow credential forwarding** on the Volna connection. This currently applies to the Yandex Music token and requires HTTPS or direct HTTP to a loopback address. Select the connection for Yandex metadata, streaming, or both. Acoola adds `X-Yandex-Music-Token` only on Yandex metadata and stream requests to that connection. Native Yandex requests continue to use `Authorization: OAuth …` at `https://api.music.yandex.net`.
 
 Keep the token on the Yandex provider. The health check does not send it, and Acoola does not follow Volna redirects. HTTP loopback is allowed only when the actual metadata or streaming request is direct. A named proxy on either request requires HTTPS. A global Volna choice also needs this trust when an enabled Yandex source with a saved token inherits it; choose **Provider Default** for Yandex to keep its native route. To move a connection to another host or port, create a new connection and reselect it in General or Sources.
 
