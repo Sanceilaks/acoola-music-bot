@@ -186,6 +186,7 @@
   "admin.noHeaders": "No extra headers.",
   "admin.removeHeader": "Remove header",
   "admin.streamerHelp": "Configure a server with an optional path prefix and write-only request headers.",
+  "admin.ydlsServerHelp": "Add a YDLS server or any YDLS-compatible service. Configure its URL with an optional path prefix and write-only request headers.",
   "admin.streamerInUse": "A source still uses this server for metadata or playback.",
   "admin.streamerMissing": "Select an existing server of the required type.",
   "admin.streamerName": "The server needs a name.",

@@ -336,26 +336,6 @@ const ProxiesTab = () => {
 
   return (
     <AdminFrame title={t("admin.tabProxies")}>
-      {config.proxies.length > 0 ? (
-        <SettingsSection title={t("admin.sectionSavedProxies")}>
-          <div className="flex flex-col gap-3">
-            {config.proxies.map((proxy) => (
-              <div key={proxy.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                <strong>{proxy.name}</strong>
-                <span className="text-sm text-muted-foreground">{proxy.protocol.toUpperCase()}</span>
-                <span className="text-sm text-muted-foreground">
-                  {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
-                </span>
-                <TestControl onTest={() => callAction("testProxy", { id: proxy.id })}>
-                  <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
-                    {t("admin.delete")}
-                  </Button>
-                </TestControl>
-              </div>
-            ))}
-          </div>
-        </SettingsSection>
-      ) : null}
       <SettingsSection title={t("admin.sectionAddProxy")} description={t("admin.proxyHelp")}>
         <Field label={t("admin.name")} hint={t("admin.proxyNameHint")} required>
           <Input id="acoola-proxy-name" aria-label={t("admin.name")} value={name} placeholder="Home" onChange={(event) => setName(event.target.value)} />
@@ -387,6 +367,26 @@ const ProxiesTab = () => {
           {t("admin.add")}
         </Button>
       </SettingsSection>
+      {config.proxies.length > 0 ? (
+        <SettingsSection title={t("admin.sectionSavedProxies")}>
+          <div className="flex flex-col gap-3">
+            {config.proxies.map((proxy) => (
+              <div key={proxy.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                <strong>{proxy.name}</strong>
+                <span className="text-sm text-muted-foreground">{proxy.protocol.toUpperCase()}</span>
+                <span className="text-sm text-muted-foreground">
+                  {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
+                </span>
+                <TestControl onTest={() => callAction("testProxy", { id: proxy.id })}>
+                  <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
+                    {t("admin.delete")}
+                  </Button>
+                </TestControl>
+              </div>
+            ))}
+          </div>
+        </SettingsSection>
+      ) : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -553,16 +553,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 
   return (
     <AdminFrame title={title}>
-      {servers.length > 0 ? (
-        <SettingsSection title={t("admin.sectionSavedStreamers")}>
-          <div className="flex flex-col gap-3">
-            {servers.map((streamer) => (
-              <StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} />
-            ))}
-          </div>
-        </SettingsSection>
-      ) : null}
-      <SettingsSection title={t("admin.sectionAddStreamer")} description={t("admin.streamerHelp")}>
+      <SettingsSection title={t("admin.sectionAddStreamer")} description={t(kind === "ydls" ? "admin.ydlsServerHelp" : "admin.streamerHelp")}>
         <Field label={t("admin.name")} hint={t("admin.streamerNameHint")} required>
           <Input id="acoola-streamer-name" aria-label={t("admin.name")} value={name} placeholder={kind === "volna" ? "Volna" : "YDLS"} onChange={(event) => setName(event.target.value)} />
         </Field>
@@ -645,6 +636,15 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
           {t("admin.add")}
         </Button>
       </SettingsSection>
+      {servers.length > 0 ? (
+        <SettingsSection title={t("admin.sectionSavedStreamers")}>
+          <div className="flex flex-col gap-3">
+            {servers.map((streamer) => (
+              <StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} />
+            ))}
+          </div>
+        </SettingsSection>
+      ) : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
