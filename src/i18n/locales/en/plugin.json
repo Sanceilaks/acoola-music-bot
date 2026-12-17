@@ -195,7 +195,7 @@
   "admin.streamingHelp": "These entries run at the same time. The first one that produces real audio is used. This is not a fallback order. Raw link inherits the provider or global proxy by default. YDLS does not inherit either. Bun's fetch cannot use SOCKS, so SOCKS5 can be chosen only for local yt-dlp.",
   "admin.rawProxyHint": "Used for URL resolution and the audio stream. Inherit uses the metadata proxy; Direct uses no proxy. Only HTTP and HTTPS proxies are supported.",
   "admin.pickService": "Service",
-  "admin.pickServiceHint": "Choose the service to set up. Switching services drops unsaved edits on the one you leave.",
+  "admin.pickServiceHint": "Select a service tab to configure it. Switching services drops unsaved edits on the one you leave.",
   "admin.tabDiagnostic": "Diagnostic",
   "admin.tabGeneral": "General",
   "admin.tabProxies": "Proxies",

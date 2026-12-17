@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
+import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@sharkord/ui";
 import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, UsqueStatus } from "../contract";
 import { parseUserText } from "../i18n/text";
 import type { StreamerKind } from "../streaming";
@@ -662,48 +662,50 @@ const SourceCard = ({
     setClearRefresh(false);
   }, [provider]);
 
-  const providerName = t(providerLabel(provider.id));
-
   return (
-    <SettingsSection title={providerName}>
-      <Field label={t("admin.enabled")} hint={t("admin.enabledHint")}>
-        <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
-      </Field>
-      <Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
-        <MultiSelect value={metadataSourceValues(metadataSource)}
-          options={[
-            { value: "inherit", label: t("admin.inherit") },
-            { value: "provider", label: t("admin.metadataNative") },
-            ...volnaServers.map((item) => ({ value: item.id, label: item.name })),
-          ]}
-          onChange={(values) => setMetadataSource(selectMetadataSource(metadataSource, values))} />
-      </Field>
-      <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
-        source: metadataSourceLabel(provider.metadataSource === "inherit"
-          ? config.globalMetadataSource : provider.metadataSource, config, t),
-      })}</p>
-      <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
-        <ChoiceSelect
-          id={`${provider.id}-proxy`}
-          label={t("admin.metadataProxy")}
-          value={proxy}
-          options={proxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
-          onChange={setProxy}
-        />
-      </Field>
-      <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.effective, t) })}</p>
-      <Field label={t("admin.artworkProxy")} hint={t("admin.sourceArtworkProxyHint")}>
-        <ChoiceSelect
-          id={`${provider.id}-artwork-proxy`}
-          label={t("admin.artworkProxy")}
-          value={artworkProxy}
-          options={artworkProxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
-          onChange={setArtworkProxy}
-        />
-      </Field>
-      <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: provider.artworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(provider.artworkEffective, t) })}</p>
+    <>
+      <SettingsSection title={t("admin.tabGeneral")}>
+        <Field label={t("admin.enabled")} hint={t("admin.enabledHint")}>
+          <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
+        </Field>
+      </SettingsSection>
+      <SettingsSection title={t("admin.sectionGeneralProxy")}>
+        <Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
+          <MultiSelect value={metadataSourceValues(metadataSource)}
+            options={[
+              { value: "inherit", label: t("admin.inherit") },
+              { value: "provider", label: t("admin.metadataNative") },
+              ...volnaServers.map((item) => ({ value: item.id, label: item.name })),
+            ]}
+            onChange={(values) => setMetadataSource(selectMetadataSource(metadataSource, values))} />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
+          source: metadataSourceLabel(provider.metadataSource === "inherit"
+            ? config.globalMetadataSource : provider.metadataSource, config, t),
+        })}</p>
+        <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
+          <ChoiceSelect
+            id={`${provider.id}-proxy`}
+            label={t("admin.metadataProxy")}
+            value={proxy}
+            options={proxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.effective, t) })}</p>
+        <Field label={t("admin.artworkProxy")} hint={t("admin.sourceArtworkProxyHint")}>
+          <ChoiceSelect
+            id={`${provider.id}-artwork-proxy`}
+            label={t("admin.artworkProxy")}
+            value={artworkProxy}
+            options={artworkProxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setArtworkProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: provider.artworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(provider.artworkEffective, t) })}</p>
+      </SettingsSection>
       {provider.id === "yandex" ? (
-        <Block title={t("admin.sectionCredentials")}>
+        <SettingsSection title={t("admin.sectionCredentials")}>
           <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
           <Field label={t("admin.token")} hint={t("admin.tokenHint")} required>
             <Input id="acoola-yandex-token" aria-label={t("admin.token")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
@@ -715,10 +717,10 @@ const SourceCard = ({
             checked={clearSecret}
             onChange={setClearSecret}
           />
-        </Block>
+        </SettingsSection>
       ) : null}
       {provider.id === "spotify" ? (
-        <Block title={t("admin.sectionCredentials")}>
+        <SettingsSection title={t("admin.sectionCredentials")}>
           <Field label={t("admin.clientId")} hint={t("admin.clientIdHint")}>
             <Input
               id="acoola-spotify-id"
@@ -757,11 +759,11 @@ const SourceCard = ({
             checked={clearRefresh}
             onChange={setClearRefresh}
           />
-        </Block>
+        </SettingsSection>
       ) : null}
-      <Block
+      <SettingsSection
         title={t("admin.sectionStreaming")}
-        hint={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
+        description={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
       >
           {streaming === null ? <p className="text-sm text-muted-foreground">{t("admin.defaultStreamingNote")}</p> : null}
           <Button type="button" variant="outline" onClick={() => setStreaming(null)}>
@@ -848,7 +850,7 @@ const SourceCard = ({
           >
             {t("admin.add")}
           </Button>
-        </Block>
+      </SettingsSection>
       <Button
         type="button"
         onClick={() =>
@@ -873,7 +875,7 @@ const SourceCard = ({
       >
         {t("admin.save")}
       </Button>
-    </SettingsSection>
+    </>
   );
 };
 
@@ -898,33 +900,26 @@ const streamingProxyHint = (mode: PublicStreaming["mode"], t: ReturnType<typeof 
 
 const SourcesTab = () => {
   const { config, error, run, t } = useAdminConfig();
-  const [selected, setSelected] = useState<MusicSourceId>("youtube");
 
   if (!config) return <AdminFrame title={t("admin.tabSources")}>{error}</AdminFrame>;
 
-  const provider = config.providers.find((item) => item.id === selected) ?? config.providers[0];
-
   return (
     <AdminFrame title={t("admin.tabSources")}>
-      <SettingsSection title={t("admin.pickService")} description={t("admin.pickServiceHint")}>
-        <Field label={t("admin.pickService")} required>
-          <ChoiceSelect
-            id="acoola-source-service"
-            label={t("admin.pickService")}
-            value={provider?.id ?? selected}
-            options={config.providers.map((item) => ({
-              id: item.id,
-              label: t(providerLabel(item.id)),
-            }))}
-            onChange={(next) => {
-              if (next !== "youtube" && next !== "spotify" && next !== "soundcloud" && next !== "yandex") return;
-
-              setSelected(next);
-            }}
-          />
-        </Field>
-      </SettingsSection>
-      {provider ? <SourceCard key={provider.id} provider={provider} config={config} run={run} /> : null}
+      <Tabs defaultValue={config.providers[0]?.id}>
+        <TabsList aria-label={t("admin.pickService")}>
+          {config.providers.map((provider) => (
+            <TabsTrigger key={provider.id} value={provider.id}>{t(providerLabel(provider.id))}</TabsTrigger>
+          ))}
+        </TabsList>
+        <p className="text-sm text-muted-foreground">{t("admin.pickServiceHint")}</p>
+        {config.providers.map((provider) => (
+          <TabsContent key={provider.id} value={provider.id}>
+            <div className="flex flex-col gap-4">
+              <SourceCard provider={provider} config={config} run={run} />
+            </div>
+          </TabsContent>
+        ))}
+      </Tabs>
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
