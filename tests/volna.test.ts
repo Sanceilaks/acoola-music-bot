@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-  defaultConfig, deleteProxy, deleteStreamer, normalizeConfig, plansFor, publicConfig, saveProvider, upsertProxy, upsertStreamer,
+  defaultConfig, deleteProxy, deleteStreamer, normalizeConfig, plansFor, publicConfig, saveGeneral, saveProvider, upsertProxy, upsertStreamer,
 } from "../src/server/config/model";
 import { checkVolna, openVolna } from "../src/server/net/volna";
 import { openTrackAudio, resolveMusic } from "../src/server/sources/registry";
@@ -32,18 +32,66 @@ const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/a
     enabled: true,
     proxy: "direct",
     token: provider === "yandex" ? "listener-secret" : undefined,
-    metadataStreamerId: server.id,
+    metadataSource: [server.id],
     streaming: [{ mode: "volna", proxy: "direct", streamerId: server.id }],
   });
 };
 
 describe("Volna", () => {
+  test("races all selected metadata servers and cancels losers after the first valid result", async () => {
+    let config = defaultConfig();
+    for (const name of ["slow", "invalid", "error", "fast"]) {
+      config = upsertStreamer(config, { kind: "volna", name, baseUrl: `https://${name}.example` });
+    }
+    config = saveGeneral(config, {
+      bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) => id),
+    });
+    const started = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    let cancelled = false;
+    stubFetch(async (input, init) => {
+      const url = new URL(String(input));
+      expect(url.pathname).toBe("/api/v1/metadata");
+      calls.push(url.hostname);
+      if (calls.length === 4) started.resolve();
+      if (url.hostname === "slow.example") return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          cancelled = true;
+          reject(new DOMException("Cancelled", "AbortError"));
+        }, { once: true });
+      });
+      if (url.hostname === "invalid.example") return Response.json({ id: null });
+      if (url.hostname === "error.example") return Response.json({ error: "spotify_not_found" }, { status: 404 });
+      await started.promise;
+      return Response.json({ id: "Spotify123", source: "spotify", title: "Winner" });
+    });
+    const { tracks } = await resolveMusic(sourceUrl, undefined, { config, bitrate: config.bitrate });
+    expect(tracks[0]).toMatchObject({ label: "Winner", sourceId: "spotify", trackId: "Spotify123" });
+    expect(calls).toEqual(["slow.example", "invalid.example", "error.example", "fast.example"]);
+    expect(cancelled).toBe(true);
+  });
+
+  test("reports metadata failure when every selected Volna server fails without a provider fallback", async () => {
+    let config = configure("spotify");
+    config = upsertStreamer(config, { name: "Second", kind: "volna", baseUrl: "https://second.example" });
+    config = saveProvider(config, {
+      id: "spotify", enabled: true, proxy: "direct", metadataSource: config.streamers.map(({ id }) => id),
+    });
+    let calls = 0;
+    stubFetch(async () => {
+      calls++;
+      return Response.json({ error: "spotify_not_found" }, { status: 404 });
+    });
+    await expect(resolveMusic(sourceUrl, undefined, { config, bitrate: config.bitrate }))
+      .rejects.toMatchObject({ userKey: "volna.http", userParams: { status: 404, code: "spotify_not_found" } });
+    expect(calls).toBe(2);
+  });
   test("normalizes connection settings, protects write-only credentials, and checks references", () => {
     let config = configure("yandex");
     const id = config.streamers[0]!.id;
     const visible = publicConfig(normalizeConfig(config));
     expect(visible.providers.find(({ id }) => id === "yandex")).toMatchObject({
-      metadataStreamerId: id,
+      metadataSource: [id],
       streaming: [{ mode: "volna", streamerId: id }],
     });
     expect(JSON.stringify(visible)).not.toContain("listener-secret");
@@ -67,7 +115,7 @@ describe("Volna", () => {
     expect(() => deleteProxy(config, proxy)).toThrow(/admin\.proxyInUse/);
     const untrusted = configure("youtube");
     expect(() => saveProvider(untrusted, {
-      id: "yandex", enabled: true, proxy: "direct", metadataStreamerId: untrusted.streamers[0]!.id,
+      id: "yandex", enabled: true, proxy: "direct", metadataSource: [untrusted.streamers[0]!.id],
     })).toThrow(/admin\.volnaTrustRequired/);
   });
 

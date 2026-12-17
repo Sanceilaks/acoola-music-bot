@@ -1,4 +1,5 @@
 import type { MusicProviderId, StreamMode, StreamerKind } from "./streaming";
+import type { GlobalMetadataSource, MetadataSource } from "./metadata";
 
 type MusicSourceId = MusicProviderId;
 
@@ -74,7 +75,7 @@ type PublicProvider = {
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
-  metadataStreamerId: string | null;
+  metadataSource: MetadataSource;
   streamingModes: StreamMode[];
   defaultStreamingMode: StreamMode;
   streaming: PublicStreaming[] | null;
@@ -85,7 +86,7 @@ type PublicConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
-  globalMetadataStreamerId: string | null;
+  globalMetadataSource: GlobalMetadataSource;
   globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookiesConfigured: boolean;
   usque: {
@@ -167,7 +168,7 @@ type TSharkord = {
         bitrate: string;
         introEnabled?: boolean;
         globalProxy: "direct" | string;
-        globalMetadataStreamerId?: string | null;
+        globalMetadataSource?: GlobalMetadataSource;
         globalArtworkProxy?: "disabled" | "direct" | string;
         ytDlpCookies?: string;
         clearYtDlpCookies?: boolean;
@@ -238,7 +239,7 @@ type TSharkord = {
         clearClientSecret?: boolean;
         refreshToken?: string;
         clearRefreshToken?: boolean;
-        metadataStreamerId?: string | null;
+        metadataSource?: MetadataSource;
         streaming?: {
           id?: string;
           mode: StreamMode;

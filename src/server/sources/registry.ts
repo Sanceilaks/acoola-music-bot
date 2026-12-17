@@ -1,5 +1,5 @@
 import { userError } from "../../i18n/text";
-import { resolveMetadataStreamerId } from "../config/model";
+import { resolveMetadataStreamerIds } from "../config/model";
 import type { StreamLog } from "../stream/label";
 import type {
   LoadedTracks,
@@ -46,10 +46,10 @@ const resolveMusic = async (
   const id = selectSource(query, sourceId);
   const source = sources.find((candidate) => candidate.id === id) ?? yandexSource;
 
-  const connection = resolveMetadataStreamerId(runtime.config, id);
-  const mediaUrl = connection && source.claim(query) ? volnaMetadataUrl(id, query) : null;
+  const connections = resolveMetadataStreamerIds(runtime.config, id);
+  const mediaUrl = connections.length && source.claim(query) ? volnaMetadataUrl(id, query) : null;
 
-  if (connection && mediaUrl) return resolveWithVolna(runtime.config, id, mediaUrl, connection);
+  if (mediaUrl) return resolveWithVolna(runtime.config, id, mediaUrl, connections);
   return source.resolve(query, runtime);
 };
 

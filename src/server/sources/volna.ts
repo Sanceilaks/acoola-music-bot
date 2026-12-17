@@ -127,13 +127,25 @@ const resolveWithVolna = async (
   config: StoredConfig,
   provider: MusicSourceId,
   mediaUrl: string,
-  connectionId: string,
+  connectionIds: string[],
 ): Promise<LoadedTracks> => {
   if (!config.providers[provider].enabled) throw userError("source.disabled");
-  const server = findStreamer(config, connectionId, "volna");
+  const servers = connectionIds.map((id) => findStreamer(config, id, "volna"));
+  if (!servers.length) throw userError("admin.streamerMissing");
   const token = provider === "yandex" ? config.providers.yandex.token.trim() : undefined;
-  const value = await readVolnaMetadata(server, resolveMetadataProxy(config, provider), mediaUrl, token);
-  return mapVolnaMetadata(value, provider, mediaUrl);
+  const proxy = resolveMetadataProxy(config, provider);
+  const requests = new AbortController();
+  try {
+    return await Promise.any(servers.map(async (server) => {
+      const value = await readVolnaMetadata(server, proxy, mediaUrl, token, requests.signal);
+      return mapVolnaMetadata(value, provider, mediaUrl);
+    }));
+  } catch (error) {
+    if (error instanceof AggregateError) throw error.errors[0];
+    throw error;
+  } finally {
+    requests.abort();
+  }
 };
 
 export { mapVolnaMetadata, resolveWithVolna, volnaMetadataUrl };

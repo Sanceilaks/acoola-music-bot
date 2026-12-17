@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   availability, defaultConfig, deleteStreamer, normalizeConfig, plansFor, publicConfig,
-  resolveMetadataStreamerId, saveGeneral, saveProvider, upsertProxy, upsertStreamer,
+  resolveMetadataStreamerIds, saveGeneral, saveProvider, upsertProxy, upsertStreamer,
 } from "../src/server/config/model";
 import { checkVolna, openVolna } from "../src/server/net/volna";
 import { openTrackAudio, resolveMusic } from "../src/server/sources/registry";
@@ -10,31 +10,61 @@ const sourceUrl = "https://open.spotify.com/track/Spotify123";
 const yandexUrl = "https://music.yandex.ru/album/10/track/20";
 
 describe("Volna metadata and audio routing", () => {
+  test("cancels a losing HTTP metadata body after another server returns a complete result", async () => {
+    const reading = Promise.withResolvers<void>();
+    const cancelled = Promise.withResolvers<void>();
+    const gateway = Bun.serve({ port: 0, async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path.startsWith("/slow/")) return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("{\"id\":"));
+          reading.resolve();
+        },
+        cancel() { cancelled.resolve(); },
+      }), { headers: { "content-type": "application/json" } });
+      await reading.promise;
+      return Response.json({ id: "Spotify123", source: "spotify", title: "Complete result" });
+    } });
+    try {
+      let config = defaultConfig();
+      for (const name of ["slow", "fast"]) {
+        config = upsertStreamer(config, { name, kind: "volna", baseUrl: `http://127.0.0.1:${gateway.port}/${name}` });
+      }
+      config = saveGeneral(config, {
+        bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) => id),
+      });
+      const result = await resolveMusic(sourceUrl, undefined, { config, bitrate: config.bitrate });
+      expect(result.tracks[0]?.label).toBe("Complete result");
+      await cancelled.promise;
+    } finally {
+      gateway.stop(true);
+    }
+  });
   test("inherits the global metadata source dynamically and preserves explicit provider choices", () => {
     let config = upsertStreamer(defaultConfig(), { name: "One", kind: "volna", baseUrl: "https://one.example" });
     config = upsertStreamer(config, { name: "Two", kind: "volna", baseUrl: "https://two.example" });
     const [one, two] = config.streamers;
-    config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataStreamerId: one!.id });
-    expect(resolveMetadataStreamerId(config, "spotify")).toBe(one!.id);
+    config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [one!.id] });
+    expect(resolveMetadataStreamerIds(config, "spotify")).toEqual([one!.id]);
     expect(availability(config).spotify).toBe(true);
     expect(publicConfig(config).providers.find(({ id }) => id === "spotify")?.available).toBe(true);
     expect(() => deleteStreamer(config, one!.id)).toThrow(/admin\.streamerInUse/);
-    config = saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit", metadataStreamerId: null });
-    config = saveProvider(config, { id: "soundcloud", enabled: true, proxy: "inherit", metadataStreamerId: one!.id });
-    config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataStreamerId: two!.id });
+    config = saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit", metadataSource: "provider" });
+    config = saveProvider(config, { id: "soundcloud", enabled: true, proxy: "inherit", metadataSource: [one!.id] });
+    config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [two!.id] });
     config = normalizeConfig(config);
-    expect(resolveMetadataStreamerId(config, "spotify")).toBe(two!.id);
-    expect(resolveMetadataStreamerId(config, "youtube")).toBeNull();
-    expect(resolveMetadataStreamerId(config, "soundcloud")).toBe(one!.id);
-    expect(publicConfig(config).globalMetadataStreamerId).toBe(two!.id);
-    expect(publicConfig(config).providers.find(({ id }) => id === "spotify")?.metadataStreamerId).toBe("inherit");
-    expect(normalizeConfig({ version: 1, providers: { spotify: { metadataStreamerId: null } } }).providers.spotify.metadataStreamerId).toBeNull();
-    expect(normalizeConfig({ version: 1 }).providers.spotify.metadataStreamerId).toBe("inherit");
-    config = saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit", metadataStreamerId: "inherit" });
-    expect(resolveMetadataStreamerId(normalizeConfig(config), "youtube")).toBe(two!.id);
-    config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataStreamerId: null });
+    expect(resolveMetadataStreamerIds(config, "spotify")).toEqual([two!.id]);
+    expect(resolveMetadataStreamerIds(config, "youtube")).toEqual([]);
+    expect(resolveMetadataStreamerIds(config, "soundcloud")).toEqual([one!.id]);
+    expect(publicConfig(config).globalMetadataSource).toEqual([two!.id]);
+    expect(publicConfig(config).providers.find(({ id }) => id === "spotify")?.metadataSource).toBe("inherit");
+    expect(normalizeConfig({ version: 1, providers: { spotify: { metadataSource: "provider" } } }).providers.spotify.metadataSource).toBe("provider");
+    expect(normalizeConfig({ version: 1 }).providers.spotify.metadataSource).toBe("inherit");
+    config = saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit", metadataSource: "inherit"});
+    expect(resolveMetadataStreamerIds(normalizeConfig(config), "youtube")).toEqual([two!.id]);
+    config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: "provider" });
     expect(availability(config).spotify).toBe(false);
-    expect(() => saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataStreamerId: "missing" }))
+    expect(() => saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ["missing"]}))
       .toThrow(/admin\.streamerMissing/);
   });
 
@@ -58,7 +88,7 @@ describe("Volna metadata and audio routing", () => {
       });
       config = saveProvider(config, { id: "yandex", enabled: true, proxy: "inherit", token: "listener-secret" });
       config = saveGeneral(config, {
-        bitrate: "128k", globalProxy: "direct", globalMetadataStreamerId: config.streamers[0]!.id,
+        bitrate: "128k", globalProxy: "direct", globalMetadataSource: [config.streamers[0]!.id],
       });
       const rows = [
         { provider: "youtube", url: "https://www.youtube.com/watch?v=Video123", id: "Video123" },
@@ -101,7 +131,7 @@ describe("Volna metadata and audio routing", () => {
       const [metadataProxy, audioProxy] = config.proxies;
       const streamerId = config.streamers[0]!.id;
       config = saveGeneral(config, {
-        bitrate: "128k", globalProxy: metadataProxy!.id, globalMetadataStreamerId: streamerId,
+        bitrate: "128k", globalProxy: metadataProxy!.id, globalMetadataSource: [streamerId],
       });
       config = saveProvider(config, {
         id: "spotify", enabled: true, proxy: "inherit",
@@ -141,7 +171,7 @@ describe("Volna metadata and audio routing", () => {
     });
     const streamerId = config.streamers[0]!.id;
     config = saveProvider(config, {
-      id: "yandex", enabled: true, proxy: "direct", token: "listener-secret", metadataStreamerId: streamerId,
+      id: "yandex", enabled: true, proxy: "direct", token: "listener-secret", metadataSource: [streamerId],
     });
     config = upsertProxy(config, { name: "HTTP", url: "http://proxy.example:8080" });
     const proxy = config.proxies[0]!.id;

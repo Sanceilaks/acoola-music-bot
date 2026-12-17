@@ -86,8 +86,10 @@ const readVolnaMetadata = async (
   proxy: EffectiveProxy,
   mediaUrl: string,
   yandexToken?: string,
+  cancelled?: AbortSignal,
 ): Promise<unknown> => {
-  const signal = AbortSignal.timeout(20_000);
+  const timeout = AbortSignal.timeout(20_000);
+  const signal = cancelled ? AbortSignal.any([cancelled, timeout]) : timeout;
   try {
     const response = await requestVolna(server, proxy, "metadata", signal, mediaUrl, yandexToken);
     if (!response.ok) throw await responseError(response);

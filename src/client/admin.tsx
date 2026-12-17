@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
+import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
 import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, UsqueStatus } from "../contract";
 import { parseUserText } from "../i18n/text";
 import type { StreamerKind } from "../streaming";
+import { metadataSourceValues, selectMetadataSource, type GlobalMetadataSource } from "../metadata";
 import { usePluginT } from "./i18n";
 import { callAction } from "./store";
 
@@ -218,15 +219,17 @@ const ChoiceSelect = ({
   </Select>
 );
 
-const metadataSourceLabel = (id: string | null, config: PublicConfig, t: ReturnType<typeof usePluginT>): string =>
-  id ? config.streamers.find((server) => server.id === id)?.name ?? t("admin.streamerMissing") : t("admin.metadataNative");
+const metadataSourceLabel = (source: GlobalMetadataSource, config: PublicConfig, t: ReturnType<typeof usePluginT>): string =>
+  Array.isArray(source)
+    ? source.map((id) => config.streamers.find((server) => server.id === id)?.name ?? t("admin.streamerMissing")).join(", ")
+    : t("admin.metadataNative");
 
 const GeneralTab = () => {
   const { config, error, run, t } = useAdminConfig();
   const [bitrate, setBitrate] = useState("128k");
   const [introEnabled, setIntroEnabled] = useState(true);
   const [globalProxy, setGlobalProxy] = useState("direct");
-  const [globalMetadataStreamerId, setGlobalMetadataStreamerId] = useState<string | null>(null);
+  const [globalMetadataSource, setGlobalMetadataSource] = useState<GlobalMetadataSource>("provider");
   const [globalArtworkProxy, setGlobalArtworkProxy] = useState("disabled");
   const [ytDlpCookies, setYtDlpCookies] = useState("");
   const [clearYtDlpCookies, setClearYtDlpCookies] = useState(false);
@@ -237,7 +240,7 @@ const GeneralTab = () => {
     setBitrate(config.bitrate);
     setIntroEnabled(config.introEnabled);
     setGlobalProxy(config.globalProxy);
-    setGlobalMetadataStreamerId(config.globalMetadataStreamerId);
+    setGlobalMetadataSource(config.globalMetadataSource);
     setGlobalArtworkProxy(config.globalArtworkProxy);
   }, [config]);
 
@@ -266,18 +269,19 @@ const GeneralTab = () => {
       </SettingsSection>
       <SettingsSection title={t("admin.sectionGeneralProxy")}>
         <Field label={t("admin.metadataBackend")} hint={t("admin.globalMetadataSourceHint")}>
-          <ChoiceSelect
-            id="acoola-global-metadata-source"
-            label={t("admin.metadataBackend")}
-            value={globalMetadataStreamerId ?? "native"}
-            options={[{ id: "native", label: t("admin.metadataNative") }, ...config.streamers
+          <MultiSelect
+            value={metadataSourceValues(globalMetadataSource)}
+            options={[{ value: "provider", label: t("admin.metadataNative") }, ...config.streamers
               .filter((item) => item.kind === "volna")
-              .map((item) => ({ id: item.id, label: item.name }))]}
-            onChange={(next) => setGlobalMetadataStreamerId(next === "native" ? null : next)}
+              .map((item) => ({ value: item.id, label: item.name }))]}
+            onChange={(values) => {
+              const next = selectMetadataSource(globalMetadataSource, values);
+              setGlobalMetadataSource(next === "inherit" ? "provider" : next);
+            }}
           />
         </Field>
         <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
-          source: metadataSourceLabel(config.globalMetadataStreamerId, config, t),
+          source: metadataSourceLabel(config.globalMetadataSource, config, t),
         })}</p>
         <Field label={t("admin.metadataProxy")} hint={t("admin.globalProxyHint")} required>
           <ChoiceSelect
@@ -317,7 +321,7 @@ const GeneralTab = () => {
       <Button
         type="button"
         onClick={() => run(async () => {
-          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalMetadataStreamerId, globalArtworkProxy, ytDlpCookies, clearYtDlpCookies });
+          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalMetadataSource, globalArtworkProxy, ytDlpCookies, clearYtDlpCookies });
           setYtDlpCookies("");
           setClearYtDlpCookies(false);
           return result;
@@ -642,7 +646,7 @@ const SourceCard = ({
   const [refresh, setRefresh] = useState("");
   const [clearRefresh, setClearRefresh] = useState(false);
   const [streaming, setStreaming] = useState(provider.streaming);
-  const [metadataStreamerId, setMetadataStreamerId] = useState(provider.metadataStreamerId);
+  const [metadataSource, setMetadataSource] = useState(provider.metadataSource);
   const volnaServers = config.streamers.filter((item) => item.kind === "volna" && (provider.id !== "yandex" || item.trustYandex));
 
   useEffect(() => {
@@ -651,7 +655,7 @@ const SourceCard = ({
     setArtworkProxy(provider.artworkProxy);
     setClientId(provider.clientId);
     setStreaming(provider.streaming);
-    setMetadataStreamerId(provider.metadataStreamerId);
+    setMetadataSource(provider.metadataSource);
     setSecret("");
     setClearSecret(false);
     setRefresh("");
@@ -666,17 +670,17 @@ const SourceCard = ({
         <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
       </Field>
       <Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
-        <ChoiceSelect label={t("admin.metadataBackend")} value={metadataStreamerId ?? "native"}
+        <MultiSelect value={metadataSourceValues(metadataSource)}
           options={[
-            { id: "inherit", label: t("admin.inherit") },
-            { id: "native", label: t("admin.metadataNative") },
-            ...volnaServers.map((item) => ({ id: item.id, label: item.name })),
+            { value: "inherit", label: t("admin.inherit") },
+            { value: "provider", label: t("admin.metadataNative") },
+            ...volnaServers.map((item) => ({ value: item.id, label: item.name })),
           ]}
-          onChange={(next) => setMetadataStreamerId(next === "native" ? null : next)} />
+          onChange={(values) => setMetadataSource(selectMetadataSource(metadataSource, values))} />
       </Field>
       <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
-        source: metadataSourceLabel(provider.metadataStreamerId === "inherit"
-          ? config.globalMetadataStreamerId : provider.metadataStreamerId, config, t),
+        source: metadataSourceLabel(provider.metadataSource === "inherit"
+          ? config.globalMetadataSource : provider.metadataSource, config, t),
       })}</p>
       <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
         <ChoiceSelect
@@ -862,7 +866,7 @@ const SourceCard = ({
               refreshToken: provider.id === "spotify" ? refresh : undefined,
               clearRefreshToken: provider.id === "spotify" ? clearRefresh : undefined,
               streaming,
-              metadataStreamerId,
+              metadataSource,
             }),
           )
         }
