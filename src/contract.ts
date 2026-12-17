@@ -85,6 +85,7 @@ type PublicConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalMetadataStreamerId: string | null;
   globalArtworkProxy: "disabled" | "direct" | string;
   ytDlpCookiesConfigured: boolean;
   usque: {
@@ -167,6 +168,7 @@ type TSharkord = {
         bitrate: string;
         introEnabled?: boolean;
         globalProxy: "direct" | string;
+        globalMetadataStreamerId?: string | null;
         globalArtworkProxy?: "disabled" | "direct" | string;
         ytDlpCookies?: string;
         clearYtDlpCookies?: boolean;

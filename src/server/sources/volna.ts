@@ -1,5 +1,5 @@
 import { userError } from "../../i18n/text";
-import { findStreamer, resolveStreamerProxy, type StoredConfig } from "../config/model";
+import { findStreamer, resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { readVolnaMetadata } from "../net/volna";
 import { classifyQuery } from "../yandex";
 import { parseSpotifyUrl } from "./spotify";
@@ -132,7 +132,7 @@ const resolveWithVolna = async (
   if (!config.providers[provider].enabled) throw userError("source.disabled");
   const server = findStreamer(config, connectionId, "volna");
   const token = provider === "yandex" ? config.providers.yandex.token.trim() : undefined;
-  const value = await readVolnaMetadata(server, resolveStreamerProxy(config, server), mediaUrl, token);
+  const value = await readVolnaMetadata(server, resolveMetadataProxy(config, provider), mediaUrl, token);
   return mapVolnaMetadata(value, provider, mediaUrl);
 };
 

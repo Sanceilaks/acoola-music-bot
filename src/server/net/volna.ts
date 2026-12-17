@@ -34,7 +34,7 @@ const requestVolna = async (
   const headers = new Headers(server.headers.map(({ name, value }): [string, string] => [name, value]));
   headers.delete(TOKEN_HEADER);
   if (yandexToken !== undefined) {
-    assertVolnaTrust(server);
+    assertVolnaTrust(server, proxy);
     if (!yandexToken) throw userError("auth.missing");
     headers.set(TOKEN_HEADER, yandexToken);
   }

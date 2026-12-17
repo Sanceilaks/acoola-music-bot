@@ -55,7 +55,12 @@ describe("Volna", () => {
     config = upsertProxy(config, { url: "http://proxy.example:8080", name: "proxy" });
     const proxy = config.proxies[0]!.id;
     config = upsertStreamer(config, { id, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy });
-    expect(plansFor(config, "yandex", yandexUrl)[0]?.proxy).toMatchObject({ kind: "proxy", id: proxy });
+    expect(plansFor(config, "yandex", yandexUrl)[0]?.proxy).toEqual(direct);
+    config = saveProvider(config, {
+      id: "yandex", enabled: true, proxy: "direct",
+      streaming: [{ mode: "volna", proxy, streamerId: id }],
+    });
+    expect(plansFor(normalizeConfig(config), "yandex", yandexUrl)[0]?.proxy).toMatchObject({ kind: "proxy", id: proxy });
     expect(() => deleteProxy(config, proxy)).toThrow(/admin\.proxyInUse/);
     const untrusted = configure("youtube");
     expect(() => saveProvider(untrusted, {
