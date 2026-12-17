@@ -131,11 +131,11 @@ describe("Volna metadata and audio routing", () => {
       const [metadataProxy, audioProxy] = config.proxies;
       const streamerId = config.streamers[0]!.id;
       config = saveGeneral(config, {
-        bitrate: "128k", globalProxy: metadataProxy!.id, globalMetadataSource: [streamerId],
+        bitrate: "128k", globalProxy: metadataProxy!.id, globalMetadataSource: [streamerId], globalStreamingProxy: audioProxy!.id,
       });
       config = saveProvider(config, {
         id: "spotify", enabled: true, proxy: "inherit",
-        streaming: [{ mode: "volna", proxy: audioProxy!.id, streamerId }],
+        streaming: [{ mode: "volna", proxy: "inherit", streamerId }],
       });
       const play = async () => {
         const runtime = { config, bitrate: config.bitrate };
@@ -159,6 +159,12 @@ describe("Volna metadata and audio routing", () => {
       const connection = config.streamers[0]!;
       expect((await checkVolna(connection)).ok).toBe(true);
       expect(proxyCalls).toEqual([1, 2]);
+      config = saveProvider(config, {
+        id: "spotify", enabled: true, proxy: audioProxy!.id, streamingProxy: metadataProxy!.id,
+        streaming: [{ mode: "volna", proxy: "inherit", streamerId }],
+      });
+      await play();
+      expect(proxyCalls).toEqual([2, 3]);
     } finally {
       gateway.stop(true);
       proxies.forEach((proxy) => proxy.stop(true));
@@ -180,6 +186,10 @@ describe("Volna metadata and audio routing", () => {
     expect(() => saveProvider(config, {
       id: "yandex", enabled: true, proxy: "direct",
       streaming: [{ mode: "volna", proxy, streamerId }],
+    })).toThrow(/admin\.volnaTrustRequired/);
+    expect(() => saveProvider(config, {
+      id: "yandex", enabled: true, proxy: "direct", streamingProxy: proxy,
+      streaming: [{ mode: "volna", proxy: "inherit", streamerId }],
     })).toThrow(/admin\.volnaTrustRequired/);
     await expect(openVolna(config.streamers[0]!, {
       kind: "proxy", id: proxy, name: "HTTP", endpoint: "http://proxy.example:8080", protocol: "http",

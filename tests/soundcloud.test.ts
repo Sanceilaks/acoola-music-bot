@@ -158,7 +158,7 @@ printf '%s' '{"id":"293","title":"Flickermood","webpage_url":"https://soundcloud
     const plans = plansFor(config, "soundcloud", track.webpage_url);
 
     expect(plans).toHaveLength(2);
-    expect(plans[0]).toMatchObject({ mode: "yt-dlp", proxy: { kind: "proxy", id: "metadata" } });
+    expect(plans[0]).toMatchObject({ mode: "yt-dlp", proxy: { kind: "direct" } });
     expect(plans[1]).toMatchObject({ mode: "ydls", proxy: { kind: "direct" }, streamer: { baseUrl: "https://ydls.example/yt" } });
   });
 });

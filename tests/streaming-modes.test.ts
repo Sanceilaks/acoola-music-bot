@@ -62,7 +62,7 @@ describe("provider streaming capabilities", () => {
 
   test("migrate Yandex modes without snapshotting or replacing saved proxy choices", () => {
     let config = upsertProxy(defaultConfig(), { name: "Legacy", url: "http://Legacy.example:8080" });
-    config.globalProxy = config.proxies[0]!.id;
+    config.globalStreamingProxy = config.proxies[0]!.id;
     config.providers.yandex.proxy = "inherit";
     config.providers.yandex.streaming = [
       { id: "one", mode: "yt-dlp", proxy: "inherit", streamerId: null },
@@ -78,7 +78,7 @@ describe("provider streaming capabilities", () => {
       { kind: "proxy", id: config.proxies[0]!.id, name: "Legacy", endpoint: "http://legacy.example:8080/", protocol: "http" },
       { kind: "direct" },
     ]);
-    config.globalProxy = "direct";
+    config.globalStreamingProxy = "direct";
     expect(plansFor(config, "yandex", "").map((plan) => plan.proxy.kind)).toEqual(["direct", "direct"]);
   });
 
@@ -130,8 +130,8 @@ describe("raw link streaming", () => {
         return new Response("ID3audio", { headers: { "Content-Type": "audio/mpeg" } });
       },
     });
-    config.proxies = [{ ...proxy("metadata", "metadata"), url: `http://127.0.0.1:${server.port}` }];
-    config.providers.soundcloud.proxy = "metadata";
+    config.proxies = [{ ...proxy("audio", "audio"), url: `http://127.0.0.1:${server.port}` }];
+    config.globalStreamingProxy = "audio";
     let resolvedProxy: unknown;
     try {
       const audio = await openProviderAudio(config, "soundcloud", "", new AbortController().signal, undefined, {
@@ -142,7 +142,7 @@ describe("raw link streaming", () => {
         },
       });
 
-      expect(resolvedProxy).toMatchObject({ kind: "proxy", id: "metadata" });
+      expect(resolvedProxy).toMatchObject({ kind: "proxy", id: "audio" });
       expect(fetched).toBe(2);
       await audio.remove?.();
     } finally {

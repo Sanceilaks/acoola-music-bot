@@ -231,6 +231,7 @@ const GeneralTab = () => {
   const [globalProxy, setGlobalProxy] = useState("direct");
   const [globalMetadataSource, setGlobalMetadataSource] = useState<GlobalMetadataSource>("provider");
   const [globalArtworkProxy, setGlobalArtworkProxy] = useState("disabled");
+  const [globalStreamingProxy, setGlobalStreamingProxy] = useState("direct");
   const [ytDlpCookies, setYtDlpCookies] = useState("");
   const [clearYtDlpCookies, setClearYtDlpCookies] = useState(false);
 
@@ -242,6 +243,7 @@ const GeneralTab = () => {
     setGlobalProxy(config.globalProxy);
     setGlobalMetadataSource(config.globalMetadataSource);
     setGlobalArtworkProxy(config.globalArtworkProxy);
+    setGlobalStreamingProxy(config.globalStreamingProxy);
   }, [config]);
 
   if (!config) return <AdminFrame title={t("admin.tabGeneral")}>{error}</AdminFrame>;
@@ -303,6 +305,16 @@ const GeneralTab = () => {
           />
         </Field>
         <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: config.globalArtworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(config.globalArtworkEffective, t) })}</p>
+        <Field label={t("admin.streamingProxy")} hint={t("admin.globalStreamingProxyHint")} required>
+          <ChoiceSelect
+            id="acoola-global-streaming-proxy"
+            label={t("admin.streamingProxy")}
+            value={globalStreamingProxy}
+            options={proxyChoices(config, false, "any").map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setGlobalStreamingProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalStreamingEffective, t) })}</p>
       </SettingsSection>
       <SettingsSection title={t("admin.ytDlpCookies")} description={t("admin.ytDlpCookiesHint")}>
         <p className="text-sm text-muted-foreground">{t(config.ytDlpCookiesConfigured ? "admin.secretConfigured" : "admin.secretEmpty")}</p>
@@ -321,7 +333,7 @@ const GeneralTab = () => {
       <Button
         type="button"
         onClick={() => run(async () => {
-          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalMetadataSource, globalArtworkProxy, ytDlpCookies, clearYtDlpCookies });
+          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalMetadataSource, globalArtworkProxy, globalStreamingProxy, ytDlpCookies, clearYtDlpCookies });
           setYtDlpCookies("");
           setClearYtDlpCookies(false);
           return result;
@@ -640,6 +652,7 @@ const SourceCard = ({
   const [enabled, setEnabled] = useState(provider.enabled);
   const [proxy, setProxy] = useState(provider.proxy);
   const [artworkProxy, setArtworkProxy] = useState(provider.artworkProxy);
+  const [streamingProxy, setStreamingProxy] = useState(provider.streamingProxy);
   const [clientId, setClientId] = useState(provider.clientId);
   const [secret, setSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
@@ -653,6 +666,7 @@ const SourceCard = ({
     setEnabled(provider.enabled);
     setProxy(provider.proxy);
     setArtworkProxy(provider.artworkProxy);
+    setStreamingProxy(provider.streamingProxy);
     setClientId(provider.clientId);
     setStreaming(provider.streaming);
     setMetadataSource(provider.metadataSource);
@@ -703,6 +717,16 @@ const SourceCard = ({
           />
         </Field>
         <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: provider.artworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(provider.artworkEffective, t) })}</p>
+        <Field label={t("admin.streamingProxy")} hint={t("admin.sourceStreamingProxyHint")}>
+          <ChoiceSelect
+            id={`${provider.id}-streaming-proxy`}
+            label={t("admin.streamingProxy")}
+            value={streamingProxy}
+            options={proxyChoices(config, true, "any").map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setStreamingProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.streamingEffective, t) })}</p>
       </SettingsSection>
       {provider.id === "yandex" ? (
         <SettingsSection title={t("admin.sectionCredentials")}>
@@ -792,7 +816,7 @@ const SourceCard = ({
                 <ChoiceSelect
                   label={t("admin.generalProxy")}
                   value={entry.proxy}
-                  options={proxyChoices(config, entry.mode !== "ydls" && entry.mode !== "volna", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
+                  options={proxyChoices(config, entry.mode !== "ydls", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
                     id: choice.id,
                     label: choiceText(choice, t),
                   }))}
@@ -841,9 +865,10 @@ const SourceCard = ({
                 {
                   id: `new-${current?.length ?? 0}`,
                   mode: provider.defaultStreamingMode,
-                  proxy: provider.defaultStreamingMode === "ydls" ? "direct" : "inherit",
+                  proxy: provider.defaultStreamingMode === "ydls" || provider.defaultStreamingMode === "volna" ? "direct" : "inherit",
                   streamerId: null,
-                  effective: provider.effective,
+                  effective: provider.defaultStreamingMode === "ydls" || provider.defaultStreamingMode === "volna"
+                    ? { kind: "direct" } : provider.streamingEffective,
                 },
               ])
             }
@@ -860,6 +885,7 @@ const SourceCard = ({
               enabled,
               proxy,
               artworkProxy,
+              streamingProxy,
               token: provider.id === "yandex" ? secret : undefined,
               clearToken: provider.id === "yandex" ? clearSecret : undefined,
               clientId: provider.id === "spotify" ? clientId : undefined,

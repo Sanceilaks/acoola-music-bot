@@ -124,7 +124,7 @@ describe("provider diagnostics", () => {
     ]);
     expect(report.steps[2]?.lines[0]).toEqual({ key: "diag.viaProxy", params: { name: "Home" } });
     expect(report.steps[3]?.lines[0]).toEqual({ key: "diag.viaDirect" });
-    expect(report.steps[4]?.lines[0]).toEqual({ key: "diag.entryYtdlpProxy", params: { proxy: "Home" } });
+    expect(report.steps[4]?.lines[0]).toEqual({ key: "diag.entryYtdlpDirect" });
     expect(streamed).toEqual(["spotify"]);
   });
 

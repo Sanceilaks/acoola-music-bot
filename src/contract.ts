@@ -72,6 +72,8 @@ type PublicProvider = {
   effective: PublicEffective;
   artworkProxy: ArtworkProxyRef;
   artworkEffective: PublicArtworkEffective;
+  streamingProxy: ProxyRef;
+  streamingEffective: PublicEffective;
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
@@ -88,6 +90,7 @@ type PublicConfig = {
   globalProxy: "direct" | string;
   globalMetadataSource: GlobalMetadataSource;
   globalArtworkProxy: "disabled" | "direct" | string;
+  globalStreamingProxy: "direct" | string;
   ytDlpCookiesConfigured: boolean;
   usque: {
     enabled: boolean;
@@ -103,6 +106,7 @@ type PublicConfig = {
   };
   globalEffective: PublicEffective;
   globalArtworkEffective: PublicArtworkEffective;
+  globalStreamingEffective: PublicEffective;
   proxies: {
     id: string;
     name: string;
@@ -170,6 +174,7 @@ type TSharkord = {
         globalProxy: "direct" | string;
         globalMetadataSource?: GlobalMetadataSource;
         globalArtworkProxy?: "disabled" | "direct" | string;
+        globalStreamingProxy?: "direct" | string;
         ytDlpCookies?: string;
         clearYtDlpCookies?: boolean;
       };
@@ -232,6 +237,7 @@ type TSharkord = {
         enabled: boolean;
         proxy: ProxyRef;
         artworkProxy?: ArtworkProxyRef;
+        streamingProxy?: ProxyRef;
         token?: string;
         clearToken?: boolean;
         clientId?: string;
