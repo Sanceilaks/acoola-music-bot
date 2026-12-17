@@ -58,7 +58,7 @@ Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS
 
 - **General.** Opus bitrate, default `128k`. The Proxy section has Metadata Source (Provider Default or a saved Volna server), Metadata Proxy (default Direct), and Artwork Proxy (default Disabled) selectors. Metadata Proxy applies to both provider and Volna requests and may be unnecessary when Volna is reachable directly. Set Volna's streaming proxy separately on each streaming entry. The optional Usque section appears here after it is installed.
 - **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider, Volna, and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. Metadata, Volna, and YDLS accept HTTP or HTTPS proxies. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
-- **YDLS and Volna.** Separate tabs for named server connections with optional path prefixes and write-only custom headers. The Volna tab follows YDLS. A Volna connection also has a health check proxy selector, Yandex token trust setting, and health check. See [Configure Volna](docs/volna.md).
+- **YDLS and Volna.** Separate tabs for named server connections with optional path prefixes and write-only custom headers. The Volna tab follows YDLS. A Volna connection also has a credential forwarding setting and a direct health check. See [Configure Volna](docs/volna.md).
 - **Sources.** Enable a provider, choose Metadata Source above Metadata Proxy, pick an artwork proxy, and set credentials. Metadata Source offers Inherit, Provider Default, and saved Volna servers. Metadata Proxy applies to provider and Volna metadata requests, inherits the global proxy by default, and may be unnecessary when Volna is reachable directly. Volna's streaming proxy is configured separately. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify's native metadata backend needs a client ID and client secret. Yandex needs the OAuth token. Volna and YDLS streaming entries each select a saved connection and default to Direct without proxy inheritance.
 
 ## Optional Usque (Cloudflare WARP)
@@ -93,7 +93,7 @@ Remote YDLS:
 
 `streaming proxy → direct`
 
-Volna metadata, streaming, and health checks use the proxy selected on the Volna connection, which defaults to Direct.
+Volna metadata uses Metadata Proxy (source → global → direct). Each Volna streaming entry has a separate proxy, defaulting to Direct. Health checks connect directly; use Diagnostic to investigate configured routes.
 
 Raw link uses the resolved proxy for both audio URL resolution and audio retrieval. It accepts only HTTP and HTTPS proxies, including inherited ones. YDLS does not inherit the provider or global proxy. Direct always means direct, and a named streaming proxy overrides inheritance. A missing proxy id is rejected. Old Yandex streaming modes migrate to Raw link while preserving their saved proxy choices; an unsaved default continues to inherit dynamically.
 

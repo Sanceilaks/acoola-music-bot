@@ -8,7 +8,6 @@ import {
   effectiveProxy,
   publicConfig,
   requireAdmin,
-  resolveStreamerProxy,
   removeWarpProxy,
   saveGeneral,
   saveProvider,
@@ -243,7 +242,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
       if (!streamer) return { ok: false, message: text("admin.streamerMissing") };
 
-      if (streamer.kind === "volna") return checkVolna(streamer, resolveStreamerProxy(getConfig(), streamer));
+      if (streamer.kind === "volna") return checkVolna(streamer);
 
       return streamerCheck(
         (input, init) => proxiedFetch({ kind: "direct" }, input, init),

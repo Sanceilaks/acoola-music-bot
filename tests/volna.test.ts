@@ -54,7 +54,10 @@ describe("Volna", () => {
 
     config = upsertProxy(config, { url: "http://proxy.example:8080", name: "proxy" });
     const proxy = config.proxies[0]!.id;
-    config = upsertStreamer(config, { id, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy });
+    config = normalizeConfig({ ...config, streamers: config.streamers.map((server) => ({ ...server, proxy })) });
+    expect(config.streamers[0]).not.toHaveProperty("proxy");
+    expect(publicConfig(config).streamers[0]).not.toHaveProperty("proxy");
+    expect(() => deleteProxy(config, proxy)).not.toThrow();
     expect(plansFor(config, "yandex", yandexUrl)[0]?.proxy).toEqual(direct);
     config = saveProvider(config, {
       id: "yandex", enabled: true, proxy: "direct",
@@ -179,7 +182,7 @@ describe("Volna", () => {
       if (url.pathname.endsWith("/metadata")) return Response.json({ id: "20", source: "yandex-music" });
       return Response.redirect("https://unintended.example/audio");
     });
-    expect((await checkVolna(server, direct)).ok).toBe(true);
+    expect((await checkVolna(server)).ok).toBe(true);
     const runtime = { config, bitrate: config.bitrate };
     const result = await resolveMusic(yandexUrl, undefined, runtime);
     expect(result.tracks[0]?.canonicalUrl).toBe(yandexUrl);

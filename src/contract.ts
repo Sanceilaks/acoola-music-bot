@@ -114,7 +114,6 @@ type PublicConfig = {
     baseUrl: string;
     headers: { name: string }[];
     kind: StreamerKind;
-    proxy: string;
     trustYandex: boolean;
   }[];
   providers: PublicProvider[];
@@ -201,7 +200,6 @@ type TSharkord = {
         baseUrl: string;
         headers?: { name: string; value?: string; clear?: boolean }[];
         kind?: StreamerKind;
-        proxy?: string;
         trustYandex?: boolean;
       };
       response: AdminResult;

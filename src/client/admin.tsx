@@ -394,40 +394,11 @@ const ProxiesTab = () => {
 
 const emptyHeader = (): { name: string; value: string } => ({ name: "", value: "" });
 
-const VolnaConnectionFields = ({
-  id, config, proxy, setProxy, trust, setTrust,
-}: {
-  id: string;
-  config: PublicConfig;
-  proxy: string;
-  setProxy: (value: string) => void;
-  trust: boolean;
-  setTrust: (value: boolean) => void;
-}) => {
-  const t = usePluginT();
-  return (
-    <>
-      <Field label={t("admin.healthProxy")} hint={t("admin.volnaHealthProxyHint")}>
-        <ChoiceSelect
-          label={t("admin.healthProxy")}
-          value={proxy}
-          options={proxyChoices(config, false).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
-          onChange={setProxy}
-        />
-      </Field>
-      <CheckField id={id} label={t("admin.volnaTrust")} hint={t("admin.volnaTrustHint")}
-        checked={trust} onChange={setTrust} />
-    </>
-  );
-};
-
 const StreamerCard = ({
   streamer,
-  config,
   run,
 }: {
   streamer: PublicConfig["streamers"][number];
-  config: PublicConfig;
   run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
 }) => {
   const t = usePluginT();
@@ -436,13 +407,12 @@ const StreamerCard = ({
   const kept = streamer.headers.map((header) => ({ name: header.name }));
   const [name, setName] = useState(streamer.name);
   const [baseUrl, setBaseUrl] = useState(streamer.baseUrl);
-  const [proxy, setProxy] = useState(streamer.proxy);
   const [trustYandex, setTrustYandex] = useState(streamer.trustYandex);
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
       <div className="flex flex-col gap-1">
-        <strong>{streamer.name} · {streamer.kind === "volna" ? "Volna" : "YDLS"}</strong>
+        <strong>{streamer.name}</strong>
         <span className="text-sm break-all text-muted-foreground">{streamer.baseUrl}</span>
         <span className="text-sm text-muted-foreground">
           {streamer.headers.length > 0 ? streamer.headers.map((header) => header.name).join(", ") : t("admin.noHeaders")}
@@ -456,10 +426,10 @@ const StreamerCard = ({
           <Field label={t("admin.url")} hint={t("admin.volnaUrlHint")} required>
             <Input aria-label={t("admin.url")} value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
           </Field>
-          <VolnaConnectionFields id={`acoola-volna-trust-${streamer.id}`} config={config}
-            proxy={proxy} setProxy={setProxy} trust={trustYandex} setTrust={setTrustYandex} />
+          <CheckField id={`acoola-volna-trust-${streamer.id}`} label={t("admin.volnaTrust")}
+            hint={t("admin.volnaTrustHint")} checked={trustYandex} onChange={setTrustYandex} />
           <Button type="button" onClick={() => run(() => callAction("saveStreamer", {
-            id: streamer.id, name, baseUrl, proxy, trustYandex,
+            id: streamer.id, name, baseUrl, trustYandex,
           }))}>{t("admin.save")}</Button>
         </Block>
       ) : null}
@@ -543,7 +513,6 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [headers, setHeaders] = useState<{ name: string; value: string }[]>([]);
-  const [proxy, setProxy] = useState("direct");
   const [trustYandex, setTrustYandex] = useState(false);
 
   const title = kind === "volna" ? "Volna" : "YDLS";
@@ -567,8 +536,8 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
           />
         </Field>
         {kind === "volna" ? (
-            <VolnaConnectionFields id="acoola-volna-trust-new" config={config}
-            proxy={proxy} setProxy={setProxy} trust={trustYandex} setTrust={setTrustYandex} />
+          <CheckField id="acoola-volna-trust-new" label={t("admin.volnaTrust")}
+            hint={t("admin.volnaTrustHint")} checked={trustYandex} onChange={setTrustYandex} />
         ) : null}
         <Block title={t("admin.headers")}>
           {headers.map((header, index) => (
@@ -618,7 +587,6 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
                 name,
                 baseUrl,
                 kind,
-                proxy,
                 trustYandex,
                 headers: headers.filter((header) => header.name.trim() || header.value),
               });
@@ -626,7 +594,6 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
               setName("");
               setBaseUrl("");
               setHeaders([]);
-              setProxy("direct");
               setTrustYandex(false);
 
               return result;
@@ -640,7 +607,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
         <SettingsSection title={t("admin.sectionSavedStreamers")}>
           <div className="flex flex-col gap-3">
             {servers.map((streamer) => (
-              <StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} />
+              <StreamerCard key={streamer.id} streamer={streamer} run={run} />
             ))}
           </div>
         </SettingsSection>

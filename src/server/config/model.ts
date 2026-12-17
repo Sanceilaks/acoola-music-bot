@@ -46,7 +46,6 @@ type StoredStreamer = {
   baseUrl: string;
   headers: StoredHeader[];
   kind: StreamerKind;
-  proxy: string;
   trustYandex: boolean;
 };
 
@@ -103,7 +102,6 @@ type PublicStreamer = {
   baseUrl: string;
   headers: { name: string }[];
   kind: StreamerKind;
-  proxy: string;
   trustYandex: boolean;
 };
 
@@ -388,7 +386,6 @@ const normalizeConfig = (value: unknown): StoredConfig => {
             baseUrl: asString(entry.baseUrl).trim(),
             headers: readHeaders(entry),
             kind: entry.kind === "volna" ? "volna" as const : "ydls" as const,
-            proxy: entry.kind === "volna" ? asString(entry.proxy).trim() || "direct" : "direct",
             trustYandex: entry.kind === "volna" && entry.trustYandex === true,
           },
         ];
@@ -624,9 +621,6 @@ const findStreamer = (config: StoredConfig, id: string | null, kind: StreamerKin
   return streamer;
 };
 
-const resolveStreamerProxy = (config: StoredConfig, streamer: StoredStreamer): EffectiveProxy =>
-  streamer.proxy === "direct" ? { kind: "direct" } : requireJsProxy(namedProxy(config, streamer.proxy));
-
 const assertVolnaTrust = (streamer: StoredStreamer, proxy: EffectiveProxy): void => {
   const url = assertStreamerUrl(streamer.baseUrl);
   const local = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
@@ -719,7 +713,6 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
     name: streamer.name,
     baseUrl: streamer.baseUrl,
     kind: streamer.kind,
-    proxy: streamer.proxy,
     trustYandex: streamer.trustYandex,
     headers: streamer.headers.map((header) => ({ name: header.name })),
   })),
@@ -770,8 +763,6 @@ const availability = (config: StoredConfig): Record<MusicProviderId, boolean> =>
 const proxyReferencedBy = (config: StoredConfig, id: string): boolean => {
   if (config.globalProxy === id || config.globalArtworkProxy === id) return true;
 
-  if (config.streamers.some((streamer) => streamer.proxy === id)) return true;
-
   return PROVIDER_IDS.some((providerId) => {
     const provider = config.providers[providerId];
 
@@ -819,7 +810,6 @@ const assertProxyRefs = (config: StoredConfig): void => {
 
   for (const streamer of config.streamers) {
     if (streamer.kind === "volna") {
-      resolveStreamerProxy(config, streamer);
       if (streamer.trustYandex) assertVolnaTrust(streamer, { kind: "direct" });
     }
   }
@@ -995,7 +985,6 @@ type StreamerInput = {
   baseUrl: string;
   headers?: HeaderInput[];
   kind?: StreamerKind;
-  proxy?: string;
   trustYandex?: boolean;
 };
 
@@ -1057,7 +1046,6 @@ const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfi
 
   const stored: StoredStreamer = {
     kind,
-    proxy: kind === "volna" ? input.proxy ?? existing?.proxy ?? "direct" : "direct",
     trustYandex: kind === "volna" && (input.trustYandex ?? existing?.trustYandex ?? false),
     id: existing?.id ?? newId(),
     name,
@@ -1247,7 +1235,6 @@ export {
   applyLegacy,
   assertVolnaTrust,
   findStreamer,
-  resolveStreamerProxy,
   addWarpProxy,
   availability,
   defaultConfig,

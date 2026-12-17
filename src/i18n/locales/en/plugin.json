@@ -363,8 +363,6 @@
   "admin.volnaConnection": "Volna connection",
   "admin.volnaUrlHint": "HTTP or HTTPS base URL with an optional path prefix. Put credentials in headers.",
   "admin.volnaProxyHint": "Proxy for this Volna audio stream only. Defaults to Direct and does not inherit the metadata or global proxy. Only HTTP and HTTPS proxies are supported.",
-  "admin.healthProxy": "Health check proxy",
-  "admin.volnaHealthProxyHint": "Used only by Test Connection. Metadata uses Metadata Proxy; audio uses the proxy on each streaming entry.",
   "admin.globalMetadataSourceHint": "Default metadata source for supported track and playlist links. Sources can inherit it or override it. Provider Default uses the original provider. Search and dedicated album paths still use the provider.",
   "admin.volnaTrust": "Allow credential forwarding",
   "admin.volnaTrustHint": "Allow Acoola to send required provider credentials to this server. Currently applies to the Yandex Music token. Requires HTTPS or a direct loopback connection.",

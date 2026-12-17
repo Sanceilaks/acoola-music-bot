@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   availability, defaultConfig, deleteStreamer, normalizeConfig, plansFor, publicConfig,
   resolveMetadataStreamerId, saveGeneral, saveProvider, upsertProxy, upsertStreamer,
-  resolveStreamerProxy,
 } from "../src/server/config/model";
 import { checkVolna, openVolna } from "../src/server/net/volna";
 import { openTrackAudio, resolveMusic } from "../src/server/sources/registry";
@@ -101,9 +100,6 @@ describe("Volna metadata and audio routing", () => {
       }
       const [metadataProxy, audioProxy] = config.proxies;
       const streamerId = config.streamers[0]!.id;
-      config = upsertStreamer(config, {
-        id: streamerId, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy: audioProxy!.id,
-      });
       config = saveGeneral(config, {
         bitrate: "128k", globalProxy: metadataProxy!.id, globalMetadataStreamerId: streamerId,
       });
@@ -131,8 +127,8 @@ describe("Volna metadata and audio routing", () => {
       expect(paths).toEqual(Array.from({ length: 3 }, () => ["/api/v1/metadata", "/api/v1/stream"]).flat());
       expect(plansFor(normalizeConfig(config), "spotify", sourceUrl)[0]?.proxy).toEqual({ kind: "direct" });
       const connection = config.streamers[0]!;
-      expect((await checkVolna(connection, resolveStreamerProxy(config, connection))).ok).toBe(true);
-      expect(proxyCalls).toEqual([1, 3]);
+      expect((await checkVolna(connection)).ok).toBe(true);
+      expect(proxyCalls).toEqual([1, 2]);
     } finally {
       gateway.stop(true);
       proxies.forEach((proxy) => proxy.stop(true));
