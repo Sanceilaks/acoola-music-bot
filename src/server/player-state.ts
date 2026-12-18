@@ -217,6 +217,38 @@ const removeQueueItem = (
 	return removedItem ?? null;
 };
 
+const moveQueueItem = (channelId: number, id: string, beforeId: string | null): boolean => {
+	const state = getState(channelId);
+
+	for (const item of state.queue)
+		identifyQueueItem(state, item);
+
+	const index = state.queue.findIndex((item) =>
+		item.queueId === id);
+
+	if (index < 0 || (beforeId !== null && !state.queue.some((item) =>
+		item.queueId === beforeId)))
+		return false;
+
+	if (id === beforeId)
+		return true;
+
+	const [item] = state.queue.splice(index, 1);
+
+	const target = beforeId === null
+		? state.queue.length
+		: state.queue.findIndex((entry) =>
+			entry.queueId === beforeId);
+
+	state.queue.splice(target, 0, item!);
+
+	if (!state.shuffle)
+		for (const entry of state.queue)
+			entry.queueOrder = state.queueSequence++;
+
+	return true;
+};
+
 const takeExternalStreams = (
 	state: ChannelStreamState
 ): TExternalStreamHandle[] => {
@@ -325,6 +357,7 @@ const clearAllChannelStates = (): void => {
 export {
 	completeQueueTrack,
 	identifyQueueItem,
+	moveQueueItem,
 	setShuffle,
 	clearAllChannelStates,
 	emptyPlayerStateSnapshot,

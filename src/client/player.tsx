@@ -355,6 +355,8 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 						isBusy={isBusy}
 						canJump={can.jump}
 						canRemove={can.remove}
+						canMove={can.move}
+						onMove={controller.move}
 						onJump={jumpTo}
 						onRemove={remove}
 					/>

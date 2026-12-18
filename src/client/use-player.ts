@@ -86,7 +86,8 @@ const usePlayer = () => {
 		seek: useCanUseAction<TSharkord>("seekMusic"),
 		jump: useCanUseAction<TSharkord>("jumpToQueueItem"),
 		remove: useCanUseAction<TSharkord>("removeQueueItem"),
-		mode: useCanUseAction<TSharkord>("setPlaybackMode")
+		mode: useCanUseAction<TSharkord>("setPlaybackMode"),
+		move: useCanUseAction<TSharkord>("moveQueueItem")
 	};
 
 	const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
@@ -234,6 +235,9 @@ const usePlayer = () => {
 		setPlaybackMode: (mode: { shuffle?: boolean; repeat?: RepeatMode }) =>
 			run(() =>
 				callAction("setPlaybackMode", mode)),
+		move: (id: string, beforeId: string | null) =>
+			run(() =>
+				callAction("moveQueueItem", { id, beforeId })),
 		remove: (position: number) =>
 			run(() =>
 				callAction("removeQueueItem", { position })),

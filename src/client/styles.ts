@@ -196,6 +196,13 @@ const CSS = `
 .acoola-row-remove { opacity: 0; transition: opacity 0.15s ease, color 0.15s ease; }
 .acoola-row:hover .acoola-row-remove, .acoola-row:focus-within .acoola-row-remove { opacity: 1; }
 .acoola-row-remove:focus-visible { opacity: 1; }
+.acoola-row-actions { display: flex; align-items: center; gap: 4px; }
+.acoola-row-next { opacity: 0; transition: opacity 0.15s ease; }
+.acoola-row:hover .acoola-row-next, .acoola-row:focus-within .acoola-row-next { opacity: 1; }
+.acoola-row[draggable="true"] { cursor: grab; }
+.acoola-row[data-dragging="true"] { opacity: 0.4; }
+.acoola-row[data-drop-edge="before"] { box-shadow: inset 0 2px #1ed760; }
+.acoola-row[data-drop-edge="after"] { box-shadow: inset 0 -2px #1ed760; }
 
 .acoola-note { padding: 0 16px 12px; font-size: 12px; color: #f5a3a3; overflow-wrap: anywhere; }
 .acoola-empty { padding: 6px 16px 8px; font-size: 12px; color: #a7a7a7; text-align: center; }

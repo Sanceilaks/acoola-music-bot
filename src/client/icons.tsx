@@ -82,6 +82,13 @@ const CloseIcon = ({ size = 14 }: IconProps) =>
 		</Icon>
 	);
 
+const PlayNextIcon = ({ size = 16 }: IconProps) =>
+	(
+		<Icon size={size}>
+			<path d="M4 3h16M12 21V7m-5 5 5-5 5 5" />
+		</Icon>
+	);
+
 const ShuffleIcon = ({ size = 20 }: IconProps) =>
 	(
 		<Icon size={size}>
@@ -128,4 +135,4 @@ const ProviderIcon = ({ provider, size = 16 }: IconProps & { provider: MusicSour
 		</svg>
 	);
 
-export { CloseIcon, NoteIcon, PauseIcon, PlayIcon, ProviderIcon, RepeatIcon, SearchIcon, ShuffleIcon, SkipIcon, StopIcon };
+export { CloseIcon, NoteIcon, PauseIcon, PlayIcon, PlayNextIcon, ProviderIcon, RepeatIcon, SearchIcon, ShuffleIcon, SkipIcon, StopIcon };

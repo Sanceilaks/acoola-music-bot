@@ -20,6 +20,7 @@
 
 - Channels are isolated. Within one channel, queue and transport changes go through `withChannelLock`.
 - Shuffle preserves the original order of remaining queue entries. Repeat modes are off, track, and queue; explicit skips bypass track repeat. Failed tracks remain queued, and automatic retries are bounded and skip already failed entries. Local intros never repeat.
+- Manual queue moves use stable entry IDs. While shuffle is enabled, moves affect only the shuffled order; otherwise they update the original order. Queue drag scrolling stops when the pointer leaves the list or dragging ends.
 - Concurrent skips advance one queue slot per click, leave a track to start when one remains, and start a single stream.
 - A superseded or cancelled start must not start a second stream.
 - Pause and resume keep the current FFmpeg process. Seek restarts from the new position on the same RTP source port.

@@ -2,7 +2,7 @@ import { Permission } from "@sharkord/plugin-sdk";
 import { text, translate, userError } from "../i18n/text";
 import { failureLine } from "./stream/label";
 import { beginSkip, withChannelLock } from "./playback-lock";
-import { completeQueueTrack, getExistingState, getPlayerStateSnapshot, getState, removeQueueItem, setShuffle } from "./player-state";
+import { completeQueueTrack, getExistingState, getPlayerStateSnapshot, getState, moveQueueItem, removeQueueItem, setShuffle } from "./player-state";
 import { signalMusicStream } from "./ffmpeg";
 import { assertFfmpegReady } from "./ffmpeg-status";
 import { resolveMusic } from "./sources/registry";
@@ -85,6 +85,23 @@ const registerPlayerActions = (
 				text("queue.removed", { label: removedItem.label }),
 				channelId
 			);
+		}
+	});
+
+	ctx.actions.register({
+		name: "moveQueueItem",
+		description: "Moves a queued track before another track or to the end",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.queue");
+
+			const moved = await withChannelLock(channelId, () =>
+				moveQueueItem(channelId, payload.id, payload.beforeId));
+
+			if (!moved)
+				throw userError("queue.missing");
+
+			return buildActionResult(ctx, text("queue.reordered"), channelId);
 		}
 	});
 

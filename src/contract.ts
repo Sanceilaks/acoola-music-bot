@@ -288,6 +288,10 @@ type TSharkord = {
 			payload: { shuffle?: boolean; repeat?: RepeatMode };
 			response: PlayerActionResponse;
 		};
+		moveQueueItem: {
+			payload: { id: string; beforeId: string | null };
+			response: PlayerActionResponse;
+		};
 		nextMusic: {
 			payload: void;
 			response: PlayerActionResponse;
