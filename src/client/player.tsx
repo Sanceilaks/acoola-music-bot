@@ -88,12 +88,24 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 		if (!canSubmit)
 			return;
 
-		play(query.trim());
-		setQuery("");
+		if (/^[a-z][a-z0-9+.-]*:/i.test(query.trim())) {
+			controller.clearSearch();
+			play(query.trim());
+			setQuery("");
+		} else {
+			const submitted = query.trim();
+
+			void controller.search(submitted).then((played) => {
+				if (played)
+					setQuery((current) =>
+						current.trim() === submitted ? "" : current);
+			});
+		}
 	};
 
 	const changeQuery = (next: string) => {
 		setQuery(next);
+		controller.clearSearch();
 
 		const provider = providerForLink(next);
 
@@ -148,7 +160,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					<input
 						className="acoola-search-input"
 						value={query}
-						placeholder={t(selected.searchKey)}
+						placeholder={t(controller.searchPreviewsEnabled ? "player.searchAllPlaceholder" : selected.searchKey)}
 						aria-label={t("player.searchLabel")}
 						disabled={!can.play}
 						onChange={(event) =>
@@ -171,9 +183,45 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					onClick={submit}
 				>
 					{isAdding ? <span className="acoola-spinner" aria-hidden="true" /> : null}
-					{isAdding ? t("player.adding") : isPlaying || isLoading ? t("player.queue") : t("player.play")}
+					{isAdding
+						? t(controller.isSearching ? "player.searching" : "player.adding")
+						: controller.searchPreviewsEnabled && !/^[a-z][a-z0-9+.-]*:/i.test(query.trim())
+							? t("player.search")
+							: isPlaying || isLoading ? t("player.queue") : t("player.play")}
 				</button>
 			</div>
+
+			<div className="acoola-search-hint">
+				{t(controller.searchPreviewsEnabled ? "player.searchPreviewHint" : "player.searchDirectHint")}
+			</div>
+			{controller.searchResults.length > 0
+				? (
+					<div className="acoola-search-results" role="region" aria-label={t("player.searchResults")}>
+						{controller.searchResults.map((result) =>
+							(
+								<button
+									key={result.id}
+									type="button"
+									className="acoola-search-result"
+									disabled={isBusy || !can.play}
+									onClick={() => {
+										void controller.playSearchResult(result.id);
+										setQuery("");
+									}}
+								>
+									<span>{result.label}</span>
+									<small>
+										{t(providerById(result.provider).labelKey)}
+										{" "}
+										·
+										{" "}
+										{formatDuration(result.durationSeconds)}
+									</small>
+								</button>
+							))}
+					</div>
+				)
+				: null}
 
 			<div className="acoola-hero">
 				<div className="acoola-art">

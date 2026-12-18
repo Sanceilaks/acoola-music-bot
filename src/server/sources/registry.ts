@@ -67,6 +67,57 @@ const resolveMusic = async (
 		({ ...track, youtubeMusic })) };
 };
 
+const searchMusic = async (query: string, runtime: PlaybackRuntime): Promise<PlayableTrack[]> => {
+	const trimmed = query.trim();
+
+	// Search is native, like existing text resolution; Volna only resolves owned links.
+	selectSource(trimmed, undefined);
+
+	if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed))
+		throw userError("query.unknown");
+
+	const configured = sources.filter(({ id }) => {
+		const provider = runtime.config.providers[id];
+
+		if (!provider.enabled)
+			return false;
+
+		if (id === "spotify")
+			return !!provider.clientId.trim() && !!provider.clientSecret.trim();
+
+		return id !== "yandex" || !!provider.token.trim();
+	});
+
+	if (!configured.length)
+		throw userError("search.empty", { text: trimmed });
+
+	const limit = runtime.config.searchResultLimit;
+	const perProvider = Math.ceil(limit / configured.length);
+
+	const batches = await Promise.allSettled(configured.map((source) =>
+		source.resolve(trimmed, runtime, perProvider)));
+
+	const groups = batches.flatMap((batch) =>
+		batch.status === "fulfilled" ? [batch.value.tracks] : []);
+
+	const tracks: PlayableTrack[] = [];
+
+	// Give each provider a turn before taking another result from any provider.
+	for (let rank = 0; rank < perProvider && tracks.length < limit; rank += 1)
+		for (const group of groups) {
+			const track = group[rank];
+
+			if (track && tracks.length < limit)
+				tracks.push(track);
+		}
+
+	if (!tracks.length)
+		throw userError("search.empty", { text: trimmed });
+
+	return tracks.map((track) =>
+		track.sourceId === "youtube" ? { ...track, youtubeMusic: true } : track);
+};
+
 const openTrackAudio = async (
 	track: PlayableTrack & { localFilePath?: string },
 	runtime: PlaybackRuntime,
@@ -96,4 +147,4 @@ const openTrackAudio = async (
 	return { ...audio, remove: audio.remove ?? null };
 };
 
-export { openTrackAudio, resolveMusic, selectSource };
+export { openTrackAudio, resolveMusic, searchMusic, selectSource };

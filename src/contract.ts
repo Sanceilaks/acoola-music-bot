@@ -105,6 +105,8 @@ type PublicProvider = {
 type PublicConfig = {
 	bitrate: string;
 	introEnabled: boolean;
+	searchPreviewsEnabled: boolean;
+	searchResultLimit: number;
 	globalProxy: "direct" | string;
 	globalMetadataSource: GlobalMetadataSource;
 	globalArtworkProxy: "disabled" | "direct" | string;
@@ -160,6 +162,13 @@ type UsqueStatus = {
 
 type ProviderAvailability = Record<MusicSourceId, boolean>;
 
+type SearchResult = {
+	id: string;
+	provider: MusicSourceId;
+	label: string;
+	durationSeconds: number | null;
+};
+
 type TSharkord = {
 	actions: {
 		getPlayerState: {
@@ -192,6 +201,8 @@ type TSharkord = {
 			payload: {
 				bitrate: string;
 				introEnabled?: boolean;
+				searchPreviewsEnabled?: boolean;
+				searchResultLimit?: number;
 				globalProxy: "direct" | string;
 				globalMetadataSource?: GlobalMetadataSource;
 				globalArtworkProxy?: "disabled" | "direct" | string;
@@ -281,6 +292,18 @@ type TSharkord = {
 			payload: { query: string; source?: MusicSourceId };
 			response: PlayerActionResponse;
 		};
+		searchMusic: {
+			payload: { query: string };
+			response: { enabled: boolean; results: SearchResult[] };
+		};
+		getSearchSettings: {
+			payload: void;
+			response: { enabled: boolean };
+		};
+		playSearchResult: {
+			payload: { id: string };
+			response: PlayerActionResponse;
+		};
 		removeQueueItem: {
 			payload: { position: number };
 			response: PlayerActionResponse;
@@ -341,6 +364,7 @@ export type {
 	PlayerQueueEntry,
 	PlayerStateSnapshot,
 	RepeatMode,
+	SearchResult,
 	ProviderAvailability,
 	PublicConfig,
 	PublicProvider,

@@ -168,39 +168,43 @@ const requireEnabled = (runtime: PlaybackRuntime): void => {
 		throw userError("source.disabled");
 };
 
-const searchOne = async (runtime: PlaybackRuntime, text: string): Promise<PlayableTrack> => {
+const searchTracks = async (runtime: PlaybackRuntime, text: string, limit: number): Promise<PlayableTrack[]> => {
 	const yt = await youtubeClient(runtime.config);
 	const results = await yt.search(text, { type: "video" });
 
-	const video = results.results.find((item) =>
-		item.type === "Video");
+	const videos = results.results.filter((item) =>
+		item.type === "Video").slice(0, limit);
 
-	if (!video || video.type !== "Video")
+	if (!videos.length)
 		throw userError("search.empty", { text });
 
-	const selected = video as typeof video & {
-		video_id: string;
-		title: unknown;
-		author?: { name?: string };
-		length_text?: unknown;
-		thumbnails?: { url?: string }[];
-	};
+	const tracks = videos.flatMap((video) => {
+		const selected = video as typeof video & {
+			video_id: string;
+			title: unknown;
+			author?: { name?: string };
+			length_text?: unknown;
+			thumbnails?: { url?: string }[];
+		};
 
-	const artists = selected.author?.name ? [selected.author.name] : [];
+		const artists = selected.author?.name ? [selected.author.name] : [];
 
-	const track = trackFromVideo(
-		selected.video_id,
-		asText(selected.title),
-		artists,
-		clockSeconds(asText(selected.length_text)),
-		artwork(selected.thumbnails),
-		"search"
-	);
+		const track = trackFromVideo(
+			selected.video_id,
+			asText(selected.title),
+			artists,
+			clockSeconds(asText(selected.length_text)),
+			artwork(selected.thumbnails),
+			"search"
+		);
 
-	if (!track)
+		return track ? [track] : [];
+	});
+
+	if (!tracks.length)
 		throw userError("search.unavailable", { text });
 
-	return track;
+	return tracks;
 };
 
 const trackFromInfo = (
@@ -475,14 +479,14 @@ const searchSongs = async (config: StoredConfig, query: string): Promise<Recordi
 const youtubeSource: MusicSource = {
 	id: "youtube",
 	claim: claimsYouTube,
-	resolve: async (query, runtime) => {
+	resolve: async (query, runtime, searchLimit = 1) => {
 		requireEnabled(runtime);
 
 		const target = parseYouTubeUrl(query);
 
 		try {
 			if (!target)
-				return { title: null, tracks: [await searchOne(runtime, query.trim())] };
+				return { title: null, tracks: await searchTracks(runtime, query.trim(), searchLimit) };
 
 			if (target.kind === "video")
 				return { title: null, tracks: [await videoById(runtime, target.id)] };

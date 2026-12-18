@@ -644,10 +644,11 @@ const resolveAudioUrl = async (
 	}
 };
 
-const searchTrack = async (
+const searchTracks = async (
 	client: YandexMusicClient,
-	text: string
-): Promise<PlayableTrack> => {
+	text: string,
+	limit = 5
+): Promise<PlayableTrack[]> => {
 	let found;
 
 	try {
@@ -658,19 +659,23 @@ const searchTrack = async (
 
 	const items = found.tracks?.items ?? [];
 
-	const track = items.find((item) =>
-		item.available !== false) ?? items[0];
+	const available = items.filter((item) =>
+		item.available !== false);
 
-	if (!track)
-		throw userError("search.empty", { text });
+	const tracks = (available.length ? available : items.slice(0, 1)).slice(0, limit).flatMap((item) => {
+		const playable = playableFromTrack(item, "search");
 
-	const playable = playableFromTrack(track, "search");
+		return playable ? [playable] : [];
+	});
 
-	if (!playable)
-		throw userError("search.unavailable", { text });
+	if (!tracks.length)
+		throw userError(items.length ? "search.unavailable" : "search.empty", { text });
 
-	return playable;
+	return tracks;
 };
+
+const searchTrack = async (client: YandexMusicClient, text: string): Promise<PlayableTrack> =>
+	(await searchTracks(client, text, 1))[0]!;
 
 const trackByLink = async (
 	client: YandexMusicClient,
@@ -798,6 +803,7 @@ export {
 	playlistByLink,
 	resolveAudioUrl,
 	searchTrack,
+	searchTracks,
 	trackByLink,
 	tracksFromPlaylistItems
 };

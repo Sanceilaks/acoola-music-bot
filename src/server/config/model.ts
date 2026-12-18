@@ -1,4 +1,5 @@
 import { userError } from "../../i18n/text";
+import { DEFAULT_SEARCH_RESULT_LIMIT, MAX_SEARCH_RESULT_LIMIT, isSearchResultLimit } from "../../search";
 import type { GlobalMetadataSource, MetadataSource } from "../../metadata";
 import { isIP } from "node:net";
 import {
@@ -77,6 +78,8 @@ type StoredConfig = {
 	migrated: boolean;
 	bitrate: string;
 	introEnabled: boolean;
+	searchPreviewsEnabled: boolean;
+	searchResultLimit: number;
 	globalProxy: "direct" | string;
 	globalMetadataSource: GlobalMetadataSource;
 	globalArtworkProxy: "disabled" | "direct" | string;
@@ -150,6 +153,8 @@ type PublicProvider = {
 type PublicConfig = {
 	bitrate: string;
 	introEnabled: boolean;
+	searchPreviewsEnabled: boolean;
+	searchResultLimit: number;
 	globalProxy: "direct" | string;
 	globalMetadataSource: GlobalMetadataSource;
 	globalArtworkProxy: "disabled" | "direct" | string;
@@ -295,6 +300,8 @@ const defaultConfig = (): StoredConfig =>
 		migrated: false,
 		bitrate: "128k",
 		introEnabled: true,
+		searchPreviewsEnabled: true,
+		searchResultLimit: DEFAULT_SEARCH_RESULT_LIMIT,
 		globalProxy: "direct",
 		globalMetadataSource: "provider",
 		globalArtworkProxy: "disabled",
@@ -488,6 +495,8 @@ const normalizeConfig = (value: unknown): StoredConfig => {
 			? asString(value.bitrate).trim().toLowerCase()
 			: "128k",
 		introEnabled: value.introEnabled !== false,
+		searchPreviewsEnabled: value.searchPreviewsEnabled !== false,
+		searchResultLimit: isSearchResultLimit(value.searchResultLimit) ? value.searchResultLimit : DEFAULT_SEARCH_RESULT_LIMIT,
 		globalMetadataSource: globalMetadataSource === "inherit" ? "provider" : globalMetadataSource,
 		globalProxy: value.globalProxy === "direct" || typeof value.globalProxy === "string"
 			? value.globalProxy === "direct"
@@ -831,6 +840,8 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 	({
 		bitrate: config.bitrate,
 		introEnabled: config.introEnabled,
+		searchPreviewsEnabled: config.searchPreviewsEnabled,
+		searchResultLimit: config.searchResultLimit,
 		globalProxy: config.globalProxy,
 		globalMetadataSource: config.globalMetadataSource,
 		globalArtworkProxy: config.globalArtworkProxy,
@@ -1358,6 +1369,8 @@ const saveGeneral = (
 	input: {
 		bitrate: string;
 		introEnabled?: boolean;
+		searchPreviewsEnabled?: boolean;
+		searchResultLimit?: number;
 		globalProxy: "direct" | string;
 		globalMetadataSource?: GlobalMetadataSource;
 		globalArtworkProxy?: "disabled" | "direct" | string;
@@ -1372,6 +1385,16 @@ const saveGeneral = (
 
 	if (input.introEnabled !== undefined)
 		next.introEnabled = input.introEnabled;
+
+	if (input.searchPreviewsEnabled !== undefined)
+		next.searchPreviewsEnabled = input.searchPreviewsEnabled === true;
+
+	if (input.searchResultLimit !== undefined) {
+		if (!isSearchResultLimit(input.searchResultLimit))
+			throw userError("admin.invalidSearchResultLimit", { max: MAX_SEARCH_RESULT_LIMIT });
+
+		next.searchResultLimit = input.searchResultLimit;
+	}
 
 	next.globalProxy = input.globalProxy;
 

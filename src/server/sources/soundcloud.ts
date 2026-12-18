@@ -170,7 +170,8 @@ const tracksFromMetadata = async (
 	metadata: unknown,
 	search: boolean,
 	load?: MetadataLoader,
-	visited = new Set<string>()
+	visited = new Set<string>(),
+	searchLimit = 1
 ): Promise<LoadedTracks> => {
 	if (!isItem(metadata))
 		throw userError("soundcloud.failed");
@@ -183,7 +184,7 @@ const tracksFromMetadata = async (
 				: "playlist";
 
 		const title = search ? null : trimmed(metadata.title) || null;
-		const entries = metadata.entries.slice(0, search ? 1 : 500);
+		const entries = metadata.entries.slice(0, search ? searchLimit : 500);
 		const tracks: PlayableTrack[] = [];
 
 		for (let offset = 0; offset < entries.length && tracks.length < 500; offset += 8) {
@@ -237,7 +238,7 @@ const tracksFromMetadata = async (
 const soundcloudSource: MusicSource = {
 	id: "soundcloud",
 	claim: claimsSoundCloud,
-	resolve: async (query, runtime) => {
+	resolve: async (query, runtime, searchLimit = 1) => {
 		if (!runtime.config.providers.soundcloud.enabled)
 			throw userError("source.disabled");
 
@@ -245,11 +246,12 @@ const soundcloudSource: MusicSource = {
 		const proxy = resolveMetadataProxy(runtime.config, "soundcloud");
 
 		const target = search
-			? `scsearch1:${query.trim()}`
+			? `scsearch${searchLimit}:${query.trim()}`
 			: await expandShortUrl(query.trim(), createFetch(proxy));
 
 		const load = async (url: string): Promise<unknown> => {
-			const count = isCollectionUrl(url) ? "500" : "1";
+			const collection = isCollectionUrl(url);
+			const count = collection ? "500" : url === target && search ? String(searchLimit) : "1";
 
 			const args = [
 				"--ignore-config", "--use-extractors", "soundcloud.*",
@@ -268,7 +270,7 @@ const soundcloudSource: MusicSource = {
 			try {
 				({ stdout } = await runFile(getYtDlpExecutable(), args, {
 					env: childEnv(),
-					timeout: count === "1" ? 20_000 : 60_000,
+					timeout: collection ? 60_000 : 20_000,
 					maxBuffer: 16 * 1024 * 1024
 				}));
 			} finally {
@@ -279,7 +281,7 @@ const soundcloudSource: MusicSource = {
 		};
 
 		try {
-			return await tracksFromMetadata(await load(target), search, load, new Set([target]));
+			return await tracksFromMetadata(await load(target), search, load, new Set([target]), searchLimit);
 		} catch (error) {
 			if (error instanceof Error && "userKey" in error)
 				throw error;

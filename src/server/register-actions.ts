@@ -5,7 +5,8 @@ import { beginSkip, withChannelLock } from "./playback-lock";
 import { completeQueueTrack, getExistingState, getPlayerStateSnapshot, getState, moveQueueItem, removeQueueItem, setShuffle } from "./player-state";
 import { signalMusicStream } from "./ffmpeg";
 import { assertFfmpegReady } from "./ffmpeg-status";
-import { resolveMusic } from "./sources/registry";
+import { resolveMusic, searchMusic } from "./sources/registry";
+import { createSearchResults } from "./search-results";
 import { buildActionResult, channelHasLivePlayback, requireVoiceChannelId } from "./channel-runtime";
 import type { PlaybackSettings, TMusicContext } from "./context";
 import {
@@ -21,6 +22,64 @@ const registerPlayerActions = (
 	ctx: TMusicContext,
 	getPlaybackSettings: () => PlaybackSettings
 ): void => {
+	const searchResults = createSearchResults();
+
+	ctx.actions.register({
+		name: "getSearchSettings",
+		description: "Reads the server-wide search preview preference",
+		executes: async () =>
+			({ enabled: getPlaybackSettings().config.searchPreviewsEnabled })
+	});
+
+	ctx.actions.register({
+		name: "searchMusic",
+		description: "Previews native text search results from configured providers",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.play");
+			const options = getPlaybackSettings();
+
+			if (!options.config.searchPreviewsEnabled)
+				return { enabled: false, results: [] };
+
+			const tracks = await searchMusic(payload.query, options);
+
+			return { enabled: true, results: searchResults.store(invoker.userId, channelId, tracks) };
+		}
+	});
+
+	ctx.actions.register({
+		name: "playSearchResult",
+		description: "Immediately plays the exact track selected in search results",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			await assertFfmpegReady();
+
+			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.play");
+			const options = getPlaybackSettings();
+			const track = searchResults.take(payload.id, invoker.userId, channelId);
+
+			if (track.sourceId === "local" || !options.config.providers[track.sourceId].enabled)
+				throw userError("source.disabled");
+
+			const message = await withChannelLock(channelId, async () => {
+				const state = getState(channelId);
+
+				state.fastFails = 0;
+				state.failedTracks.clear();
+
+				if (channelHasLivePlayback(state)) {
+					completeQueueTrack(channelId, state.currentTrack, "skipped");
+					retireLivePlayback(ctx, channelId);
+				}
+
+				return startMusicStream(ctx, channelId, { ...track, invokerUserId: invoker.userId }, options);
+			});
+
+			return buildActionResult(ctx, message, channelId);
+		}
+	});
+
 	ctx.actions.register({
 		name: "getPlayerState",
 		description: "Reads what is playing in the selected voice channel",

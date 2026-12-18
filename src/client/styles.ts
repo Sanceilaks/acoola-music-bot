@@ -1,6 +1,20 @@
 import type { CSSProperties } from "react";
 
 const CSS = `
+.acoola-search-hint { padding: 0 14px 8px; color: #aaa; font-size: 11px; }
+.acoola-search-results {
+  max-height: min(240px, 42dvh, calc(var(--radix-popover-content-available-height, 100dvh) * 0.55));
+  overflow-y: auto; margin: 0 12px 12px;
+}
+.acoola-search-result {
+  display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px;
+  text-align: left; background: #242424; color: #fff; border: 0; border-radius: 6px;
+  margin-bottom: 4px; cursor: pointer;
+}
+.acoola-search-result small { color: #aaa; }
+.acoola-search-result:hover, .acoola-search-result:focus-visible { background: #383838; }
+.acoola-search-result:disabled { opacity: 0.5; cursor: default; }
+
 @property --acoola-search {
   syntax: "<color>";
   inherits: true;
@@ -259,7 +273,8 @@ const panelStyle: CSSProperties = {
 	border: "1px solid #2a2a2a",
 	borderRadius: 14,
 	background: "linear-gradient(180deg, var(--acoola-wash, #2a2614) 0%, #141414 38%, #121212 100%)",
-	overflow: "hidden"
+	maxHeight: "var(--radix-popover-content-available-height, calc(100dvh - 20px))",
+	overflowY: "auto"
 };
 
 export { panelStyle };

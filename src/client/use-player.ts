@@ -1,6 +1,6 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, RepeatMode, TSharkord } from "../contract";
+import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, RepeatMode, SearchResult, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
@@ -99,6 +99,11 @@ const usePlayer = () => {
 
 	const [isBusy, setIsBusy] = useState(false);
 	const [isAdding, setIsAdding] = useState(false);
+	const [isSearching, setIsSearching] = useState(false);
+	const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+	const [searchError, setSearchError] = useState("");
+	const [searchPreviewsEnabled, setSearchPreviewsEnabled] = useState(true);
+	const searchRequestRef = useRef(0);
 
 	const [availability, setAvailability] = useState<ProviderAvailability>({
 		youtube: true,
@@ -115,6 +120,9 @@ const usePlayer = () => {
 	useLayoutEffect(() => {
 		activeChannelRef.current = currentVoiceChannelId ?? null;
 		playerUpdatesRef.current += 1;
+		searchRequestRef.current += 1;
+		setSearchResults([]);
+		setSearchError("");
 
 		return () => {
 			activeChannelRef.current = null;
@@ -201,6 +209,14 @@ const usePlayer = () => {
 
 		const refresh = () => {
 			void refreshPlayer();
+			void callAction("getSearchSettings").then(({ enabled }) => {
+				if (!cancelled) {
+					setSearchPreviewsEnabled(enabled);
+
+					if (!enabled)
+						setSearchResults([]);
+				}
+			}).catch(() => {});
 		};
 
 		refresh();
@@ -217,7 +233,8 @@ const usePlayer = () => {
 	const run = useCallback(
 		async (
 			call: () => Promise<PlayerActionResponse>,
-			adding = false
+			adding = false,
+			searchAction = false
 		) => {
 			const channelAtRequest = activeChannelRef.current;
 			const updatesAtRequest = playerUpdatesRef.current;
@@ -240,8 +257,12 @@ const usePlayer = () => {
 					setError("");
 				}
 			} catch (err) {
-				if (activeChannelRef.current === channelAtRequest)
+				if (activeChannelRef.current === channelAtRequest) {
 					setError(getErrorMessage(err));
+
+					if (searchAction)
+						setSearchError(getErrorMessage(err));
+				}
 			} finally {
 				setIsBusy(false);
 
@@ -251,6 +272,51 @@ const usePlayer = () => {
 		},
 		[refreshPlayer]
 	);
+
+	const clearSearch = () => {
+		searchRequestRef.current += 1;
+		setSearchResults([]);
+		setSearchError("");
+	};
+
+	const search = async (query: string) => {
+		const request = ++searchRequestRef.current;
+		const channelId = activeChannelRef.current;
+
+		setSearchResults([]);
+		setIsBusy(true);
+		setIsAdding(true);
+		setIsSearching(true);
+		setError("");
+		setSearchError("");
+
+		try {
+			const response = await callAction("searchMusic", { query });
+
+			if (request !== searchRequestRef.current || channelId !== activeChannelRef.current)
+				return false;
+
+			setSearchPreviewsEnabled(response.enabled);
+			setIsSearching(false);
+
+			if (response.enabled)
+				setSearchResults(response.results);
+			else
+				await run(() =>
+					callAction("playMusic", { query, source }), true, true);
+
+			return !response.enabled;
+		} catch (err) {
+			if (request === searchRequestRef.current && channelId === activeChannelRef.current)
+				setSearchError(getErrorMessage(err));
+		} finally {
+			setIsBusy(false);
+			setIsAdding(false);
+			setIsSearching(false);
+		}
+
+		return false;
+	};
 
 	const shownError
 		= player.streamActive || queueCleared
@@ -268,11 +334,22 @@ const usePlayer = () => {
 	return {
 		can,
 		elapsedSeconds,
-		error: shownError,
+		error: searchError || shownError,
 		isBusy,
 		isAdding,
+		isSearching,
 		isDisconnected: !currentVoiceChannelId,
 		availability,
+		search,
+		searchResults,
+		searchPreviewsEnabled,
+		clearSearch,
+		playSearchResult: (id: string) => {
+			clearSearch();
+
+			return run(() =>
+				callAction("playSearchResult", { id }), true, true);
+		},
 		play: (query: string) =>
 			run(() =>
 				callAction("playMusic", { query, source }), true),

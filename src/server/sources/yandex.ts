@@ -8,7 +8,7 @@ import {
 	createClient,
 	playlistByLink,
 	resolveAudioUrl,
-	searchTrack,
+	searchTracks,
 	trackByLink
 } from "../yandex";
 import type { MusicSource, PlaybackRuntime } from "./types";
@@ -43,13 +43,13 @@ const claimsYandex = (query: string): boolean => {
 const yandexSource: MusicSource = {
 	id: "yandex",
 	claim: claimsYandex,
-	resolve: async (query, runtime) => {
+	resolve: async (query, runtime, searchLimit = 1) => {
 		const { token, fetchImpl } = requireYandex(runtime);
 		const client = createClient(token, fetchImpl);
 		const parsed = classifyQuery(query);
 
 		if (parsed.kind === "search")
-			return { title: null, tracks: [await searchTrack(client, parsed.text)] };
+			return { title: null, tracks: await searchTracks(client, parsed.text, searchLimit) };
 
 		if (parsed.kind === "track")
 			return {
