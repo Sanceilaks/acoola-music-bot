@@ -1,12 +1,15 @@
 import { userError } from "../../i18n/text";
+import type { GlobalMetadataSource, MetadataSource } from "../../metadata";
 import { isIP } from "node:net";
 import {
   defaultStreamingMode,
+  defaultStreamingProxy,
   isStreamingMode,
   streamingModes,
   supportsStreamingMode,
   type MusicProviderId,
   type StreamMode,
+  type StreamerKind,
 } from "../../streaming";
 
 type ProxyRef = "inherit" | "direct" | string;
@@ -44,6 +47,9 @@ type StoredStreamer = {
   name: string;
   baseUrl: string;
   headers: StoredHeader[];
+  kind: StreamerKind;
+  proxy: ProxyRef;
+  trustYandex: boolean;
 };
 
 type StoredStreaming = {
@@ -57,11 +63,13 @@ type StoredProvider = {
   enabled: boolean;
   proxy: ProxyRef;
   artworkProxy: ArtworkProxyRef;
+  streamingProxy: ProxyRef;
   token: string;
   clientId: string;
   clientSecret: string;
   refreshToken: string;
   streaming: StoredStreaming[] | null;
+  metadataSource: MetadataSource;
 };
 
 type StoredConfig = {
@@ -70,7 +78,9 @@ type StoredConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalMetadataSource: GlobalMetadataSource;
   globalArtworkProxy: "disabled" | "direct" | string;
+  globalStreamingProxy: "direct" | string;
   ytDlpCookies: string;
   usque: StoredUsque;
   proxies: StoredProxy[];
@@ -96,6 +106,11 @@ type PublicStreamer = {
   name: string;
   baseUrl: string;
   headers: { name: string }[];
+  kind: StreamerKind;
+  proxy: ProxyRef;
+  metadataEffective: PublicEffective | null;
+  streamingEffective: PublicEffective;
+  trustYandex: boolean;
 };
 
 type PublicEffective =
@@ -120,10 +135,15 @@ type PublicProvider = {
   effective: PublicEffective;
   artworkProxy: ArtworkProxyRef;
   artworkEffective: PublicArtworkEffective;
+  streamingProxy: ProxyRef;
+  streamingEffective: PublicEffective;
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
   streaming: PublicStreaming[] | null;
+  metadataSource: MetadataSource;
+  streamingModes: StreamMode[];
+  defaultStreamingMode: StreamMode;
   defaultStreaming: boolean;
 };
 
@@ -131,11 +151,14 @@ type PublicConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalMetadataSource: GlobalMetadataSource;
   globalArtworkProxy: "disabled" | "direct" | string;
+  globalStreamingProxy: "direct" | string;
   ytDlpCookiesConfigured: boolean;
   usque: Omit<StoredUsque, "username" | "password"> & { authConfigured: boolean };
   globalEffective: PublicEffective;
   globalArtworkEffective: PublicArtworkEffective;
+  globalStreamingEffective: PublicEffective;
   proxies: PublicProxy[];
   streamers: PublicStreamer[];
   providers: PublicProvider[];
@@ -207,11 +230,13 @@ const emptyProvider = (): StoredProvider => ({
   enabled: true,
   proxy: "inherit",
   artworkProxy: "inherit",
+  streamingProxy: "inherit",
   token: "",
   clientId: "",
   clientSecret: "",
   refreshToken: "",
   streaming: null,
+  metadataSource: "inherit",
 });
 
 const defaultUsque = (): StoredUsque => ({
@@ -256,7 +281,9 @@ const defaultConfig = (): StoredConfig => ({
   bitrate: "128k",
   introEnabled: true,
   globalProxy: "direct",
+  globalMetadataSource: "provider",
   globalArtworkProxy: "disabled",
+  globalStreamingProxy: "direct",
   ytDlpCookies: "",
   usque: defaultUsque(),
   proxies: [],
@@ -288,6 +315,12 @@ const asArtworkProxyRef = (value: unknown, fallback: "inherit" | "disabled"): Ar
   return fallback;
 };
 
+const streamingProxyRef = (value: unknown, mode: StreamMode): ProxyRef => {
+  if (value === undefined || value === null || value === "") return defaultStreamingProxy(mode);
+  const ref = asProxyRef(value);
+  return ref === "inherit" ? mode === "ydls" ? "direct" : "inherit-service" : ref;
+};
+
 const normalizeStreaming = (
   value: unknown,
   provider: MusicProviderId,
@@ -305,12 +338,13 @@ const normalizeStreaming = (
       : null;
 
     if (!mode || typeof entry.id !== "string" || !entry.id.trim()) return [];
+    const proxy = entry.proxy ?? (legacyYandexMode ? mode === "ydls" ? "direct" : "inherit" : undefined);
 
     return [
       {
         id: entry.id.trim(),
         mode,
-        proxy: asProxyRef(entry.proxy),
+        proxy: streamingProxyRef(proxy, mode),
         streamerId:
           typeof entry.streamerId === "string" && entry.streamerId.trim()
             ? entry.streamerId.trim()
@@ -318,6 +352,20 @@ const normalizeStreaming = (
       },
     ];
   });
+};
+
+const normalizeMetadataSource = (value: unknown): MetadataSource => {
+  if (value === "inherit") return "inherit";
+  if (!Array.isArray(value)) return "provider";
+  const ids = [...new Set(value.filter((id): id is string => typeof id === "string")
+    .map((id) => id.trim()).filter(Boolean))];
+  return ids.length ? ids : "provider";
+};
+
+const migrateMetadataSource = (value: unknown): MetadataSource => {
+  if (value === undefined || value === "inherit") return "inherit";
+  const id = asString(value).trim();
+  return id ? [id] : "provider";
 };
 
 const normalizeProvider = (value: unknown, provider: MusicProviderId): StoredProvider => {
@@ -329,11 +377,15 @@ const normalizeProvider = (value: unknown, provider: MusicProviderId): StoredPro
     enabled: value.enabled !== false,
     proxy: asProxyRef(value.proxy),
     artworkProxy: asArtworkProxyRef(value.artworkProxy, "inherit"),
+    streamingProxy: asProxyRef(value.streamingProxy),
     token: asString(value.token),
     clientId: asString(value.clientId).trim(),
     clientSecret: asString(value.clientSecret),
     refreshToken: asString(value.refreshToken),
     streaming: normalizeStreaming(value.streaming, provider),
+    metadataSource: value.metadataSource !== undefined
+      ? normalizeMetadataSource(value.metadataSource)
+      : migrateMetadataSource(value.metadataStreamerId),
   };
 };
 
@@ -370,12 +422,18 @@ const normalizeConfig = (value: unknown): StoredConfig => {
             name: asString(entry.name).trim(),
             baseUrl: asString(entry.baseUrl).trim(),
             headers: readHeaders(entry),
+            kind: entry.kind === "volna" ? "volna" as const : "ydls" as const,
+            proxy: asProxyRef(entry.proxy ?? "direct"),
+            trustYandex: entry.kind === "volna" && entry.trustYandex === true,
           },
         ];
       })
     : [];
 
   const providers = isRecord(value.providers) ? value.providers : {};
+
+  const globalMetadataSource = value.globalMetadataSource === undefined
+    ? migrateMetadataSource(value.globalMetadataStreamerId) : normalizeMetadataSource(value.globalMetadataSource);
 
   const migrated: StoredConfig = {
     version: 1,
@@ -384,6 +442,7 @@ const normalizeConfig = (value: unknown): StoredConfig => {
       ? asString(value.bitrate).trim().toLowerCase()
       : "128k",
     introEnabled: value.introEnabled !== false,
+    globalMetadataSource: globalMetadataSource === "inherit" ? "provider" : globalMetadataSource,
     globalProxy:
       value.globalProxy === "direct" || typeof value.globalProxy === "string"
         ? value.globalProxy === "direct"
@@ -393,6 +452,8 @@ const normalizeConfig = (value: unknown): StoredConfig => {
     globalArtworkProxy: value.globalArtworkProxy === "inherit"
       ? "disabled"
       : asArtworkProxyRef(value.globalArtworkProxy, "disabled"),
+    globalStreamingProxy: typeof value.globalStreamingProxy === "string" && value.globalStreamingProxy !== "inherit"
+      ? value.globalStreamingProxy.trim() || "direct" : "direct",
     ytDlpCookies: asString(value.ytDlpCookies),
     usque: {
       ...usque,
@@ -409,9 +470,9 @@ const normalizeConfig = (value: unknown): StoredConfig => {
   };
 
   const yandex = migrated.providers.yandex;
-  if (yandex.streaming?.some((entry) => entry.mode !== "raw-link")) {
+  if (yandex.streaming?.some((entry) => entry.mode === "ydls" || entry.mode === "yt-dlp")) {
     yandex.streaming = yandex.streaming.map((entry) => (
-      entry.mode === "raw-link" ? entry : {
+      entry.mode === "raw-link" || entry.mode === "volna" ? entry : {
         id: entry.id,
         mode: "raw-link" as const,
         proxy: entry.proxy,
@@ -556,6 +617,12 @@ const resolveChain = (config: StoredConfig, ref: ProxyRef, fallback: EffectivePr
 const resolveMetadataProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy =>
   requireJsProxy(resolveChain(config, config.providers[provider].proxy, resolveGlobal(config)));
 
+const resolveMetadataStreamerIds = (config: StoredConfig, provider: MusicProviderId): string[] => {
+  const selected = config.providers[provider].metadataSource;
+  const effective = selected === "inherit" ? config.globalMetadataSource : selected;
+  return Array.isArray(effective) ? effective : [];
+};
+
 const resolveArtworkProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy | null => {
   const selected = config.providers[provider].artworkProxy;
   const ref = selected === "inherit" ? config.globalArtworkProxy : selected;
@@ -573,39 +640,66 @@ const resolveGlobalArtworkProxy = (config: StoredConfig): EffectiveProxy | null 
   return requireJsProxy(namedProxy(config, config.globalArtworkProxy));
 };
 
-const resolveYtdlpProxy = (
+const resolveGlobalStreamingProxy = (config: StoredConfig): EffectiveProxy =>
+  config.globalStreamingProxy === "direct" ? { kind: "direct" } : namedProxy(config, config.globalStreamingProxy);
+
+const resolveStreamingProxy = (config: StoredConfig, provider: MusicProviderId): EffectiveProxy =>
+  resolveChain(config, config.providers[provider].streamingProxy, resolveGlobalStreamingProxy(config));
+
+const resolveInstanceProxy = (
+  config: StoredConfig,
+  streamer: StoredStreamer,
+  purpose: "metadata" | "streaming",
+): EffectiveProxy => {
+  if (streamer.proxy === "direct") return { kind: "direct" };
+  if (streamer.proxy === "inherit") {
+    return requireJsProxy(purpose === "metadata" ? resolveGlobal(config) : resolveGlobalStreamingProxy(config));
+  }
+  return requireJsProxy(namedProxy(config, streamer.proxy));
+};
+
+const resolveStreamingEntryProxy = (
   config: StoredConfig,
   provider: MusicProviderId,
   entry: StoredStreaming,
 ): EffectiveProxy => {
-  if (entry.proxy === "inherit") return resolveMetadataProxy(config, provider);
-  if (entry.proxy === "direct") return { kind: "direct" };
+  const ref = streamingProxyRef(entry.proxy, entry.mode);
+  if (ref === "inherit-service") return resolveStreamingProxy(config, provider);
+  if (ref === "inherit-global") return resolveGlobalStreamingProxy(config);
+  if (ref === "inherit-instance") {
+    if (entry.mode !== "volna" && entry.mode !== "ydls") throw userError("admin.proxyInheritance");
+    return resolveInstanceProxy(config, findStreamer(config, entry.streamerId, entry.mode), "streaming");
+  }
+  if (ref === "direct") return { kind: "direct" };
 
-  return namedProxy(config, entry.proxy);
+  return namedProxy(config, ref);
 };
 
-const resolveYdlsProxy = (config: StoredConfig, entry: StoredStreaming): EffectiveProxy => {
-  if (entry.proxy === "inherit" || entry.proxy === "direct") return { kind: "direct" };
+const findStreamer = (config: StoredConfig, id: string | null, kind: StreamerKind): StoredStreamer => {
+  const streamer = config.streamers.find((item) => item.id === id && item.kind === kind);
 
-  return requireJsProxy(namedProxy(config, entry.proxy));
+  if (!streamer) throw userError("admin.streamerMissing");
+
+  return streamer;
 };
 
-const resolveRawProxy = (
-  config: StoredConfig,
-  provider: MusicProviderId,
-  entry: StoredStreaming,
-): EffectiveProxy => requireJsProxy(resolveYtdlpProxy(config, provider, entry));
+const assertVolnaTrust = (streamer: StoredStreamer, proxy: EffectiveProxy): void => {
+  const url = assertStreamerUrl(streamer.baseUrl);
+  const local = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+
+  if (!streamer.trustYandex || (url.protocol !== "https:" && !(local && proxy.kind === "direct"))) {
+    throw userError("admin.volnaTrustRequired");
+  }
+};
 
 const resolveEntryProxy = (
   config: StoredConfig,
   provider: MusicProviderId,
   entry: StoredStreaming,
-): EffectiveProxy =>
-  entry.mode === "raw-link"
-    ? resolveRawProxy(config, provider, entry)
-    : entry.mode === "ydls"
-      ? resolveYdlsProxy(config, entry)
-      : resolveYtdlpProxy(config, provider, entry);
+): EffectiveProxy => {
+  const proxy = resolveStreamingEntryProxy(config, provider, entry);
+  return entry.mode === "yt-dlp" ? proxy : requireJsProxy(proxy);
+};
 
 const toPublicEffective = (proxy: EffectiveProxy): PublicEffective =>
   proxy.kind === "direct" ? { kind: "direct" } : { kind: "proxy", id: proxy.id, name: proxy.name };
@@ -615,7 +709,7 @@ const toPublicArtworkEffective = (proxy: EffectiveProxy | null): PublicArtworkEf
 
 const defaultStreaming = (provider: MusicProviderId): StoredStreaming[] => {
   const mode = defaultStreamingMode(provider);
-  const proxy = mode === "ydls" ? "direct" : "inherit";
+  const proxy = defaultStreamingProxy(mode);
 
   return [{ id: `default-${mode}`, mode, proxy, streamerId: null }];
 };
@@ -625,11 +719,15 @@ const streamingEntries = (config: StoredConfig, provider: MusicProviderId): Stor
 
 const usesDefaultStreaming = (provider: StoredProvider): boolean => provider.streaming === null;
 
-const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boolean => {
+const providerAvailable = (
+  id: MusicProviderId,
+  provider: StoredProvider,
+  metadataSources: string[] = Array.isArray(provider.metadataSource) ? provider.metadataSource : [],
+): boolean => {
   if (!provider.enabled) return false;
   if (id === "yandex") return provider.token.trim().length > 0;
   if (id === "spotify") {
-    return provider.clientId.trim().length > 0 && provider.clientSecret.trim().length > 0;
+    return metadataSources.length > 0 || (provider.clientId.trim().length > 0 && provider.clientSecret.trim().length > 0);
   }
 
   return true;
@@ -639,7 +737,9 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
   bitrate: config.bitrate,
   introEnabled: config.introEnabled,
   globalProxy: config.globalProxy,
+  globalMetadataSource: config.globalMetadataSource,
   globalArtworkProxy: config.globalArtworkProxy,
+  globalStreamingProxy: config.globalStreamingProxy,
   ytDlpCookiesConfigured: config.ytDlpCookies.length > 0,
   usque: {
     enabled: config.usque.enabled,
@@ -655,6 +755,7 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
   },
   globalEffective: toPublicEffective(resolveGlobal(config)),
   globalArtworkEffective: toPublicArtworkEffective(resolveGlobalArtworkProxy(config)),
+  globalStreamingEffective: toPublicEffective(resolveGlobalStreamingProxy(config)),
   proxies: config.proxies.map((proxy) => ({
     id: proxy.id,
     name: proxy.name,
@@ -665,6 +766,11 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
     id: streamer.id,
     name: streamer.name,
     baseUrl: streamer.baseUrl,
+    kind: streamer.kind,
+    proxy: streamer.proxy,
+    metadataEffective: streamer.kind === "volna" ? toPublicEffective(resolveInstanceProxy(config, streamer, "metadata")) : null,
+    streamingEffective: toPublicEffective(resolveInstanceProxy(config, streamer, "streaming")),
+    trustYandex: streamer.trustYandex,
     headers: streamer.headers.map((header) => ({ name: header.name })),
   })),
   providers: PROVIDER_IDS.map((id) => {
@@ -674,11 +780,13 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
     return {
       id,
       enabled: provider.enabled,
-      available: providerAvailable(id, provider),
+      available: providerAvailable(id, provider, resolveMetadataStreamerIds(config, id)),
       proxy: provider.proxy,
       effective: toPublicEffective(resolveMetadataProxy(config, id)),
       artworkProxy: provider.artworkProxy,
       artworkEffective: toPublicArtworkEffective(resolveArtworkProxy(config, id)),
+      streamingProxy: provider.streamingProxy,
+      streamingEffective: toPublicEffective(resolveStreamingProxy(config, id)),
       secretConfigured:
         id === "yandex"
           ? provider.token.trim().length > 0
@@ -687,6 +795,7 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
             : false,
       refreshConfigured: id === "spotify" && provider.refreshToken.trim().length > 0,
       clientId: id === "spotify" ? provider.clientId : "",
+      metadataSource: provider.metadataSource,
       streaming: usesDefaultStreaming(provider)
         ? null
         : entries.map((entry) => ({
@@ -704,29 +813,30 @@ const publicConfig = (config: StoredConfig): PublicConfig => ({
 });
 
 const availability = (config: StoredConfig): Record<MusicProviderId, boolean> => ({
-  youtube: providerAvailable("youtube", config.providers.youtube),
-  spotify: providerAvailable("spotify", config.providers.spotify),
-  soundcloud: providerAvailable("soundcloud", config.providers.soundcloud),
-  yandex: providerAvailable("yandex", config.providers.yandex),
+  youtube: providerAvailable("youtube", config.providers.youtube, resolveMetadataStreamerIds(config, "youtube")),
+  spotify: providerAvailable("spotify", config.providers.spotify, resolveMetadataStreamerIds(config, "spotify")),
+  soundcloud: providerAvailable("soundcloud", config.providers.soundcloud, resolveMetadataStreamerIds(config, "soundcloud")),
+  yandex: providerAvailable("yandex", config.providers.yandex, resolveMetadataStreamerIds(config, "yandex")),
 });
 
 const proxyReferencedBy = (config: StoredConfig, id: string): boolean => {
-  if (config.globalProxy === id || config.globalArtworkProxy === id) return true;
+  if (config.globalProxy === id || config.globalArtworkProxy === id || config.globalStreamingProxy === id) return true;
+  if (config.streamers.some((streamer) => streamer.proxy === id)) return true;
 
   return PROVIDER_IDS.some((providerId) => {
     const provider = config.providers[providerId];
 
-    if (provider.proxy === id || provider.artworkProxy === id) return true;
+    if (provider.proxy === id || provider.artworkProxy === id || provider.streamingProxy === id) return true;
 
     return (provider.streaming ?? []).some((entry) => entry.proxy === id);
   });
 };
 
 const streamerReferencedBy = (config: StoredConfig, id: string): boolean =>
+  (Array.isArray(config.globalMetadataSource) && config.globalMetadataSource.includes(id)) ||
   PROVIDER_IDS.some((providerId) =>
-    (config.providers[providerId].streaming ?? []).some(
-      (entry) => entry.mode === "ydls" && entry.streamerId === id,
-    ),
+    (Array.isArray(config.providers[providerId].metadataSource) && config.providers[providerId].metadataSource.includes(id)) ||
+    (config.providers[providerId].streaming ?? []).some((entry) => entry.streamerId === id),
   );
 
 const assertProxyDeletable = (config: StoredConfig, id: string): void => {
@@ -752,13 +862,32 @@ const assertSelectable = (config: StoredConfig, id: string, transport: "js" | "a
 };
 
 const assertProxyRefs = (config: StoredConfig): void => {
+  if (Array.isArray(config.globalMetadataSource)) {
+    for (const id of config.globalMetadataSource) findStreamer(config, id, "volna");
+  }
   if (config.globalProxy !== "direct") assertSelectable(config, config.globalProxy, "js");
+  if (config.globalStreamingProxy !== "direct") assertSelectable(config, config.globalStreamingProxy, "any");
   if (config.globalArtworkProxy !== "disabled" && config.globalArtworkProxy !== "direct") {
     assertSelectable(config, config.globalArtworkProxy, "js");
   }
 
+  for (const streamer of config.streamers) {
+    resolveInstanceProxy(config, streamer, "streaming");
+    if (streamer.kind === "volna") {
+      resolveInstanceProxy(config, streamer, "metadata");
+      if (streamer.trustYandex) assertVolnaTrust(streamer, { kind: "direct" });
+    }
+  }
+
   for (const providerId of PROVIDER_IDS) {
     const provider = config.providers[providerId];
+
+    for (const id of resolveMetadataStreamerIds(config, providerId)) {
+      const streamer = findStreamer(config, id, "volna");
+      if (providerId === "yandex" && (provider.metadataSource !== "inherit" || (provider.enabled && provider.token.trim()))) {
+        assertVolnaTrust(streamer, resolveInstanceProxy(config, streamer, "metadata"));
+      }
+    }
 
     if (provider.proxy !== "inherit" && provider.proxy !== "direct") {
       assertSelectable(config, provider.proxy, "js");
@@ -767,17 +896,22 @@ const assertProxyRefs = (config: StoredConfig): void => {
       assertSelectable(config, provider.artworkProxy, "js");
     }
 
-    for (const entry of provider.streaming ?? []) {
+    if (provider.streamingProxy !== "inherit" && provider.streamingProxy !== "direct") {
+      assertSelectable(config, provider.streamingProxy, "any");
+    }
+
+    for (const entry of streamingEntries(config, providerId)) {
       if (!supportsStreamingMode(providerId, entry.mode)) throw userError("admin.modeUnsupported");
 
-      if (entry.proxy !== "inherit" && entry.proxy !== "direct") {
+      const ref = streamingProxyRef(entry.proxy, entry.mode);
+      if (!["inherit-instance", "inherit-service", "inherit-global", "direct"].includes(ref)) {
         assertSelectable(config, entry.proxy, entry.mode === "yt-dlp" ? "any" : "js");
       }
+      resolveEntryProxy(config, providerId, entry);
 
-      if (entry.mode === "ydls") {
-        if (!entry.streamerId || !config.streamers.some((streamer) => streamer.id === entry.streamerId)) {
-          throw userError("admin.streamerMissing");
-        }
+      if (entry.mode === "ydls" || entry.mode === "volna") {
+        const streamer = findStreamer(config, entry.streamerId, entry.mode);
+        if (providerId === "yandex") assertVolnaTrust(streamer, resolveEntryProxy(config, providerId, entry));
       }
     }
   }
@@ -920,6 +1054,9 @@ type StreamerInput = {
   name: string;
   baseUrl: string;
   headers?: HeaderInput[];
+  kind?: StreamerKind;
+  proxy?: ProxyRef;
+  trustYandex?: boolean;
 };
 
 const mergeHeaders = (existing: StoredHeader[], input: HeaderInput[] | undefined): StoredHeader[] => {
@@ -969,16 +1106,33 @@ const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfi
 
   if (input.id && !existing) throw userError("admin.streamerMissing");
 
+  const kind = existing?.kind ?? (input.kind === "volna" ? "volna" : "ydls");
+
+  if (kind === "volna") {
+    if (url.search || url.hash) throw userError("admin.volnaUrl");
+    if (existing && new URL(existing.baseUrl).origin !== url.origin) {
+      throw userError("admin.volnaOrigin");
+    }
+  }
+
   const stored: StoredStreamer = {
+    kind,
+    proxy: input.proxy === undefined ? existing?.proxy ?? "direct" : asProxyRef(input.proxy),
+    trustYandex: kind === "volna" && (input.trustYandex ?? existing?.trustYandex ?? false),
     id: existing?.id ?? newId(),
     name,
     baseUrl: publicUrl(url.toString()),
     headers: mergeHeaders(existing?.headers ?? [], input.headers),
   };
+  if (kind === "volna" && stored.headers.some((header) => headerKey(header.name) === "x-yandex-music-token")) {
+    throw userError("admin.volnaTokenHeader");
+  }
 
   next.streamers = existing
     ? next.streamers.map((streamer) => (streamer.id === stored.id ? stored : streamer))
     : [...next.streamers, stored];
+
+  assertProxyRefs(next);
 
   return next;
 };
@@ -1016,6 +1170,7 @@ type ProviderInput = {
   enabled: boolean;
   proxy: ProxyRef;
   artworkProxy?: ArtworkProxyRef;
+  streamingProxy?: ProxyRef;
   token?: string;
   clearToken?: boolean;
   clientId?: string;
@@ -1024,6 +1179,7 @@ type ProviderInput = {
   refreshToken?: string;
   clearRefreshToken?: boolean;
   streaming?: StreamingInput[] | null;
+  metadataSource?: MetadataSource;
 };
 
 const saveGeneral = (
@@ -1032,7 +1188,9 @@ const saveGeneral = (
     bitrate: string;
     introEnabled?: boolean;
     globalProxy: "direct" | string;
+    globalMetadataSource?: GlobalMetadataSource;
     globalArtworkProxy?: "disabled" | "direct" | string;
+    globalStreamingProxy?: "direct" | string;
     ytDlpCookies?: string;
     clearYtDlpCookies?: boolean;
   },
@@ -1042,7 +1200,12 @@ const saveGeneral = (
   next.bitrate = assertBitrate(input.bitrate);
   if (input.introEnabled !== undefined) next.introEnabled = input.introEnabled;
   next.globalProxy = input.globalProxy;
+  if (input.globalMetadataSource !== undefined) {
+    const source = normalizeMetadataSource(input.globalMetadataSource);
+    next.globalMetadataSource = source === "inherit" ? "provider" : source;
+  }
   if (input.globalArtworkProxy !== undefined) next.globalArtworkProxy = input.globalArtworkProxy;
+  if (input.globalStreamingProxy !== undefined) next.globalStreamingProxy = input.globalStreamingProxy;
   if (input.clearYtDlpCookies) next.ytDlpCookies = "";
   else if (input.ytDlpCookies?.trim()) {
     const cookies = input.ytDlpCookies.replace(/\r\n/g, "\n");
@@ -1061,8 +1224,10 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
   const current = next.providers[input.id];
 
   current.enabled = input.enabled;
+  if (input.metadataSource !== undefined) current.metadataSource = normalizeMetadataSource(input.metadataSource);
   current.proxy = input.proxy;
   if (input.artworkProxy !== undefined) current.artworkProxy = input.artworkProxy;
+  if (input.streamingProxy !== undefined) current.streamingProxy = asProxyRef(input.streamingProxy);
 
   if (input.id === "yandex") {
     current.token = keepSecret(input.token, input.clearToken, current.token);
@@ -1086,8 +1251,8 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
           return {
             id: entry.id?.trim() || newId(),
             mode: entry.mode,
-            proxy: entry.mode === "ydls" && entry.proxy === "inherit" ? "direct" : asProxyRef(entry.proxy),
-            streamerId: entry.mode === "ydls" ? entry.streamerId?.trim() || null : null,
+            proxy: streamingProxyRef(entry.proxy, entry.mode),
+            streamerId: entry.mode === "ydls" || entry.mode === "volna" ? entry.streamerId?.trim() || null : null,
           };
         });
 
@@ -1105,7 +1270,7 @@ type StreamingPlan = {
   mode: StreamMode;
   proxy: EffectiveProxy;
   mediaUrl: string;
-  streamer: { baseUrl: string; headers: StoredHeader[] } | null;
+  streamer: StoredStreamer | null;
 };
 
 const plansFor = (
@@ -1118,16 +1283,9 @@ const plansFor = (
     mode: entry.mode,
     proxy: resolveEntryProxy(config, provider, entry),
     mediaUrl,
-    streamer:
-      entry.mode === "ydls"
-        ? (() => {
-            const streamer = config.streamers.find((item) => item.id === entry.streamerId);
-
-            if (!streamer) throw userError("admin.streamerMissing");
-
-            return { baseUrl: streamer.baseUrl, headers: streamer.headers };
-          })()
-        : null,
+    streamer: entry.mode === "ydls" || entry.mode === "volna"
+      ? findStreamer(config, entry.streamerId, entry.mode)
+      : null,
   }));
 
 export type {
@@ -1151,6 +1309,8 @@ export type {
 };
 export {
   applyLegacy,
+  assertVolnaTrust,
+  findStreamer,
   addWarpProxy,
   availability,
   defaultConfig,
@@ -1167,9 +1327,11 @@ export {
   resolveEntryProxy,
   resolveGlobal,
   resolveMetadataProxy,
+  resolveStreamingProxy,
+  resolveGlobalStreamingProxy,
+  resolveMetadataStreamerIds,
   resolveArtworkProxy,
-  resolveYdlsProxy,
-  resolveYtdlpProxy,
+  resolveInstanceProxy,
   saveGeneral,
   saveProvider,
   saveUsque,

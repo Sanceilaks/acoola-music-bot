@@ -127,15 +127,16 @@ const failureLines = (error: unknown, provider: MusicProviderId): UserText[] => 
 const routeLine = (proxy: EffectiveProxy): UserText =>
   proxy.kind === "direct" ? text("diag.viaDirect") : text("diag.viaProxy", { name: proxy.name });
 
-const entryLine = (config: StoredConfig, provider: MusicProviderId, plan: StreamingPlan): UserText => {
-  const saved = config.providers[provider].streaming?.find((entry) => entry.id === plan.id) ?? null;
-  const streamer = saved?.streamerId
-    ? config.streamers.find((item) => item.id === saved.streamerId)
-    : null;
+const entryLine = (plan: StreamingPlan): UserText => {
   const proxy = plan.proxy.kind === "proxy" ? plan.proxy.name : null;
 
+  if (plan.mode === "volna") {
+    const name = plan.streamer?.name || "Volna";
+    return proxy ? text("diag.entryVolnaProxy", { name, proxy }) : text("diag.entryVolnaDirect", { name });
+  }
+
   if (plan.mode === "ydls") {
-    const name = streamer?.name || "YDLS";
+    const name = plan.streamer?.name || "YDLS";
 
     return proxy
       ? text("diag.entryYdlsProxy", { name, proxy })
@@ -381,7 +382,7 @@ const streamStep = async (
   }
 
   const plans = plansFor(config, provider, playable.mediaUrl ?? "");
-  const described = plans.map((plan) => entryLine(config, provider, plan));
+  const described = plans.map(entryLine);
 
   if (plans.length === 0) {
     return { ok: false, title: text("diag.step.stream"), lines: [text("stream.none")] };
@@ -451,6 +452,8 @@ const runDiagnosticStep = async (
 
   if (step === "api" || step === "match") {
     const routeProvider: MusicProviderId = step === "match" ? "youtube" : provider;
+    const keepSpotifyTrack = step === "match" && !!cursor.trackId &&
+      config.providers.spotify.streaming?.some((entry) => entry.mode === "volna");
 
     try {
       const found =
@@ -465,7 +468,7 @@ const runDiagnosticStep = async (
 
       return finish(
         { ok: outcome.ok, title: text(STEP_TITLE[step]), lines: outcome.lines },
-        outcome.ok ? found : null,
+        keepSpotifyTrack ? { ...found, ...cursor } : outcome.ok ? found : null,
       );
     } catch (error) {
       return finish(failedStep(step, error, routeProvider));

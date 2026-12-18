@@ -18,8 +18,9 @@ import {
 } from "./config/model";
 import { getConfig, updateConfig } from "./config/runtime";
 import type { TMusicContext } from "./context";
-import { exitIpCheck, streamerCheck } from "./admin/checks";
+import { exitIpCheck } from "./admin/checks";
 import { runDiagnosticStep } from "./admin/diagnose";
+import { checkStreamerConnection } from "./admin/streamer-checks";
 import { proxiedFetch } from "./net/fetch";
 import { artworkUrlForTrack } from "./artwork";
 import { getChannelIds, getExistingState, getPlayerStateSnapshot } from "./player-state";
@@ -208,7 +209,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
   ctx.actions.register({
     name: "saveStreamer",
-    description: "Creates or updates a YDLS server",
+    description: "Creates or updates a streaming server",
     requires: Permission.MANAGE_PLUGINS,
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);
@@ -219,7 +220,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
   ctx.actions.register({
     name: "deleteStreamer",
-    description: "Deletes a YDLS server that nothing references",
+    description: "Deletes a streaming server that nothing references",
     requires: Permission.MANAGE_PLUGINS,
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);
@@ -232,20 +233,15 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
   ctx.actions.register({
     name: "testStreamer",
-    description: "Checks that a YDLS base URL answers",
+    description: "Checks that a streaming server answers",
     requires: Permission.MANAGE_PLUGINS,
     executes: async (invoker, payload) => {
       await asAdmin(ctx, invoker.userId);
 
       const streamer = getConfig().streamers.find((item) => item.id === payload.id);
 
-      if (!streamer) return { ok: false, message: text("admin.streamerMissing") };
-
-      return streamerCheck(
-        (input, init) => proxiedFetch({ kind: "direct" }, input, init),
-        streamer.baseUrl,
-        streamer.headers,
-      );
+      if (!streamer) return { ok: false, message: text("admin.streamerMissing"), checks: [] };
+      return checkStreamerConnection(getConfig(), streamer);
     },
   });
 

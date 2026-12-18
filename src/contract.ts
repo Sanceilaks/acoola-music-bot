@@ -1,4 +1,5 @@
-import type { MusicProviderId, StreamMode } from "./streaming";
+import type { MusicProviderId, StreamMode, StreamerKind } from "./streaming";
+import type { GlobalMetadataSource, MetadataSource } from "./metadata";
 
 type MusicSourceId = MusicProviderId;
 
@@ -35,6 +36,7 @@ type PlayerStateSnapshot = {
   pausedAtEpochMs: number | null;
   playbackStartedAtEpochMs: number | null;
   currentTrackDurationSeconds: number | null;
+  currentSeekable: boolean;
   queue: PlayerQueueEntry[];
   playbackError: UserText | null;
 };
@@ -51,6 +53,17 @@ type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
 type PublicEffective =
   | { kind: "direct" }
   | { kind: "proxy"; id: string; name: string };
+
+type StreamerCheckResult = {
+  ok: boolean;
+  message: UserText;
+  checks: {
+    route: "metadata" | "streaming" | "both";
+    proxy: PublicEffective;
+    ok: boolean;
+    message: UserText;
+  }[];
+};
 
 type PublicArtworkEffective = PublicEffective | { kind: "disabled" };
 
@@ -70,9 +83,12 @@ type PublicProvider = {
   effective: PublicEffective;
   artworkProxy: ArtworkProxyRef;
   artworkEffective: PublicArtworkEffective;
+  streamingProxy: ProxyRef;
+  streamingEffective: PublicEffective;
   secretConfigured: boolean;
   refreshConfigured: boolean;
   clientId: string;
+  metadataSource: MetadataSource;
   streamingModes: StreamMode[];
   defaultStreamingMode: StreamMode;
   streaming: PublicStreaming[] | null;
@@ -83,7 +99,9 @@ type PublicConfig = {
   bitrate: string;
   introEnabled: boolean;
   globalProxy: "direct" | string;
+  globalMetadataSource: GlobalMetadataSource;
   globalArtworkProxy: "disabled" | "direct" | string;
+  globalStreamingProxy: "direct" | string;
   ytDlpCookiesConfigured: boolean;
   usque: {
     enabled: boolean;
@@ -99,6 +117,7 @@ type PublicConfig = {
   };
   globalEffective: PublicEffective;
   globalArtworkEffective: PublicArtworkEffective;
+  globalStreamingEffective: PublicEffective;
   proxies: {
     id: string;
     name: string;
@@ -110,6 +129,11 @@ type PublicConfig = {
     name: string;
     baseUrl: string;
     headers: { name: string }[];
+    kind: StreamerKind;
+    proxy: ProxyRef;
+    metadataEffective: PublicEffective | null;
+    streamingEffective: PublicEffective;
+    trustYandex: boolean;
   }[];
   providers: PublicProvider[];
 };
@@ -162,7 +186,9 @@ type TSharkord = {
         bitrate: string;
         introEnabled?: boolean;
         globalProxy: "direct" | string;
+        globalMetadataSource?: GlobalMetadataSource;
         globalArtworkProxy?: "disabled" | "direct" | string;
+        globalStreamingProxy?: "direct" | string;
         ytDlpCookies?: string;
         clearYtDlpCookies?: boolean;
       };
@@ -193,6 +219,9 @@ type TSharkord = {
         name: string;
         baseUrl: string;
         headers?: { name: string; value?: string; clear?: boolean }[];
+        kind?: StreamerKind;
+        proxy?: ProxyRef;
+        trustYandex?: boolean;
       };
       response: AdminResult;
     };
@@ -202,7 +231,7 @@ type TSharkord = {
     };
     testStreamer: {
       payload: { id: string };
-      response: { ok: boolean; message: UserText };
+      response: StreamerCheckResult;
     };
     runDiagnostic: {
       payload: {
@@ -223,6 +252,7 @@ type TSharkord = {
         enabled: boolean;
         proxy: ProxyRef;
         artworkProxy?: ArtworkProxyRef;
+        streamingProxy?: ProxyRef;
         token?: string;
         clearToken?: boolean;
         clientId?: string;
@@ -230,6 +260,7 @@ type TSharkord = {
         clearClientSecret?: boolean;
         refreshToken?: string;
         clearRefreshToken?: boolean;
+        metadataSource?: MetadataSource;
         streaming?: {
           id?: string;
           mode: StreamMode;
@@ -297,6 +328,7 @@ export type {
   ProviderAvailability,
   PublicConfig,
   PublicProvider,
+  StreamerCheckResult,
   TSharkord,
   UsqueStatus,
   UserText,

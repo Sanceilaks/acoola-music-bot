@@ -9,8 +9,7 @@ import {
   requireAdmin,
   resolveArtworkProxy,
   resolveMetadataProxy,
-  resolveYdlsProxy,
-  resolveYtdlpProxy,
+  resolveEntryProxy,
   saveGeneral,
   saveProvider,
   upsertProxy,
@@ -31,6 +30,7 @@ const withProxies = (): StoredConfig => {
 
   config.proxies = [proxy("a", "A"), proxy("b", "B")];
   config.globalProxy = "a";
+  config.globalStreamingProxy = "a";
 
   return config;
 };
@@ -93,36 +93,36 @@ describe("proxy inheritance", () => {
     expect(saveGeneral(retained, { bitrate: "128k", globalProxy: "direct", clearYtDlpCookies: true }).ytDlpCookies).toBe("");
     expect(() => saveGeneral(first, { bitrate: "128k", globalProxy: "direct", ytDlpCookies: "bad" })).toThrow(/admin\.invalidYtDlpCookies/);
   });
-  test("uses the global proxy when the provider and yt-dlp inherit", () => {
+  test("uses the global streaming proxy when the provider and yt-dlp inherit", () => {
     const config = withProxies();
 
     config.providers.youtube.streaming = [entry("yt-dlp", "inherit")];
 
-    const resolved = resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!);
+    const resolved = resolveEntryProxy(config, "youtube", config.providers.youtube.streaming[0]!);
 
     expect(resolved.kind).toBe("proxy");
     if (resolved.kind === "proxy") expect(resolved.name).toBe("A");
   });
 
-  test("provider proxy overrides the global proxy", () => {
+  test("provider streaming proxy overrides the global streaming proxy", () => {
     const config = withProxies();
 
-    config.providers.youtube.proxy = "b";
+    config.providers.youtube.streamingProxy = "b";
     config.providers.youtube.streaming = [entry("yt-dlp", "inherit")];
 
-    const resolved = resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!);
+    const resolved = resolveEntryProxy(config, "youtube", config.providers.youtube.streaming[0]!);
 
     expect(resolved.kind).toBe("proxy");
     if (resolved.kind === "proxy") expect(resolved.name).toBe("B");
   });
 
-  test("a streaming proxy overrides the provider proxy", () => {
+  test("an entry proxy overrides the provider streaming proxy", () => {
     const config = withProxies();
 
-    config.providers.youtube.proxy = "b";
+    config.providers.youtube.streamingProxy = "b";
     config.providers.youtube.streaming = [entry("yt-dlp", "a")];
 
-    const resolved = resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!);
+    const resolved = resolveEntryProxy(config, "youtube", config.providers.youtube.streaming[0]!);
 
     expect(resolved.kind).toBe("proxy");
     if (resolved.kind === "proxy") expect(resolved.id).toBe("a");
@@ -131,10 +131,10 @@ describe("proxy inheritance", () => {
   test("explicit direct overrides inheritance", () => {
     const config = withProxies();
 
-    config.providers.youtube.proxy = "b";
+    config.providers.youtube.streamingProxy = "b";
     config.providers.youtube.streaming = [entry("yt-dlp", "direct")];
 
-    expect(resolveYtdlpProxy(config, "youtube", config.providers.youtube.streaming[0]!).kind).toBe("direct");
+    expect(resolveEntryProxy(config, "youtube", config.providers.youtube.streaming[0]!).kind).toBe("direct");
   });
 
   test("Raw link inherits dynamically and explicit choices override it", () => {
@@ -144,35 +144,35 @@ describe("proxy inheritance", () => {
     expect(plansFor(loaded, "yandex", "")[0]?.proxy).toMatchObject({ kind: "proxy", id: "a" });
 
     const saved = saveProvider(loaded, {
-      id: "yandex", enabled: true, proxy: "b",
+      id: "yandex", enabled: true, proxy: "b", streamingProxy: "b",
       streaming: [
         { mode: "raw-link", proxy: "inherit" },
         { mode: "raw-link", proxy: "direct" },
         { mode: "raw-link", proxy: "a" },
       ],
     });
-    expect(saved.providers.yandex.streaming?.map((item) => item.proxy)).toEqual(["inherit", "direct", "a"]);
+    expect(saved.providers.yandex.streaming?.map((item) => item.proxy)).toEqual(["inherit-service", "direct", "a"]);
     expect(plansFor(saved, "yandex", "").map((plan) => plan.proxy.kind === "proxy" ? plan.proxy.id : "direct"))
       .toEqual(["b", "direct", "a"]);
 
-    saved.providers.yandex.proxy = "inherit";
+    saved.providers.yandex.streamingProxy = "inherit";
     expect(plansFor(saved, "yandex", "")[0]?.proxy).toMatchObject({ kind: "proxy", id: "a" });
-    saved.globalProxy = "direct";
+    saved.globalStreamingProxy = "direct";
     expect(plansFor(saved, "yandex", "")[0]?.proxy).toEqual({ kind: "direct" });
   });
 
-  test("YDLS does not inherit the provider or global proxy", () => {
+  test("legacy YDLS inheritance remains direct and named entry proxies still override it", () => {
     const config = withProxies();
 
     config.providers.youtube.proxy = "b";
-    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/prefix", headers: [] }];
+    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/prefix", headers: [], kind: "ydls", proxy: "direct", trustYandex: false }];
     config.providers.youtube.streaming = [entry("ydls", "inherit", "s")];
 
-    expect(resolveYdlsProxy(config, config.providers.youtube.streaming[0]!).kind).toBe("direct");
+    expect(resolveEntryProxy(config, "youtube", config.providers.youtube.streaming[0]!).kind).toBe("direct");
 
     config.providers.youtube.streaming = [entry("ydls", "a", "s")];
 
-    const resolved = resolveYdlsProxy(config, config.providers.youtube.streaming[0]!);
+    const resolved = resolveEntryProxy(config, "youtube", config.providers.youtube.streaming[0]!);
 
     expect(resolved.kind).toBe("proxy");
     if (resolved.kind === "proxy") expect(resolved.name).toBe("A");
@@ -189,7 +189,7 @@ describe("proxy inheritance", () => {
   test("an explicit list replaces the default and can contain two modes", () => {
     const config = withProxies();
 
-    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/", headers: [] }];
+    config.streamers = [{ id: "s", name: "S", baseUrl: "https://ydls.example/", headers: [], kind: "ydls", proxy: "direct", trustYandex: false }];
     const saved = saveProvider(config, {
       id: "youtube",
       enabled: true,
@@ -349,7 +349,7 @@ describe("config migration and secrets", () => {
       upsertProxy(http, { id: httpId, name: "http", url: "socks5://127.0.0.1:1080" }),
     ).toThrow(/admin\.proxyTransport/);
     expect(resolveMetadataProxy(http, "youtube").kind).toBe("proxy");
-    expect(resolveYdlsProxy(ytdlp, { id: "e", mode: "ydls", proxy: "direct", streamerId: null }).kind).toBe(
+    expect(resolveEntryProxy(ytdlp, "youtube", { id: "e", mode: "ydls", proxy: "direct", streamerId: null }).kind).toBe(
       "direct",
     );
   });

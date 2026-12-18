@@ -175,6 +175,7 @@ const emptyPlayerStateSnapshot = (): PlayerStateSnapshot => ({
   pausedAtEpochMs: null,
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
+  currentSeekable: false,
   queue: [],
   playbackError: null,
 });
@@ -201,6 +202,7 @@ const getPlayerStateSnapshot = (
     pausedAtEpochMs: state.pausedAtEpochMs,
     playbackStartedAtEpochMs: state.playbackStartedAtEpochMs,
     currentTrackDurationSeconds: state.currentTrack?.durationSeconds ?? null,
+    currentSeekable: !!state.preparedAudio && (!state.preparedAudio.body || !!state.preparedAudio.reopen),
     queue: buildQueueEntries(state),
     playbackError: state.streamActive ? null : state.playbackError,
   };

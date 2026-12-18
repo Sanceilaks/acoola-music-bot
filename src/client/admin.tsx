@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch } from "@sharkord/ui";
-import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, UsqueStatus } from "../contract";
+import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@sharkord/ui";
+import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, StreamerCheckResult, UsqueStatus } from "../contract";
 import { parseUserText } from "../i18n/text";
+import { defaultStreamingProxy, type StreamerKind } from "../streaming";
+import { metadataSourceValues, selectMetadataSource, type GlobalMetadataSource } from "../metadata";
 import { usePluginT } from "./i18n";
 import { callAction } from "./store";
 
@@ -122,12 +124,12 @@ const TestControl = ({
   before,
   children,
 }: {
-  onTest: () => Promise<{ message: { key: string; params?: Record<string, string | number> } }>;
+  onTest: () => Promise<{ message: { key: string; params?: Record<string, string | number> }; checks?: StreamerCheckResult["checks"] }>;
   before?: ReactNode;
   children: ReactNode;
 }) => {
   const t = usePluginT();
-  const [result, setResult] = useState("");
+  const [result, setResult] = useState<string[]>([]);
 
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -138,8 +140,12 @@ const TestControl = ({
           variant="outline"
           onClick={() =>
             onTest().then(
-              (value) => setResult(t(value.message.key, value.message.params ?? {})),
-              () => setResult(t("admin.testFailed")),
+              (value) => setResult(value.checks?.length ? value.checks.map((check) => t("admin.connectionRouteResult", {
+                route: t(`admin.checkRoute.${check.route}`),
+                proxy: effectiveLabel(check.proxy, t),
+                result: t(check.message.key, check.message.params ?? {}),
+              })) : [t(value.message.key, value.message.params ?? {})]),
+              () => setResult([t("admin.testFailed")]),
             )
           }
         >
@@ -147,10 +153,10 @@ const TestControl = ({
         </Button>
         {children}
       </div>
-      {result ? (
-        <p role="status" className="w-full break-words text-sm">
-          {result}
-        </p>
+      {result.length ? (
+        <div role="status" className="w-full break-words text-sm">
+          {result.map((line, index) => <p key={index}>{line}</p>)}
+        </div>
       ) : null}
     </div>
   );
@@ -217,12 +223,19 @@ const ChoiceSelect = ({
   </Select>
 );
 
+const metadataSourceLabel = (source: GlobalMetadataSource, config: PublicConfig, t: ReturnType<typeof usePluginT>): string =>
+  Array.isArray(source)
+    ? source.map((id) => config.streamers.find((server) => server.id === id)?.name ?? t("admin.streamerMissing")).join(", ")
+    : t("admin.metadataNative");
+
 const GeneralTab = () => {
   const { config, error, run, t } = useAdminConfig();
   const [bitrate, setBitrate] = useState("128k");
   const [introEnabled, setIntroEnabled] = useState(true);
   const [globalProxy, setGlobalProxy] = useState("direct");
+  const [globalMetadataSource, setGlobalMetadataSource] = useState<GlobalMetadataSource>("provider");
   const [globalArtworkProxy, setGlobalArtworkProxy] = useState("disabled");
+  const [globalStreamingProxy, setGlobalStreamingProxy] = useState("direct");
   const [ytDlpCookies, setYtDlpCookies] = useState("");
   const [clearYtDlpCookies, setClearYtDlpCookies] = useState(false);
 
@@ -232,7 +245,9 @@ const GeneralTab = () => {
     setBitrate(config.bitrate);
     setIntroEnabled(config.introEnabled);
     setGlobalProxy(config.globalProxy);
+    setGlobalMetadataSource(config.globalMetadataSource);
     setGlobalArtworkProxy(config.globalArtworkProxy);
+    setGlobalStreamingProxy(config.globalStreamingProxy);
   }, [config]);
 
   if (!config) return <AdminFrame title={t("admin.tabGeneral")}>{error}</AdminFrame>;
@@ -259,6 +274,21 @@ const GeneralTab = () => {
         </Field>
       </SettingsSection>
       <SettingsSection title={t("admin.sectionGeneralProxy")}>
+        <Field label={t("admin.metadataBackend")} hint={t("admin.globalMetadataSourceHint")}>
+          <MultiSelect
+            value={metadataSourceValues(globalMetadataSource)}
+            options={[{ value: "provider", label: t("admin.metadataNative") }, ...config.streamers
+              .filter((item) => item.kind === "volna")
+              .map((item) => ({ value: item.id, label: item.name }))]}
+            onChange={(values) => {
+              const next = selectMetadataSource(globalMetadataSource, values);
+              setGlobalMetadataSource(next === "inherit" ? "provider" : next);
+            }}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
+          source: metadataSourceLabel(config.globalMetadataSource, config, t),
+        })}</p>
         <Field label={t("admin.metadataProxy")} hint={t("admin.globalProxyHint")} required>
           <ChoiceSelect
             id="acoola-global-proxy"
@@ -279,6 +309,16 @@ const GeneralTab = () => {
           />
         </Field>
         <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: config.globalArtworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(config.globalArtworkEffective, t) })}</p>
+        <Field label={t("admin.streamingProxy")} hint={t("admin.globalStreamingProxyHint")} required>
+          <ChoiceSelect
+            id="acoola-global-streaming-proxy"
+            label={t("admin.streamingProxy")}
+            value={globalStreamingProxy}
+            options={proxyChoices(config, false, "any").map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setGlobalStreamingProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalStreamingEffective, t) })}</p>
       </SettingsSection>
       <SettingsSection title={t("admin.ytDlpCookies")} description={t("admin.ytDlpCookiesHint")}>
         <p className="text-sm text-muted-foreground">{t(config.ytDlpCookiesConfigured ? "admin.secretConfigured" : "admin.secretEmpty")}</p>
@@ -297,7 +337,7 @@ const GeneralTab = () => {
       <Button
         type="button"
         onClick={() => run(async () => {
-          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalArtworkProxy, ytDlpCookies, clearYtDlpCookies });
+          const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalMetadataSource, globalArtworkProxy, globalStreamingProxy, ytDlpCookies, clearYtDlpCookies });
           setYtDlpCookies("");
           setClearYtDlpCookies(false);
           return result;
@@ -322,26 +362,6 @@ const ProxiesTab = () => {
 
   return (
     <AdminFrame title={t("admin.tabProxies")}>
-      {config.proxies.length > 0 ? (
-        <SettingsSection title={t("admin.sectionSavedProxies")}>
-          <div className="flex flex-col gap-3">
-            {config.proxies.map((proxy) => (
-              <div key={proxy.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                <strong>{proxy.name}</strong>
-                <span className="text-sm text-muted-foreground">{proxy.protocol.toUpperCase()}</span>
-                <span className="text-sm text-muted-foreground">
-                  {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
-                </span>
-                <TestControl onTest={() => callAction("testProxy", { id: proxy.id })}>
-                  <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
-                    {t("admin.delete")}
-                  </Button>
-                </TestControl>
-              </div>
-            ))}
-          </div>
-        </SettingsSection>
-      ) : null}
       <SettingsSection title={t("admin.sectionAddProxy")} description={t("admin.proxyHelp")}>
         <Field label={t("admin.name")} hint={t("admin.proxyNameHint")} required>
           <Input id="acoola-proxy-name" aria-label={t("admin.name")} value={name} placeholder="Home" onChange={(event) => setName(event.target.value)} />
@@ -373,6 +393,26 @@ const ProxiesTab = () => {
           {t("admin.add")}
         </Button>
       </SettingsSection>
+      {config.proxies.length > 0 ? (
+        <SettingsSection title={t("admin.sectionSavedProxies")}>
+          <div className="flex flex-col gap-3">
+            {config.proxies.map((proxy) => (
+              <div key={proxy.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                <strong>{proxy.name}</strong>
+                <span className="text-sm text-muted-foreground">{proxy.protocol.toUpperCase()}</span>
+                <span className="text-sm text-muted-foreground">
+                  {proxy.passwordConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}
+                </span>
+                <TestControl onTest={() => callAction("testProxy", { id: proxy.id })}>
+                  <Button type="button" variant="destructive" onClick={() => run(() => callAction("deleteProxy", { id: proxy.id }))}>
+                    {t("admin.delete")}
+                  </Button>
+                </TestControl>
+              </div>
+            ))}
+          </div>
+        </SettingsSection>
+      ) : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -380,17 +420,39 @@ const ProxiesTab = () => {
 
 const emptyHeader = (): { name: string; value: string } => ({ name: "", value: "" });
 
+const InstanceProxyControl = ({ config, proxy, onChange }: {
+  config: PublicConfig;
+  proxy: string;
+  onChange: (proxy: string) => void;
+}) => {
+  const t = usePluginT();
+  return (
+    <Field label={t("admin.generalProxy")} hint={t("admin.instanceProxyHint")}>
+      <ChoiceSelect label={t("admin.generalProxy")} value={proxy} onChange={onChange}
+        options={proxyChoices(config, true).map((choice) => ({
+          id: choice.id, label: choice.id === "inherit" ? t("admin.inheritGeneral") : choiceText(choice, t),
+        }))} />
+    </Field>
+  );
+};
+
 const StreamerCard = ({
   streamer,
+  config,
   run,
 }: {
   streamer: PublicConfig["streamers"][number];
+  config: PublicConfig;
   run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
 }) => {
   const t = usePluginT();
   const [headerName, setHeaderName] = useState("");
   const [headerValue, setHeaderValue] = useState("");
   const kept = streamer.headers.map((header) => ({ name: header.name }));
+  const [name, setName] = useState(streamer.name);
+  const [baseUrl, setBaseUrl] = useState(streamer.baseUrl);
+  const [proxy, setProxy] = useState(streamer.proxy);
+  const [trustYandex, setTrustYandex] = useState(streamer.trustYandex);
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -401,6 +463,26 @@ const StreamerCard = ({
           {streamer.headers.length > 0 ? streamer.headers.map((header) => header.name).join(", ") : t("admin.noHeaders")}
         </span>
       </div>
+      <Block title={t("admin.serverConnection")}>
+        <Field label={t("admin.name")} required>
+          <Input aria-label={t("admin.name")} value={name} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label={t("admin.url")} hint={t(streamer.kind === "volna" ? "admin.volnaUrlHint" : "admin.streamerUrlHint")} required>
+          <Input aria-label={t("admin.url")} value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
+        </Field>
+        <InstanceProxyControl config={config} proxy={proxy} onChange={setProxy} />
+        {streamer.metadataEffective ? <p className="text-sm text-muted-foreground">{t("admin.instanceMetadataEffective", {
+          proxy: effectiveLabel(streamer.metadataEffective, t),
+        })}</p> : null}
+        <p className="text-sm text-muted-foreground">{t("admin.instanceStreamingEffective", {
+          proxy: effectiveLabel(streamer.streamingEffective, t),
+        })}</p>
+        {streamer.kind === "volna" ? <CheckField id={`acoola-volna-trust-${streamer.id}`} label={t("admin.volnaTrust")}
+          hint={t("admin.volnaTrustHint")} checked={trustYandex} onChange={setTrustYandex} /> : null}
+        <Button type="button" onClick={() => run(() => callAction("saveStreamer", {
+          id: streamer.id, name, baseUrl, proxy, trustYandex,
+        }))}>{t("admin.save")}</Button>
+      </Block>
       {streamer.headers.map((header) => (
         <Button
           key={header.name}
@@ -453,7 +535,8 @@ const StreamerCard = ({
                   id: streamer.id,
                   name: streamer.name,
                   baseUrl: streamer.baseUrl,
-                  headers: [...kept, { name: headerName, value: headerValue }],
+                  headers: [...kept.filter((header) => header.name.toLowerCase() !== headerName.trim().toLowerCase()),
+                    { name: headerName, value: headerValue }],
                 });
 
                 setHeaderName("");
@@ -475,38 +558,39 @@ const StreamerCard = ({
   );
 };
 
-const StreamersTab = () => {
+const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
   const { config, error, run, t } = useAdminConfig();
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [proxy, setProxy] = useState("direct");
   const [headers, setHeaders] = useState<{ name: string; value: string }[]>([]);
+  const [trustYandex, setTrustYandex] = useState(false);
 
-  if (!config) return <AdminFrame title={t("admin.tabStreamers")}>{error}</AdminFrame>;
+  const title = kind === "volna" ? "Volna" : "YDLS";
+  const servers = config?.streamers.filter((streamer) => streamer.kind === kind) ?? [];
+
+  if (!config) return <AdminFrame title={title}>{error}</AdminFrame>;
 
   return (
-    <AdminFrame title={t("admin.tabStreamers")}>
-      {config.streamers.length > 0 ? (
-        <SettingsSection title={t("admin.sectionSavedStreamers")}>
-          <div className="flex flex-col gap-3">
-            {config.streamers.map((streamer) => (
-              <StreamerCard key={streamer.id} streamer={streamer} run={run} />
-            ))}
-          </div>
-        </SettingsSection>
-      ) : null}
-      <SettingsSection title={t("admin.sectionAddStreamer")} description={t("admin.streamerHelp")}>
+    <AdminFrame title={title}>
+      <SettingsSection title={t("admin.sectionAddStreamer")} description={t(kind === "ydls" ? "admin.ydlsServerHelp" : "admin.streamerHelp")}>
         <Field label={t("admin.name")} hint={t("admin.streamerNameHint")} required>
-          <Input id="acoola-streamer-name" aria-label={t("admin.name")} value={name} placeholder="YDLS" onChange={(event) => setName(event.target.value)} />
+          <Input id="acoola-streamer-name" aria-label={t("admin.name")} value={name} placeholder={kind === "volna" ? "Volna" : "YDLS"} onChange={(event) => setName(event.target.value)} />
         </Field>
-        <Field label={t("admin.url")} hint={t("admin.streamerUrlHint")} required>
+        <Field label={t("admin.url")} hint={t(kind === "volna" ? "admin.volnaUrlHint" : "admin.streamerUrlHint")} required>
           <Input
             id="acoola-streamer-url"
             aria-label={t("admin.url")}
             value={baseUrl}
-            placeholder="https://ydls.example/yt"
+            placeholder={kind === "volna" ? "https://volna.example" : "https://ydls.example/yt"}
             onChange={(event) => setBaseUrl(event.target.value)}
           />
         </Field>
+        <InstanceProxyControl config={config} proxy={proxy} onChange={setProxy} />
+        {kind === "volna" ? (
+          <CheckField id="acoola-volna-trust-new" label={t("admin.volnaTrust")}
+            hint={t("admin.volnaTrustHint")} checked={trustYandex} onChange={setTrustYandex} />
+        ) : null}
         <Block title={t("admin.headers")}>
           {headers.map((header, index) => (
             <div key={index} className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -554,12 +638,17 @@ const StreamersTab = () => {
               const result = await callAction("saveStreamer", {
                 name,
                 baseUrl,
+                kind,
+                proxy,
+                trustYandex,
                 headers: headers.filter((header) => header.name.trim() || header.value),
               });
 
               setName("");
               setBaseUrl("");
+              setProxy("direct");
               setHeaders([]);
+              setTrustYandex(false);
 
               return result;
             })
@@ -568,6 +657,15 @@ const StreamersTab = () => {
           {t("admin.add")}
         </Button>
       </SettingsSection>
+      {servers.length > 0 ? (
+        <SettingsSection title={t("admin.sectionSavedStreamers")}>
+          <div className="flex flex-col gap-3">
+            {servers.map((streamer) => (
+              <StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} />
+            ))}
+          </div>
+        </SettingsSection>
+      ) : null}
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -586,54 +684,84 @@ const SourceCard = ({
   const [enabled, setEnabled] = useState(provider.enabled);
   const [proxy, setProxy] = useState(provider.proxy);
   const [artworkProxy, setArtworkProxy] = useState(provider.artworkProxy);
+  const [streamingProxy, setStreamingProxy] = useState(provider.streamingProxy);
   const [clientId, setClientId] = useState(provider.clientId);
   const [secret, setSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
   const [refresh, setRefresh] = useState("");
   const [clearRefresh, setClearRefresh] = useState(false);
   const [streaming, setStreaming] = useState(provider.streaming);
+  const [metadataSource, setMetadataSource] = useState(provider.metadataSource);
+  const volnaServers = config.streamers.filter((item) => item.kind === "volna" && (provider.id !== "yandex" || item.trustYandex));
 
   useEffect(() => {
     setEnabled(provider.enabled);
     setProxy(provider.proxy);
     setArtworkProxy(provider.artworkProxy);
+    setStreamingProxy(provider.streamingProxy);
     setClientId(provider.clientId);
     setStreaming(provider.streaming);
+    setMetadataSource(provider.metadataSource);
     setSecret("");
     setClearSecret(false);
     setRefresh("");
     setClearRefresh(false);
   }, [provider]);
 
-  const providerName = t(providerLabel(provider.id));
-
   return (
-    <SettingsSection title={providerName}>
-      <Field label={t("admin.enabled")} hint={t("admin.enabledHint")}>
-        <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
-      </Field>
-      <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
-        <ChoiceSelect
-          id={`${provider.id}-proxy`}
-          label={t("admin.metadataProxy")}
-          value={proxy}
-          options={proxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
-          onChange={setProxy}
-        />
-      </Field>
-      <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.effective, t) })}</p>
-      <Field label={t("admin.artworkProxy")} hint={t("admin.sourceArtworkProxyHint")}>
-        <ChoiceSelect
-          id={`${provider.id}-artwork-proxy`}
-          label={t("admin.artworkProxy")}
-          value={artworkProxy}
-          options={artworkProxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
-          onChange={setArtworkProxy}
-        />
-      </Field>
-      <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: provider.artworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(provider.artworkEffective, t) })}</p>
+    <>
+      <SettingsSection title={t("admin.tabGeneral")}>
+        <Field label={t("admin.enabled")} hint={t("admin.enabledHint")}>
+          <Switch id={`${provider.id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
+        </Field>
+      </SettingsSection>
+      <SettingsSection title={t("admin.sectionGeneralProxy")}>
+        <Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
+          <MultiSelect value={metadataSourceValues(metadataSource)}
+            options={[
+              { value: "inherit", label: t("admin.inherit") },
+              { value: "provider", label: t("admin.metadataNative") },
+              ...volnaServers.map((item) => ({ value: item.id, label: item.name })),
+            ]}
+            onChange={(values) => setMetadataSource(selectMetadataSource(metadataSource, values))} />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.metadataEffective", {
+          source: metadataSourceLabel(provider.metadataSource === "inherit"
+            ? config.globalMetadataSource : provider.metadataSource, config, t),
+        })}</p>
+        <Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
+          <ChoiceSelect
+            id={`${provider.id}-proxy`}
+            label={t("admin.metadataProxy")}
+            value={proxy}
+            options={proxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.effective, t) })}</p>
+        <Field label={t("admin.artworkProxy")} hint={t("admin.sourceArtworkProxyHint")}>
+          <ChoiceSelect
+            id={`${provider.id}-artwork-proxy`}
+            label={t("admin.artworkProxy")}
+            value={artworkProxy}
+            options={artworkProxyChoices(config, true).map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setArtworkProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: provider.artworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(provider.artworkEffective, t) })}</p>
+        <Field label={t("admin.streamingProxy")} hint={t("admin.sourceStreamingProxyHint")}>
+          <ChoiceSelect
+            id={`${provider.id}-streaming-proxy`}
+            label={t("admin.streamingProxy")}
+            value={streamingProxy}
+            options={proxyChoices(config, true, "any").map((choice) => ({ id: choice.id, label: choiceText(choice, t) }))}
+            onChange={setStreamingProxy}
+          />
+        </Field>
+        <p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(provider.streamingEffective, t) })}</p>
+      </SettingsSection>
       {provider.id === "yandex" ? (
-        <Block title={t("admin.sectionCredentials")}>
+        <SettingsSection title={t("admin.sectionCredentials")}>
           <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
           <Field label={t("admin.token")} hint={t("admin.tokenHint")} required>
             <Input id="acoola-yandex-token" aria-label={t("admin.token")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
@@ -645,11 +773,11 @@ const SourceCard = ({
             checked={clearSecret}
             onChange={setClearSecret}
           />
-        </Block>
+        </SettingsSection>
       ) : null}
       {provider.id === "spotify" ? (
-        <Block title={t("admin.sectionCredentials")}>
-          <Field label={t("admin.clientId")} hint={t("admin.clientIdHint")} required>
+        <SettingsSection title={t("admin.sectionCredentials")}>
+          <Field label={t("admin.clientId")} hint={t("admin.clientIdHint")}>
             <Input
               id="acoola-spotify-id"
               aria-label={t("admin.clientId")}
@@ -659,7 +787,7 @@ const SourceCard = ({
             />
           </Field>
           <p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
-          <Field label={t("admin.clientSecret")} hint={t("admin.clientSecretHint")} required>
+          <Field label={t("admin.clientSecret")} hint={t("admin.clientSecretHint")}>
             <Input id="acoola-spotify-secret" aria-label={t("admin.clientSecret")} type="password" value={secret} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
           </Field>
           <CheckField
@@ -687,11 +815,11 @@ const SourceCard = ({
             checked={clearRefresh}
             onChange={setClearRefresh}
           />
-        </Block>
+        </SettingsSection>
       ) : null}
-      <Block
+      <SettingsSection
         title={t("admin.sectionStreaming")}
-        hint={t("admin.streamingHelp")}
+        description={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
       >
           {streaming === null ? <p className="text-sm text-muted-foreground">{t("admin.defaultStreamingNote")}</p> : null}
           <Button type="button" variant="outline" onClick={() => setStreaming(null)}>
@@ -710,7 +838,7 @@ const SourceCard = ({
 
                     setStreaming((current) =>
                       (current ?? []).map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, mode, proxy: mode === "ydls" ? "direct" : "inherit", streamerId: null } : item,
+                        itemIndex === index ? { ...item, mode, proxy: defaultStreamingProxy(mode), streamerId: null } : item,
                       ),
                     );
                   }}
@@ -720,10 +848,13 @@ const SourceCard = ({
                 <ChoiceSelect
                   label={t("admin.generalProxy")}
                   value={entry.proxy}
-                  options={proxyChoices(config, entry.mode !== "ydls", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
-                    id: choice.id,
-                    label: choiceText(choice, t),
-                  }))}
+                  options={[
+                    ...(entry.mode === "volna" || entry.mode === "ydls" ? [{ id: "inherit-instance", label: t("admin.inheritInstance") }] : []),
+                    { id: "inherit-service", label: t("admin.inheritService") },
+                    { id: "inherit-global", label: t("admin.inheritGeneral") },
+                    ...proxyChoices(config, false, entry.mode === "yt-dlp" ? "any" : "js")
+                      .map((choice) => ({ id: choice.id, label: choiceText(choice, t) })),
+                  ]}
                   onChange={(next) =>
                     setStreaming((current) =>
                       (current ?? []).map((item, itemIndex) =>
@@ -733,13 +864,13 @@ const SourceCard = ({
                   }
                 />
               </Field>
-              {entry.mode === "ydls" ? (
-                <Field label={t("admin.streamer")} hint={t("admin.streamerPickHint")} required>
+              {entry.mode === "ydls" || entry.mode === "volna" ? (
+                <Field label={t("admin.streamer")} hint={t(entry.mode === "volna" ? "admin.volnaPickHint" : "admin.streamerPickHint")} required>
                   <ChoiceSelect
                     label={t("admin.streamer")}
                     value={entry.streamerId ?? ""}
                     placeholder={t("admin.streamer")}
-                    options={config.streamers.map((streamer) => ({ id: streamer.id, label: streamer.name }))}
+                    options={(entry.mode === "volna" ? volnaServers : config.streamers.filter((item) => item.kind === "ydls")).map((streamer) => ({ id: streamer.id, label: streamer.name }))}
                     onChange={(next) =>
                       setStreaming((current) =>
                         (current ?? []).map((item, itemIndex) =>
@@ -769,16 +900,17 @@ const SourceCard = ({
                 {
                   id: `new-${current?.length ?? 0}`,
                   mode: provider.defaultStreamingMode,
-                  proxy: provider.defaultStreamingMode === "ydls" ? "direct" : "inherit",
+                  proxy: defaultStreamingProxy(provider.defaultStreamingMode),
                   streamerId: null,
-                  effective: provider.effective,
+                  effective: provider.defaultStreamingMode === "ydls" || provider.defaultStreamingMode === "volna"
+                    ? { kind: "direct" } : provider.streamingEffective,
                 },
               ])
             }
           >
             {t("admin.add")}
           </Button>
-        </Block>
+      </SettingsSection>
       <Button
         type="button"
         onClick={() =>
@@ -788,6 +920,7 @@ const SourceCard = ({
               enabled,
               proxy,
               artworkProxy,
+              streamingProxy,
               token: provider.id === "yandex" ? secret : undefined,
               clearToken: provider.id === "yandex" ? clearSecret : undefined,
               clientId: provider.id === "spotify" ? clientId : undefined,
@@ -796,13 +929,14 @@ const SourceCard = ({
               refreshToken: provider.id === "spotify" ? refresh : undefined,
               clearRefreshToken: provider.id === "spotify" ? clearRefresh : undefined,
               streaming,
+              metadataSource,
             }),
           )
         }
       >
         {t("admin.save")}
       </Button>
-    </SettingsSection>
+    </>
   );
 };
 
@@ -812,11 +946,13 @@ const providerLabel = (id: MusicSourceId): string =>
 const streamingModeLabel = (mode: PublicStreaming["mode"], t: ReturnType<typeof usePluginT>): string => {
   if (mode === "raw-link") return t("admin.modeRawLink");
   if (mode === "ydls") return "YDLS";
+  if (mode === "volna") return "Volna";
 
   return "yt-dlp";
 };
 
 const streamingProxyHint = (mode: PublicStreaming["mode"], t: ReturnType<typeof usePluginT>): string => {
+  if (mode === "volna") return t("admin.volnaProxyHint");
   if (mode === "raw-link") return t("admin.rawProxyHint");
   if (mode === "ydls") return t("admin.ydlsProxyHint");
 
@@ -825,33 +961,26 @@ const streamingProxyHint = (mode: PublicStreaming["mode"], t: ReturnType<typeof 
 
 const SourcesTab = () => {
   const { config, error, run, t } = useAdminConfig();
-  const [selected, setSelected] = useState<MusicSourceId>("youtube");
 
   if (!config) return <AdminFrame title={t("admin.tabSources")}>{error}</AdminFrame>;
 
-  const provider = config.providers.find((item) => item.id === selected) ?? config.providers[0];
-
   return (
     <AdminFrame title={t("admin.tabSources")}>
-      <SettingsSection title={t("admin.pickService")} description={t("admin.pickServiceHint")}>
-        <Field label={t("admin.pickService")} required>
-          <ChoiceSelect
-            id="acoola-source-service"
-            label={t("admin.pickService")}
-            value={provider?.id ?? selected}
-            options={config.providers.map((item) => ({
-              id: item.id,
-              label: t(providerLabel(item.id)),
-            }))}
-            onChange={(next) => {
-              if (next !== "youtube" && next !== "spotify" && next !== "soundcloud" && next !== "yandex") return;
-
-              setSelected(next);
-            }}
-          />
-        </Field>
-      </SettingsSection>
-      {provider ? <SourceCard key={provider.id} provider={provider} config={config} run={run} /> : null}
+      <Tabs defaultValue={config.providers[0]?.id}>
+        <TabsList aria-label={t("admin.pickService")}>
+          {config.providers.map((provider) => (
+            <TabsTrigger key={provider.id} value={provider.id}>{t(providerLabel(provider.id))}</TabsTrigger>
+          ))}
+        </TabsList>
+        <p className="text-sm text-muted-foreground">{t("admin.pickServiceHint")}</p>
+        {config.providers.map((provider) => (
+          <TabsContent key={provider.id} value={provider.id}>
+            <div className="flex flex-col gap-4">
+              <SourceCard provider={provider} config={config} run={run} />
+            </div>
+          </TabsContent>
+        ))}
+      </Tabs>
       {error ? <p role="alert">{error}</p> : null}
     </AdminFrame>
   );
@@ -1207,11 +1336,15 @@ const UsqueSection = () => {
   );
 };
 
+const YdlsTab = () => <StreamersTab kind="ydls" />;
+const VolnaTab = () => <StreamersTab kind="volna" />;
+
 const tabs = [
   { id: "general", label: "General", component: GeneralTab },
   { id: "sources", label: "Sources", component: SourcesTab },
   { id: "proxies", label: "Proxies", component: ProxiesTab },
-  { id: "streamers", label: "YDLS", component: StreamersTab },
+  { id: "streamers", label: "YDLS", component: YdlsTab },
+  { id: "volna", label: "Volna", component: VolnaTab },
   { id: "diagnostic", label: "Diagnostic", component: DiagnosticTab },
 ];
 

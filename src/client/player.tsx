@@ -53,7 +53,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
   const canSubmit = query.trim() !== "" && !isBusy && can.play && controller.availability[source];
   const duration = player.currentTrackDurationSeconds;
   const canSeek =
-    isPlaying && !isBusy && can.seek && duration !== null && duration > 0;
+    isPlaying && !isBusy && can.seek && player.currentSeekable && duration !== null && duration > 0;
   const shownElapsed = scrubSeconds ?? pendingSeek ?? elapsedSeconds;
   const shownProgress =
     shownElapsed !== null && duration !== null && duration > 0
