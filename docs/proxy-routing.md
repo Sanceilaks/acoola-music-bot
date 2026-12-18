@@ -1,0 +1,59 @@
+# Proxy routing
+
+General has independent Metadata Proxy, Artwork Proxy, and Streaming Proxy settings. All default to Direct except Artwork Proxy, which defaults to Disabled. Native provider requests use the source Metadata Proxy, then General when inherited. Source metadata settings do not override a Volna instance.
+
+## Volna and YDLS instances
+
+Each instance has a Proxy selector: Direct (the default), Inherit from General, or a named HTTP/HTTPS proxy. Inherit from General uses global Metadata Proxy for Volna metadata and global Streaming Proxy for audio. YDLS uses global Streaming Proxy. A fixed proxy applies to every request to that instance.
+
+```mermaid
+flowchart TD
+  M[Metadata source] --> V[Selected Volna instances]
+  M --> N[Native provider / local yt-dlp]
+  V --> I{Instance Proxy}
+  I --> D[Direct]
+  I --> P[Named HTTP/HTTPS proxy]
+  I -->|From General| G{Global Metadata Proxy}
+  N --> S{Source Metadata Proxy}
+  S --> D
+  S --> P
+  S -->|Inherit| G
+  G --> D
+  G --> P
+```
+
+Selected Volna metadata servers still race in parallel. Each uses its own instance proxy. The first valid mapped result wins, and losing requests and bodies are cancelled. YDLS does not resolve metadata.
+
+## Streaming entries
+
+Volna and YDLS entries default to Inherit from instance. Local yt-dlp and Raw link entries default to Inherit from service. The selectors offer separate inheritance routes:
+
+- **Inherit from instance:** use the selected Volna/YDLS instance's Proxy. Its Inherit from General resolves to global Streaming Proxy. This option is unavailable for local modes.
+- **Inherit from service:** use source Streaming Proxy, then global Streaming Proxy if inherited. The instance setting is bypassed.
+- **Inherit from General:** use global Streaming Proxy, bypassing both source and instance settings.
+- **Direct or named proxy:** override inheritance entirely.
+
+```mermaid
+flowchart TD
+  E{Entry Proxy} -->|From instance: Volna/YDLS only| I{Instance Proxy}
+  E -->|From service| S{Source Streaming Proxy}
+  E -->|From General| G{Global Streaming Proxy}
+  E --> D[Direct]
+  E --> P[Named proxy]
+  I --> D
+  I --> P
+  I -->|From General| G
+  S --> D
+  S --> P
+  S -->|Inherit| G
+  G --> D
+  G --> P
+```
+
+Direct ends the selected chain. The resolver never switches between inheritance routes or falls back to Direct after a proxy error. Raw link uses the same resolved route for audio URL resolution and audio retrieval. SOCKS5 is supported only by local yt-dlp; Raw link, Volna, YDLS, and their connection checks require HTTP/HTTPS.
+
+## Connection checks
+
+The saved connection's Test button checks instance defaults. YDLS probes its streaming route. Volna checks `/healthz` through both its metadata and streaming routes, with separate results if the effective routes differ. Identical routes share one request labeled for both purposes. A failed route does not hide another route's result. Custom connection headers are sent, but the Yandex token is never included in health checks. Proxy endpoints and header values stay server-side.
+
+Streaming entry overrides are evaluated during playback and can be investigated through Diagnostic. Effective labels on saved instances show their metadata and streaming defaults; entries show their resolved audio route. Yandex credential forwarding requires explicit permission on each selected Volna instance and HTTPS or a genuinely direct loopback HTTP request, including after resolving inheritance.

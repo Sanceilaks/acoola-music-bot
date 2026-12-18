@@ -144,9 +144,9 @@ const openVolna = async (
   }
 };
 
-const checkVolna = async (server: StoredStreamer) => {
+const checkVolna = async (server: StoredStreamer, proxy: EffectiveProxy) => {
   try {
-    const response = await requestVolna(server, { kind: "direct" }, "health", AbortSignal.timeout(8000));
+    const response = await requestVolna(server, proxy, "health", AbortSignal.timeout(8000));
     if (!response.ok) {
       await response.body?.cancel();
       return { ok: false, message: text("volna.healthHttp", { status: response.status }) };

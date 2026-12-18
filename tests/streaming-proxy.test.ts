@@ -28,7 +28,7 @@ describe("independent streaming proxies", () => {
     expect(plansFor(loaded, "youtube", "").map(({ proxy }) => proxy.kind === "proxy" ? proxy.id : "direct"))
       .toEqual(["direct", "entry"]);
     expect(resolveMetadataProxy(loaded, "youtube")).toMatchObject({ kind: "proxy", id: "metadata" });
-    expect(loaded.providers.youtube.streaming?.map(({ proxy }) => proxy)).toEqual(["inherit", "entry"]);
+    expect(loaded.providers.youtube.streaming?.map(({ proxy }) => proxy)).toEqual(["inherit-service", "entry"]);
   });
 
   test("yt-dlp, Raw link, and Volna inherit the streaming chain with direct and named overrides", () => {
@@ -63,7 +63,7 @@ describe("independent streaming proxies", () => {
     }
   });
 
-  test("Volna and YDLS stay direct unless a Volna entry explicitly opts into inheritance", () => {
+  test("remote entries preserve explicit Direct and normalize legacy inheritance choices", () => {
     let config = upsertStreamer(configured(), { name: "YDLS", kind: "ydls", baseUrl: "https://ydls.example" });
     const [volna, ydls] = config.streamers;
     config = saveGeneral(config, { bitrate: "128k", globalProxy: "metadata", globalStreamingProxy: "global" });
@@ -78,12 +78,12 @@ describe("independent streaming proxies", () => {
     const legacy = normalizeConfig({ ...config, providers: { ...config.providers, youtube: {
       ...config.providers.youtube, streaming: [{ id: "volna", mode: "volna", streamerId: volna!.id }],
     } } });
-    expect(legacy.providers.youtube.streaming?.[0]?.proxy).toBe("direct");
+    expect(legacy.providers.youtube.streaming?.[0]?.proxy).toBe("inherit-instance");
     config = saveProvider(config, {
       id: "youtube", enabled: true, proxy: "metadata", streamingProxy: "source",
       streaming: [{ mode: "volna", proxy: "inherit", streamerId: volna!.id }],
     });
-    expect(normalizeConfig(config).providers.youtube.streaming?.[0]?.proxy).toBe("inherit");
+    expect(normalizeConfig(config).providers.youtube.streaming?.[0]?.proxy).toBe("inherit-service");
     expect(plansFor(config, "youtube", "")[0]?.proxy).toMatchObject({ kind: "proxy", id: "source" });
   });
 

@@ -54,6 +54,17 @@ type PublicEffective =
   | { kind: "direct" }
   | { kind: "proxy"; id: string; name: string };
 
+type StreamerCheckResult = {
+  ok: boolean;
+  message: UserText;
+  checks: {
+    route: "metadata" | "streaming" | "both";
+    proxy: PublicEffective;
+    ok: boolean;
+    message: UserText;
+  }[];
+};
+
 type PublicArtworkEffective = PublicEffective | { kind: "disabled" };
 
 export type PublicStreaming = {
@@ -119,6 +130,9 @@ type PublicConfig = {
     baseUrl: string;
     headers: { name: string }[];
     kind: StreamerKind;
+    proxy: ProxyRef;
+    metadataEffective: PublicEffective | null;
+    streamingEffective: PublicEffective;
     trustYandex: boolean;
   }[];
   providers: PublicProvider[];
@@ -206,6 +220,7 @@ type TSharkord = {
         baseUrl: string;
         headers?: { name: string; value?: string; clear?: boolean }[];
         kind?: StreamerKind;
+        proxy?: ProxyRef;
         trustYandex?: boolean;
       };
       response: AdminResult;
@@ -216,7 +231,7 @@ type TSharkord = {
     };
     testStreamer: {
       payload: { id: string };
-      response: { ok: boolean; message: UserText };
+      response: StreamerCheckResult;
     };
     runDiagnostic: {
       payload: {
@@ -313,6 +328,7 @@ export type {
   ProviderAvailability,
   PublicConfig,
   PublicProvider,
+  StreamerCheckResult,
   TSharkord,
   UsqueStatus,
   UserText,

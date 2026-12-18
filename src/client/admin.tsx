@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@sharkord/ui";
-import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, UsqueStatus } from "../contract";
+import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, StreamerCheckResult, UsqueStatus } from "../contract";
 import { parseUserText } from "../i18n/text";
-import type { StreamerKind } from "../streaming";
+import { defaultStreamingProxy, type StreamerKind } from "../streaming";
 import { metadataSourceValues, selectMetadataSource, type GlobalMetadataSource } from "../metadata";
 import { usePluginT } from "./i18n";
 import { callAction } from "./store";
@@ -124,12 +124,12 @@ const TestControl = ({
   before,
   children,
 }: {
-  onTest: () => Promise<{ message: { key: string; params?: Record<string, string | number> } }>;
+  onTest: () => Promise<{ message: { key: string; params?: Record<string, string | number> }; checks?: StreamerCheckResult["checks"] }>;
   before?: ReactNode;
   children: ReactNode;
 }) => {
   const t = usePluginT();
-  const [result, setResult] = useState("");
+  const [result, setResult] = useState<string[]>([]);
 
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -140,8 +140,12 @@ const TestControl = ({
           variant="outline"
           onClick={() =>
             onTest().then(
-              (value) => setResult(t(value.message.key, value.message.params ?? {})),
-              () => setResult(t("admin.testFailed")),
+              (value) => setResult(value.checks?.length ? value.checks.map((check) => t("admin.connectionRouteResult", {
+                route: t(`admin.checkRoute.${check.route}`),
+                proxy: effectiveLabel(check.proxy, t),
+                result: t(check.message.key, check.message.params ?? {}),
+              })) : [t(value.message.key, value.message.params ?? {})]),
+              () => setResult([t("admin.testFailed")]),
             )
           }
         >
@@ -149,10 +153,10 @@ const TestControl = ({
         </Button>
         {children}
       </div>
-      {result ? (
-        <p role="status" className="w-full break-words text-sm">
-          {result}
-        </p>
+      {result.length ? (
+        <div role="status" className="w-full break-words text-sm">
+          {result.map((line, index) => <p key={index}>{line}</p>)}
+        </div>
       ) : null}
     </div>
   );
@@ -416,11 +420,29 @@ const ProxiesTab = () => {
 
 const emptyHeader = (): { name: string; value: string } => ({ name: "", value: "" });
 
+const InstanceProxyControl = ({ config, proxy, onChange }: {
+  config: PublicConfig;
+  proxy: string;
+  onChange: (proxy: string) => void;
+}) => {
+  const t = usePluginT();
+  return (
+    <Field label={t("admin.generalProxy")} hint={t("admin.instanceProxyHint")}>
+      <ChoiceSelect label={t("admin.generalProxy")} value={proxy} onChange={onChange}
+        options={proxyChoices(config, true).map((choice) => ({
+          id: choice.id, label: choice.id === "inherit" ? t("admin.inheritGeneral") : choiceText(choice, t),
+        }))} />
+    </Field>
+  );
+};
+
 const StreamerCard = ({
   streamer,
+  config,
   run,
 }: {
   streamer: PublicConfig["streamers"][number];
+  config: PublicConfig;
   run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
 }) => {
   const t = usePluginT();
@@ -429,6 +451,7 @@ const StreamerCard = ({
   const kept = streamer.headers.map((header) => ({ name: header.name }));
   const [name, setName] = useState(streamer.name);
   const [baseUrl, setBaseUrl] = useState(streamer.baseUrl);
+  const [proxy, setProxy] = useState(streamer.proxy);
   const [trustYandex, setTrustYandex] = useState(streamer.trustYandex);
 
   return (
@@ -440,21 +463,26 @@ const StreamerCard = ({
           {streamer.headers.length > 0 ? streamer.headers.map((header) => header.name).join(", ") : t("admin.noHeaders")}
         </span>
       </div>
-      {streamer.kind === "volna" ? (
-        <Block title={t("admin.volnaConnection")}>
-          <Field label={t("admin.name")} required>
-            <Input aria-label={t("admin.name")} value={name} onChange={(event) => setName(event.target.value)} />
-          </Field>
-          <Field label={t("admin.url")} hint={t("admin.volnaUrlHint")} required>
-            <Input aria-label={t("admin.url")} value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
-          </Field>
-          <CheckField id={`acoola-volna-trust-${streamer.id}`} label={t("admin.volnaTrust")}
-            hint={t("admin.volnaTrustHint")} checked={trustYandex} onChange={setTrustYandex} />
-          <Button type="button" onClick={() => run(() => callAction("saveStreamer", {
-            id: streamer.id, name, baseUrl, trustYandex,
-          }))}>{t("admin.save")}</Button>
-        </Block>
-      ) : null}
+      <Block title={t("admin.serverConnection")}>
+        <Field label={t("admin.name")} required>
+          <Input aria-label={t("admin.name")} value={name} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label={t("admin.url")} hint={t(streamer.kind === "volna" ? "admin.volnaUrlHint" : "admin.streamerUrlHint")} required>
+          <Input aria-label={t("admin.url")} value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
+        </Field>
+        <InstanceProxyControl config={config} proxy={proxy} onChange={setProxy} />
+        {streamer.metadataEffective ? <p className="text-sm text-muted-foreground">{t("admin.instanceMetadataEffective", {
+          proxy: effectiveLabel(streamer.metadataEffective, t),
+        })}</p> : null}
+        <p className="text-sm text-muted-foreground">{t("admin.instanceStreamingEffective", {
+          proxy: effectiveLabel(streamer.streamingEffective, t),
+        })}</p>
+        {streamer.kind === "volna" ? <CheckField id={`acoola-volna-trust-${streamer.id}`} label={t("admin.volnaTrust")}
+          hint={t("admin.volnaTrustHint")} checked={trustYandex} onChange={setTrustYandex} /> : null}
+        <Button type="button" onClick={() => run(() => callAction("saveStreamer", {
+          id: streamer.id, name, baseUrl, proxy, trustYandex,
+        }))}>{t("admin.save")}</Button>
+      </Block>
       {streamer.headers.map((header) => (
         <Button
           key={header.name}
@@ -534,6 +562,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
   const { config, error, run, t } = useAdminConfig();
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [proxy, setProxy] = useState("direct");
   const [headers, setHeaders] = useState<{ name: string; value: string }[]>([]);
   const [trustYandex, setTrustYandex] = useState(false);
 
@@ -557,6 +586,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
             onChange={(event) => setBaseUrl(event.target.value)}
           />
         </Field>
+        <InstanceProxyControl config={config} proxy={proxy} onChange={setProxy} />
         {kind === "volna" ? (
           <CheckField id="acoola-volna-trust-new" label={t("admin.volnaTrust")}
             hint={t("admin.volnaTrustHint")} checked={trustYandex} onChange={setTrustYandex} />
@@ -609,12 +639,14 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
                 name,
                 baseUrl,
                 kind,
+                proxy,
                 trustYandex,
                 headers: headers.filter((header) => header.name.trim() || header.value),
               });
 
               setName("");
               setBaseUrl("");
+              setProxy("direct");
               setHeaders([]);
               setTrustYandex(false);
 
@@ -629,7 +661,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
         <SettingsSection title={t("admin.sectionSavedStreamers")}>
           <div className="flex flex-col gap-3">
             {servers.map((streamer) => (
-              <StreamerCard key={streamer.id} streamer={streamer} run={run} />
+              <StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} />
             ))}
           </div>
         </SettingsSection>
@@ -806,7 +838,7 @@ const SourceCard = ({
 
                     setStreaming((current) =>
                       (current ?? []).map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, mode, proxy: mode === "ydls" || mode === "volna" ? "direct" : "inherit", streamerId: null } : item,
+                        itemIndex === index ? { ...item, mode, proxy: defaultStreamingProxy(mode), streamerId: null } : item,
                       ),
                     );
                   }}
@@ -816,10 +848,13 @@ const SourceCard = ({
                 <ChoiceSelect
                   label={t("admin.generalProxy")}
                   value={entry.proxy}
-                  options={proxyChoices(config, entry.mode !== "ydls", entry.mode === "yt-dlp" ? "any" : "js").map((choice) => ({
-                    id: choice.id,
-                    label: choiceText(choice, t),
-                  }))}
+                  options={[
+                    ...(entry.mode === "volna" || entry.mode === "ydls" ? [{ id: "inherit-instance", label: t("admin.inheritInstance") }] : []),
+                    { id: "inherit-service", label: t("admin.inheritService") },
+                    { id: "inherit-global", label: t("admin.inheritGeneral") },
+                    ...proxyChoices(config, false, entry.mode === "yt-dlp" ? "any" : "js")
+                      .map((choice) => ({ id: choice.id, label: choiceText(choice, t) })),
+                  ]}
                   onChange={(next) =>
                     setStreaming((current) =>
                       (current ?? []).map((item, itemIndex) =>
@@ -865,7 +900,7 @@ const SourceCard = ({
                 {
                   id: `new-${current?.length ?? 0}`,
                   mode: provider.defaultStreamingMode,
-                  proxy: provider.defaultStreamingMode === "ydls" || provider.defaultStreamingMode === "volna" ? "direct" : "inherit",
+                  proxy: defaultStreamingProxy(provider.defaultStreamingMode),
                   streamerId: null,
                   effective: provider.defaultStreamingMode === "ydls" || provider.defaultStreamingMode === "volna"
                     ? { kind: "direct" } : provider.streamingEffective,

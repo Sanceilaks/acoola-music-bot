@@ -1,5 +1,5 @@
 import { userError } from "../../i18n/text";
-import { findStreamer, resolveMetadataProxy, type StoredConfig } from "../config/model";
+import { findStreamer, resolveInstanceProxy, type StoredConfig } from "../config/model";
 import { readVolnaMetadata } from "../net/volna";
 import { classifyQuery } from "../yandex";
 import { parseSpotifyUrl } from "./spotify";
@@ -133,11 +133,10 @@ const resolveWithVolna = async (
   const servers = connectionIds.map((id) => findStreamer(config, id, "volna"));
   if (!servers.length) throw userError("admin.streamerMissing");
   const token = provider === "yandex" ? config.providers.yandex.token.trim() : undefined;
-  const proxy = resolveMetadataProxy(config, provider);
   const requests = new AbortController();
   try {
     return await Promise.any(servers.map(async (server) => {
-      const value = await readVolnaMetadata(server, proxy, mediaUrl, token, requests.signal);
+      const value = await readVolnaMetadata(server, resolveInstanceProxy(config, server, "metadata"), mediaUrl, token, requests.signal);
       return mapVolnaMetadata(value, provider, mediaUrl);
     }));
   } catch (error) {

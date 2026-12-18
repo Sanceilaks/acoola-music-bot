@@ -18,9 +18,9 @@ import {
 } from "./config/model";
 import { getConfig, updateConfig } from "./config/runtime";
 import type { TMusicContext } from "./context";
-import { exitIpCheck, streamerCheck } from "./admin/checks";
+import { exitIpCheck } from "./admin/checks";
 import { runDiagnosticStep } from "./admin/diagnose";
-import { checkVolna } from "./net/volna";
+import { checkStreamerConnection } from "./admin/streamer-checks";
 import { proxiedFetch } from "./net/fetch";
 import { artworkUrlForTrack } from "./artwork";
 import { getChannelIds, getExistingState, getPlayerStateSnapshot } from "./player-state";
@@ -240,15 +240,8 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 
       const streamer = getConfig().streamers.find((item) => item.id === payload.id);
 
-      if (!streamer) return { ok: false, message: text("admin.streamerMissing") };
-
-      if (streamer.kind === "volna") return checkVolna(streamer);
-
-      return streamerCheck(
-        (input, init) => proxiedFetch({ kind: "direct" }, input, init),
-        streamer.baseUrl,
-        streamer.headers,
-      );
+      if (!streamer) return { ok: false, message: text("admin.streamerMissing"), checks: [] };
+      return checkStreamerConnection(getConfig(), streamer);
     },
   });
 

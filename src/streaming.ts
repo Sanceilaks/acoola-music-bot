@@ -4,6 +4,9 @@ export type StreamMode = "yt-dlp" | "ydls" | "raw-link" | "volna";
 
 export type StreamerKind = "ydls" | "volna";
 
+export const defaultStreamingProxy = (mode: StreamMode): string =>
+  mode === "ydls" || mode === "volna" ? "inherit-instance" : "inherit-service";
+
 const STREAMING_CAPABILITIES = {
   youtube: { modes: ["yt-dlp", "ydls", "volna"], defaultMode: "yt-dlp" },
   spotify: { modes: ["yt-dlp", "ydls", "volna"], defaultMode: "yt-dlp" },

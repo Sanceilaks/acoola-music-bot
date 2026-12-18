@@ -71,7 +71,7 @@ describe("provider streaming capabilities", () => {
 
     config = normalizeConfig(config);
     expect(config.providers.yandex.streaming).toEqual([
-      { id: "one", mode: "raw-link", proxy: "inherit", streamerId: null },
+      { id: "one", mode: "raw-link", proxy: "inherit-service", streamerId: null },
       { id: "two", mode: "raw-link", proxy: "direct", streamerId: null },
     ]);
     expect(plansFor(config, "yandex", "").map((plan) => plan.proxy)).toEqual([

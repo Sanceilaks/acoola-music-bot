@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   availability, defaultConfig, deleteStreamer, normalizeConfig, plansFor, publicConfig,
-  resolveMetadataStreamerIds, saveGeneral, saveProvider, upsertProxy, upsertStreamer,
+  resolveMetadataStreamerIds, resolveInstanceProxy, saveGeneral, saveProvider, upsertProxy, upsertStreamer,
 } from "../src/server/config/model";
 import { checkVolna, openVolna } from "../src/server/net/volna";
 import { openTrackAudio, resolveMusic } from "../src/server/sources/registry";
@@ -130,6 +130,7 @@ describe("Volna metadata and audio routing", () => {
       }
       const [metadataProxy, audioProxy] = config.proxies;
       const streamerId = config.streamers[0]!.id;
+      config = upsertStreamer(config, { id: streamerId, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy: "inherit" });
       config = saveGeneral(config, {
         bitrate: "128k", globalProxy: metadataProxy!.id, globalMetadataSource: [streamerId], globalStreamingProxy: audioProxy!.id,
       });
@@ -150,21 +151,21 @@ describe("Volna metadata and audio routing", () => {
         streaming: [{ mode: "volna", proxy: "direct", streamerId }],
       });
       await play();
-      expect(proxyCalls).toEqual([1, 1]);
+      expect(proxyCalls).toEqual([2, 1]);
       config = saveProvider(config, { id: "spotify", enabled: true, proxy: audioProxy!.id });
       await play();
-      expect(proxyCalls).toEqual([1, 2]);
+      expect(proxyCalls).toEqual([3, 1]);
       expect(paths).toEqual(Array.from({ length: 3 }, () => ["/api/v1/metadata", "/api/v1/stream"]).flat());
       expect(plansFor(normalizeConfig(config), "spotify", sourceUrl)[0]?.proxy).toEqual({ kind: "direct" });
       const connection = config.streamers[0]!;
-      expect((await checkVolna(connection)).ok).toBe(true);
-      expect(proxyCalls).toEqual([1, 2]);
+      expect((await checkVolna(connection, resolveInstanceProxy(config, connection, "metadata"))).ok).toBe(true);
+      expect(proxyCalls).toEqual([4, 1]);
       config = saveProvider(config, {
         id: "spotify", enabled: true, proxy: audioProxy!.id, streamingProxy: metadataProxy!.id,
         streaming: [{ mode: "volna", proxy: "inherit", streamerId }],
       });
       await play();
-      expect(proxyCalls).toEqual([2, 3]);
+      expect(proxyCalls).toEqual([6, 1]);
     } finally {
       gateway.stop(true);
       proxies.forEach((proxy) => proxy.stop(true));
@@ -182,6 +183,8 @@ describe("Volna metadata and audio routing", () => {
     config = upsertProxy(config, { name: "HTTP", url: "http://proxy.example:8080" });
     const proxy = config.proxies[0]!.id;
     expect(() => saveProvider(config, { id: "yandex", enabled: true, proxy }))
+      .not.toThrow();
+    expect(() => upsertStreamer(config, { id: streamerId, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy }))
       .toThrow(/admin\.volnaTrustRequired/);
     expect(() => saveProvider(config, {
       id: "yandex", enabled: true, proxy: "direct",
