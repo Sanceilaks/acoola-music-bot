@@ -1,6 +1,6 @@
 {
   "name": "acoola-music-bot",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "module": "src/server/index.ts",
   "type": "module",
   "scripts": {
