@@ -71,11 +71,11 @@ const accentVars = (
 	const playing = playingId ? providerById(playingId) : null;
 
 	return {
-		"--acoola-search": search.accent,
-		"--acoola-search-ink": search.ink,
-		"--acoola-wash": washOf(search.accent),
-		"--acoola-play": playing?.accent ?? "#ffffff",
-		"--acoola-tab": String(Math.max(0, PROVIDERS.findIndex((provider) =>
+		"--akoola-search": search.accent,
+		"--akoola-search-ink": search.ink,
+		"--akoola-wash": washOf(search.accent),
+		"--akoola-play": playing?.accent ?? "#ffffff",
+		"--akoola-tab": String(Math.max(0, PROVIDERS.findIndex((provider) =>
 			provider.id === search.id)))
 	};
 };

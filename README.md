@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.svg" width="407" alt="Acoola">
+  <img src="docs/logo.svg" width="407" alt="Akoola">
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@ Configuration lives in Sharkord plugin storage. Administrators edit it from Gene
 | Source | Search and default metadata | Audio options |
 | --- | --- | --- |
 | YouTube / YouTube Music | youtubei.js | Local yt-dlp, YDLS, Volna |
-| Spotify | Spotify Web API | YouTube recording matched by Acoola (local yt-dlp or YDLS) or Volna |
+| Spotify | Spotify Web API | YouTube recording matched by Akoola (local yt-dlp or YDLS) or Volna |
 | SoundCloud | Local yt-dlp | Raw link, local yt-dlp, YDLS, Volna |
 | Yandex Music | ya-music-api-ts-lib | Native Raw link, trusted Volna |
 
@@ -46,7 +46,7 @@ For a new installation, start with [Install](#install) and [Development](#develo
 ## Providers
 
 - **YouTube / YouTube Music.** Text search, video and song links, playlists, YouTube Music albums and playlists, and `youtu.be` links. Metadata does not request download formats.
-- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Local yt-dlp and YDLS play Acoola's YouTube Music match. Volna receives the Spotify URL and matches the recording itself. Spotify's developer policy does not allow mixing Spotify content with another service's streams.
+- **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Local yt-dlp and YDLS play Akoola's YouTube Music match. Volna receives the Spotify URL and matches the recording itself. Spotify's developer policy does not allow mixing Spotify content with another service's streams.
 - **SoundCloud.** Text search, track links, albums and playlists, user profiles and uploads, public likes, and `on.soundcloud.com` or `snd.sc` short links. The default metadata backend uses local yt-dlp. Volna can resolve supported links when selected in Sources. Flat collection entries with a title and SoundCloud URL need no further request; entries missing that information are resolved individually. Flat profile and likes entries may omit artwork and duration. Collections are capped at 500 tracks.
 - **Yandex Music.** Search, track, album, and playlist links. The OAuth token goes to `https://api.music.yandex.net` for native requests. Using Volna with Yandex requires explicit trust on the selected connection.
 
@@ -124,11 +124,11 @@ Paste the `access_token` value only. Without Yandex Plus the API often returns a
 
 This repository provides source code. Install Bun, run `bun install`, and link the Sharkord SDK packages as described in [Development](#development). Run `bun run build` after linking them.
 
-Build the plugin and put the `acoola-music-bot` directory in Sharkord's plugin directory, usually `~/.config/sharkord/plugins`. See [Data Dir](https://sharkord.com/docs/data-dir).
+Build the plugin and put the `akoola-music-bot` directory in Sharkord's plugin directory, usually `~/.config/sharkord/plugins`. See [Data Dir](https://sharkord.com/docs/data-dir).
 
 `SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/acoola-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud's default metadata backend needs local `yt-dlp`. Remote streaming requires a configured Volna or YDLS connection. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/akoola-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud's default metadata backend needs local `yt-dlp`. Remote streaming requires a configured Volna or YDLS connection. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
 
 ## Player
 

@@ -165,9 +165,9 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 		submitLabel = isSearching ? "player.searching" : "player.search";
 
 	return (
-		<div className="acoola-panel" style={accentVars(source, player.currentProvider)}>
-			<div className="acoola-providers" role="tablist" aria-label={t("player.providerLabel")}>
-				<span className="acoola-provider-glide" aria-hidden="true" />
+		<div className="akoola-panel" style={accentVars(source, player.currentProvider)}>
+			<div className="akoola-providers" role="tablist" aria-label={t("player.providerLabel")}>
+				<span className="akoola-provider-glide" aria-hidden="true" />
 				{PROVIDERS.map((provider) => {
 					const enabled = controller.availability[provider.id];
 
@@ -176,7 +176,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 							key={provider.id}
 							type="button"
 							role="tab"
-							className="acoola-provider"
+							className="akoola-provider"
 							aria-label={t(provider.labelKey)}
 							aria-selected={source === provider.id}
 							aria-disabled={!enabled}
@@ -184,17 +184,17 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 							onClick={() =>
 								controller.setSource(provider.id)}
 						>
-							<span className="acoola-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
+							<span className="akoola-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
 						</button>
 					);
 				})}
 			</div>
 			<PopoverAnchor asChild>
-				<div className="acoola-search">
-					<div className="acoola-search-field">
+				<div className="akoola-search">
+					<div className="akoola-search-field">
 						<SearchIcon />
 						<input
-							className="acoola-search-input"
+							className="akoola-search-input"
 							value={query}
 							placeholder={t(selected.searchKey)}
 							aria-label={t("player.searchLabel")}
@@ -218,18 +218,18 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
 					<button
 						type="button"
-						className="acoola-add"
+						className="akoola-add"
 						disabled={!canSubmit}
 						aria-busy={isAdding || (manual && isSearching)}
 						onClick={submit}
 					>
-						{isAdding || (manual && isSearching) ? <span className="acoola-spinner" aria-hidden="true" /> : null}
+						{isAdding || (manual && isSearching) ? <span className="akoola-spinner" aria-hidden="true" /> : null}
 						{t(submitLabel)}
 					</button>
 				</div>
 			</PopoverAnchor>
 
-			<div className="acoola-search-hint">
+			<div className="akoola-search-hint">
 				{mode
 					? t({
 						live: "player.liveSearchHint", manual: "player.searchPreviewHint", direct: "player.searchDirectHint"
@@ -237,8 +237,8 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					: null}
 			</div>
 
-			<div className="acoola-hero">
-				<div className="acoola-art">
+			<div className="akoola-hero">
+				<div className="akoola-art">
 					{player.currentThumbnailUrl && player.currentThumbnailUrl !== failedArtworkUrl
 						? (
 							<img
@@ -249,7 +249,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 							/>
 						)
 						: (
-							<span className="acoola-art-fallback">
+							<span className="akoola-art-fallback">
 								<NoteIcon size={34} />
 							</span>
 						)}
@@ -257,7 +257,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
 				<div>
 					<div
-						className={isPlaying ? "acoola-eyebrow" : "acoola-eyebrow acoola-eyebrow-idle"}
+						className={isPlaying ? "akoola-eyebrow" : "akoola-eyebrow akoola-eyebrow-idle"}
 					>
 						{player.paused
 							? t("player.paused")
@@ -265,20 +265,20 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 								? t("player.playingFrom", { provider: t(playing.labelKey) })
 								: t("player.silence")}
 					</div>
-					<div className="acoola-title">
+					<div className="akoola-title">
 						{isPlaying && player.currentTrackUrl
-							? <a className="acoola-track-link" href={player.currentTrackUrl} target="_blank" rel="noopener noreferrer">{title}</a>
+							? <a className="akoola-track-link" href={player.currentTrackUrl} target="_blank" rel="noopener noreferrer">{title}</a>
 							: title}
 						{isPlaying && player.currentPreview
 							? (
-								<span className="acoola-preview">
+								<span className="akoola-preview">
 									{" "}
 									{t("player.preview")}
 								</span>
 							)
 							: null}
 					</div>
-					<div className="acoola-sub">
+					<div className="akoola-sub">
 						{!can.play
 							? t("player.noPermission")
 							: isPlaying && addedBy
@@ -288,9 +288,9 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 				</div>
 			</div>
 
-			<div className="acoola-progress">
+			<div className="akoola-progress">
 				<div
-					className="acoola-bar-hit"
+					className="akoola-bar-hit"
 					data-disabled={canSeek ? "false" : "true"}
 					role="slider"
 					aria-label={t("player.seek")}
@@ -321,28 +321,28 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 						seek(seconds);
 					}}
 				>
-					<div className="acoola-bar">
+					<div className="akoola-bar">
 						<div
 							className={
-								scrubSeconds === null ? "acoola-bar-fill" : "acoola-bar-fill acoola-bar-fill-scrub"
+								scrubSeconds === null ? "akoola-bar-fill" : "akoola-bar-fill akoola-bar-fill-scrub"
 							}
 							style={{ width: `${shownProgress}%` }}
 						/>
 					</div>
 				</div>
-				<div className="acoola-times">
+				<div className="akoola-times">
 					<span>{formatDuration(shownElapsed)}</span>
 					<span>{formatDuration(duration)}</span>
 				</div>
 			</div>
 
-			<div className="acoola-controls">
-				<div className="acoola-transport">
+			<div className="akoola-controls">
+				<div className="akoola-transport">
 					<Tooltip content={t("player.shuffle")}>
-						<span className="acoola-tip">
+						<span className="akoola-tip">
 							<button
 								type="button"
-								className="acoola-ctrl acoola-mode"
+								className="akoola-ctrl akoola-mode"
 								aria-label={t("player.shuffle")}
 								aria-pressed={player.shuffle}
 								disabled={isBusy || !can.mode}
@@ -354,10 +354,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 						</span>
 					</Tooltip>
 					<Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
-						<span className="acoola-tip">
+						<span className="akoola-tip">
 							<button
 								type="button"
-								className="acoola-ctrl"
+								className="akoola-ctrl"
 								aria-label={canStopNow ? t("player.stop") : t("player.nothingToStop")}
 								disabled={isBusy || !canStopNow}
 								onClick={stop}
@@ -368,10 +368,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					</Tooltip>
 
 					<Tooltip content={player.paused ? t("player.resume") : t("player.pause")}>
-						<span className="acoola-tip">
+						<span className="akoola-tip">
 							<button
 								type="button"
-								className="acoola-ctrl acoola-ctrl-main"
+								className="akoola-ctrl akoola-ctrl-main"
 								aria-label={player.paused ? t("player.resume") : t("player.pause")}
 								disabled={isBusy || !isPlaying || !can.pause}
 								onClick={pause}
@@ -382,10 +382,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					</Tooltip>
 
 					<Tooltip content={t("player.next")}>
-						<span className="acoola-tip">
+						<span className="akoola-tip">
 							<button
 								type="button"
-								className="acoola-ctrl"
+								className="akoola-ctrl"
 								aria-label={t("player.next")}
 								disabled={
 									isBusy || !can.skip || (!isPlaying && player.queue.length === 0)
@@ -397,10 +397,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 						</span>
 					</Tooltip>
 					<Tooltip content={t(`player.repeat.${player.repeat}`)}>
-						<span className="acoola-tip">
+						<span className="akoola-tip">
 							<button
 								type="button"
-								className="acoola-ctrl acoola-mode"
+								className="akoola-ctrl akoola-mode"
 								aria-label={t(`player.repeat.${player.repeat}`)}
 								aria-pressed={player.repeat !== "off"}
 								disabled={isBusy || !can.mode}
@@ -414,7 +414,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 				</div>
 			</div>
 
-			{errorText ? <div className="acoola-note">{errorText}</div> : null}
+			{errorText ? <div className="akoola-note">{errorText}</div> : null}
 
 			{player.queue.length > 0
 				? (
@@ -430,14 +430,14 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					/>
 				)
 				: (
-					<div className="acoola-empty">{t("player.emptyQueue")}</div>
+					<div className="akoola-empty">{t("player.emptyQueue")}</div>
 				)}
 
 			{!hideCredit
 				? (
-					<div className="acoola-credit">
-						<div className="acoola-madeby">{t("player.madeBy")}</div>
-						<img className="acoola-god" src={godGifUrl} alt={t("credit.alt")} />
+					<div className="akoola-credit">
+						<div className="akoola-madeby">{t("player.madeBy")}</div>
+						<img className="akoola-god" src={godGifUrl} alt={t("credit.alt")} />
 					</div>
 				)
 				: null}
@@ -447,25 +447,25 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 				sideOffset={0}
 				hideWhenDetached={false}
 				avoidCollisions={false}
-				className="acoola-results-overlay"
+				className="akoola-results-overlay"
 				aria-label={t("player.searchResults")}
 				onOpenAutoFocus={(event) =>
 					event.preventDefault()}
 				onCloseAutoFocus={(event) =>
 					event.preventDefault()}
 				onInteractOutside={(event) => {
-					if (event.target instanceof Element && event.target.closest(".acoola-search"))
+					if (event.target instanceof Element && event.target.closest(".akoola-search"))
 						event.preventDefault();
 				}}
 			>
 				{isSearching && (
-					<div role="status" className="acoola-search-status">
-						<span className="acoola-spinner" aria-hidden="true" />
+					<div role="status" className="akoola-search-status">
+						<span className="akoola-spinner" aria-hidden="true" />
 						{t("player.searching")}
 					</div>
 				)}
 				{!isSearching && !searchResults.length && (
-					<div role={empty ? "status" : "alert"} className="acoola-search-status">
+					<div role={empty ? "status" : "alert"} className="akoola-search-status">
 						{empty ? t("search.empty", { text: trimmed }) : t(previewError?.key ?? "error.generic", previewError?.params ?? {})}
 					</div>
 				)}
@@ -474,7 +474,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 						<button
 							key={result.id}
 							type="button"
-							className="acoola-search-result"
+							className="akoola-search-result"
 							disabled={isBusy || !canSearch}
 							onClick={() => {
 								void controller.playSearchResult(result.id);
@@ -527,14 +527,14 @@ const Player = memo(() => {
 						style={{ position: "relative", ...accentVars(controller.source, controller.player.currentProvider) }}
 					>
 						<span
-							className="acoola-toolbar-icon"
+							className="akoola-toolbar-icon"
 							aria-hidden="true"
 							style={{ maskImage: `url("${musicNoteUrl}")`, WebkitMaskImage: `url("${musicNoteUrl}")` }}
 						/>
 						{controller.player.streamActive
 							? (
-								<span className="acoola-dot">
-									<span className="acoola-sr">
+								<span className="akoola-dot">
+									<span className="akoola-sr">
 										{t("player.playingFrom", {
 											provider: t(providerById(controller.player.currentProvider).labelKey)
 										})}
@@ -548,10 +548,10 @@ const Player = memo(() => {
 
 			<PopoverContent
 				align="end"
-				className="acoola-popover"
+				className="akoola-popover"
 				style={{ ...panelStyle, ...accentVars(controller.source, controller.player.currentProvider) }}
 				onInteractOutside={(event) => {
-					if (event.target instanceof Element && event.target.closest(".acoola-results-overlay"))
+					if (event.target instanceof Element && event.target.closest(".akoola-results-overlay"))
 						event.preventDefault();
 				}}
 			>

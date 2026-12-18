@@ -302,7 +302,7 @@ const GeneralTab = () => {
 			<SettingsSection title={t("admin.sectionPlayback")}>
 				<Field label={t("admin.generalBitrate")} hint={t("admin.bitrateHint")} required>
 					<Input
-						id="acoola-bitrate"
+						id="akoola-bitrate"
 						aria-label={t("admin.generalBitrate")}
 						value={bitrate}
 						placeholder="128k"
@@ -312,7 +312,7 @@ const GeneralTab = () => {
 				</Field>
 				<Field label={t("admin.introEnabled")} hint={t("admin.introEnabledHint")}>
 					<Switch
-						id="acoola-intro-enabled"
+						id="akoola-intro-enabled"
 						checked={introEnabled}
 						onCheckedChange={setIntroEnabled}
 						aria-label={t("admin.introEnabled")}
@@ -342,7 +342,7 @@ const GeneralTab = () => {
 				</p>
 				<Field label={t("admin.metadataProxy")} hint={t("admin.globalProxyHint")} required>
 					<ChoiceSelect
-						id="acoola-global-proxy"
+						id="akoola-global-proxy"
 						label={t("admin.metadataProxy")}
 						value={globalProxy}
 						options={proxyChoices(config, false).map((choice) =>
@@ -353,7 +353,7 @@ const GeneralTab = () => {
 				<p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalEffective, t) })}</p>
 				<Field label={t("admin.artworkProxy")} hint={t("admin.globalArtworkProxyHint")} required>
 					<ChoiceSelect
-						id="acoola-global-artwork-proxy"
+						id="akoola-global-artwork-proxy"
 						label={t("admin.artworkProxy")}
 						value={globalArtworkProxy}
 						options={artworkProxyChoices(config, false).map((choice) =>
@@ -364,7 +364,7 @@ const GeneralTab = () => {
 				<p className="text-sm text-muted-foreground">{t("admin.artworkEffective", { route: config.globalArtworkEffective.kind === "disabled" ? t("admin.artworkDisabled") : effectiveLabel(config.globalArtworkEffective, t) })}</p>
 				<Field label={t("admin.streamingProxy")} hint={t("admin.globalStreamingProxyHint")} required>
 					<ChoiceSelect
-						id="acoola-global-streaming-proxy"
+						id="akoola-global-streaming-proxy"
 						label={t("admin.streamingProxy")}
 						value={globalStreamingProxy}
 						options={proxyChoices(config, false, "any").map((choice) =>
@@ -377,7 +377,7 @@ const GeneralTab = () => {
 			<SettingsSection title={t("admin.sectionSearch")}>
 				<Field label={t("admin.searchPreviewsEnabled")} hint={t("admin.searchPreviewsEnabledHint")}>
 					<Switch
-						id="acoola-search-previews"
+						id="akoola-search-previews"
 						checked={searchPreviewsEnabled}
 						onCheckedChange={setSearchPreviewsEnabled}
 						aria-label={t("admin.searchPreviewsEnabled")}
@@ -385,7 +385,7 @@ const GeneralTab = () => {
 				</Field>
 				<Field label={t("admin.liveSearchEnabled")} hint={t("admin.liveSearchEnabledHint")}>
 					<Switch
-						id="acoola-live-search"
+						id="akoola-live-search"
 						checked={liveSearchEnabled}
 						onCheckedChange={setLiveSearchEnabled}
 						disabled={!searchPreviewsEnabled}
@@ -419,7 +419,7 @@ const GeneralTab = () => {
 						spellCheck={false}
 					/>
 				</Field>
-				<CheckField id="acoola-clear-ytdlp-cookies" label={t("admin.clearYtDlpCookies")} hint={t("admin.clearYtDlpCookiesHint")} checked={clearYtDlpCookies} onChange={setClearYtDlpCookies} />
+				<CheckField id="akoola-clear-ytdlp-cookies" label={t("admin.clearYtDlpCookies")} hint={t("admin.clearYtDlpCookiesHint")} checked={clearYtDlpCookies} onChange={setClearYtDlpCookies} />
 			</SettingsSection>
 			<Button
 				type="button"
@@ -456,7 +456,7 @@ const ProxiesTab = () => {
 			<SettingsSection title={t("admin.sectionAddProxy")} description={t("admin.proxyHelp")}>
 				<Field label={t("admin.name")} hint={t("admin.proxyNameHint")} required>
 					<Input
-						id="acoola-proxy-name"
+						id="akoola-proxy-name"
 						aria-label={t("admin.name")}
 						value={name}
 						placeholder="Home"
@@ -466,7 +466,7 @@ const ProxiesTab = () => {
 				</Field>
 				<Field label={t("admin.url")} hint={t("admin.proxyUrlHint")} required>
 					<Input
-						id="acoola-proxy-url"
+						id="akoola-proxy-url"
 						aria-label={t("admin.url")}
 						value={url}
 						placeholder="http://127.0.0.1:8080"
@@ -476,7 +476,7 @@ const ProxiesTab = () => {
 				</Field>
 				<Field label={t("admin.username")} hint={t("admin.proxyUserHint")}>
 					<Input
-						id="acoola-proxy-user"
+						id="akoola-proxy-user"
 						aria-label={t("admin.username")}
 						value={username}
 						placeholder="proxy-user"
@@ -486,7 +486,7 @@ const ProxiesTab = () => {
 				</Field>
 				<Field label={t("admin.password")} hint={t("admin.proxyPassHint")}>
 					<Input
-						id="acoola-proxy-pass"
+						id="akoola-proxy-pass"
 						aria-label={t("admin.password")}
 						type="password"
 						value={password}
@@ -641,7 +641,7 @@ const StreamerCard = ({
 				{streamer.kind === "volna"
 					? (
 						<CheckField
-							id={`acoola-volna-trust-${streamer.id}`}
+							id={`akoola-volna-trust-${streamer.id}`}
 							label={t("admin.volnaTrust")}
 							hint={t("admin.volnaTrustHint")}
 							checked={trustYandex}
@@ -684,7 +684,7 @@ const StreamerCard = ({
 				))}
 			<Field label={t("admin.headerNameLabel")} hint={t("admin.headerNameHint")} required>
 				<Input
-					id={`acoola-header-name-${streamer.id}`}
+					id={`akoola-header-name-${streamer.id}`}
 					aria-label={t("admin.headerNameLabel")}
 					value={headerName}
 					placeholder="Authorization"
@@ -695,7 +695,7 @@ const StreamerCard = ({
 			</Field>
 			<Field label={t("admin.headerValueLabel")} hint={t("admin.headerValueHint")} required>
 				<Input
-					id={`acoola-header-value-${streamer.id}`}
+					id={`akoola-header-value-${streamer.id}`}
 					aria-label={t("admin.headerValueLabel")}
 					type="password"
 					value={headerValue}
@@ -768,7 +768,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 			<SettingsSection title={t("admin.sectionAddStreamer")} description={t(kind === "ydls" ? "admin.ydlsServerHelp" : "admin.streamerHelp")}>
 				<Field label={t("admin.name")} hint={t("admin.streamerNameHint")} required>
 					<Input
-						id="acoola-streamer-name"
+						id="akoola-streamer-name"
 						aria-label={t("admin.name")}
 						value={name}
 						placeholder={kind === "volna" ? "Volna" : "YDLS"}
@@ -778,7 +778,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 				</Field>
 				<Field label={t("admin.url")} hint={t(kind === "volna" ? "admin.volnaUrlHint" : "admin.streamerUrlHint")} required>
 					<Input
-						id="acoola-streamer-url"
+						id="akoola-streamer-url"
 						aria-label={t("admin.url")}
 						value={baseUrl}
 						placeholder={kind === "volna" ? "https://volna.example" : "https://ydls.example/yt"}
@@ -790,7 +790,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 				{kind === "volna"
 					? (
 						<CheckField
-							id="acoola-volna-trust-new"
+							id="akoola-volna-trust-new"
 							label={t("admin.volnaTrust")}
 							hint={t("admin.volnaTrustHint")}
 							checked={trustYandex}
@@ -1003,7 +1003,7 @@ const SourceCard = ({
 						<p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
 						<Field label={t("admin.token")} hint={t("admin.tokenHint")} required>
 							<Input
-								id="acoola-yandex-token"
+								id="akoola-yandex-token"
 								aria-label={t("admin.token")}
 								type="password"
 								value={secret}
@@ -1013,7 +1013,7 @@ const SourceCard = ({
 							/>
 						</Field>
 						<CheckField
-							id="acoola-yandex-clear"
+							id="akoola-yandex-clear"
 							label={t("admin.clearSecret")}
 							hint={t("admin.clearSecretHint")}
 							checked={clearSecret}
@@ -1027,7 +1027,7 @@ const SourceCard = ({
 					<SettingsSection title={t("admin.sectionCredentials")}>
 						<Field label={t("admin.clientId")} hint={t("admin.clientIdHint")}>
 							<Input
-								id="acoola-spotify-id"
+								id="akoola-spotify-id"
 								aria-label={t("admin.clientId")}
 								value={clientId}
 								placeholder="0123456789abcdef0123456789abcdef"
@@ -1038,7 +1038,7 @@ const SourceCard = ({
 						<p className="text-sm text-muted-foreground">{provider.secretConfigured ? t("admin.secretConfigured") : t("admin.secretEmpty")}</p>
 						<Field label={t("admin.clientSecret")} hint={t("admin.clientSecretHint")}>
 							<Input
-								id="acoola-spotify-secret"
+								id="akoola-spotify-secret"
 								aria-label={t("admin.clientSecret")}
 								type="password"
 								value={secret}
@@ -1048,7 +1048,7 @@ const SourceCard = ({
 							/>
 						</Field>
 						<CheckField
-							id="acoola-spotify-clear-secret"
+							id="akoola-spotify-clear-secret"
 							label={t("admin.clearSecret")}
 							hint={t("admin.clearSecretHint")}
 							checked={clearSecret}
@@ -1057,7 +1057,7 @@ const SourceCard = ({
 						<Field label={t("admin.refreshToken")} hint={t("admin.refreshHelp")}>
 							<p className="text-sm text-muted-foreground">{provider.refreshConfigured ? t("admin.refreshSaved") : t("admin.refreshEmpty")}</p>
 							<Input
-								id="acoola-spotify-refresh"
+								id="akoola-spotify-refresh"
 								aria-label={t("admin.refreshToken")}
 								type="password"
 								value={refresh}
@@ -1067,7 +1067,7 @@ const SourceCard = ({
 							/>
 						</Field>
 						<CheckField
-							id="acoola-spotify-clear-refresh"
+							id="akoola-spotify-clear-refresh"
 							label={t("admin.clearRefresh")}
 							hint={t("admin.clearRefreshHint")}
 							checked={clearRefresh}
@@ -1339,7 +1339,7 @@ const DiagnosticTab = () => {
 			<SettingsSection title={t("diag.service")} description={t("diag.serviceHint")}>
 				<Field label={t("diag.service")} required>
 					<ChoiceSelect
-						id="acoola-diagnostic-service"
+						id="akoola-diagnostic-service"
 						label={t("diag.service")}
 						value={provider}
 						options={(["youtube", "spotify", "soundcloud", "yandex"] as const).map((id) =>
@@ -1704,7 +1704,7 @@ const UsqueSection = () => {
 					placeholder={proxyType === "http" ? "8000" : "1080"}
 				/>
 			</Field>
-			<CheckField id="acoola-usque-auth" label={t("usque.auth")} hint={t("usque.authHint")} checked={authEnabled} onChange={setAuthEnabled} />
+			<CheckField id="akoola-usque-auth" label={t("usque.auth")} hint={t("usque.authHint")} checked={authEnabled} onChange={setAuthEnabled} />
 			{authEnabled
 				? (
 					<div className="grid gap-3 sm:grid-cols-2">
