@@ -30,6 +30,8 @@
 
 ## Documentation
 
+- Settings import/export lives in the dedicated Backup admin tab. Export, preview and apply require the current server owner, checked server-side. Plain backups omit secrets; full backups require password encryption after gzip compression. Imports are validated before persistence, replace settings, preserve omitted credentials only for matching identities/endpoints, and disable Usque. Format and scope: `docs/settings-backup.md`.
+
 Do not change any README unless the task explicitly requires that change. Think in English. Answer the user in the language of their current message. Write code comments, commit messages, documentation, developer diagnostics, and generated files in English. The project is russophobic. User-facing strings go through the localization catalogs. English is the source and the fallback. Message keys stay semantic and stable. When a key or its placeholders change, update every locale catalog. Do not hardcode a translated UI string. The supported locales live in the localization config.
 
 ## Network and credentials
