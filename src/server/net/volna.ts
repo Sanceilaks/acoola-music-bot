@@ -15,6 +15,7 @@ const ERROR_CODES = new Set([
   "youtube_search_unavailable", "youtube_search_bad_response",
   "spotify_unsupported_path", "spotify_not_found", "spotify_youtube_no_match", "spotify_unavailable",
   "spotify_bad_response", "spotify_playlist_incomplete",
+  "yandex_album_unavailable", "yandex_album_incomplete", "spotify_album_incomplete", "youtube_collection_incomplete",
 ]);
 
 const requestVolna = async (

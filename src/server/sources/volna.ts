@@ -35,7 +35,7 @@ const soundCloudLink = (url: URL): boolean => {
 const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null => {
   if (provider === "spotify") {
     const target = parseSpotifyUrl(query);
-    return target && target.kind !== "album"
+    return target
       ? `https://open.spotify.com/${target.kind}/${encodeURIComponent(target.id)}` : null;
   }
 
@@ -47,8 +47,6 @@ const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null
     const target = parseYouTubeUrl(url.href);
     if (!target || target.kind === "album") return null;
     const list = url.searchParams.get("list");
-    // YouTube Music album lists use OLAK5uy_ identifiers.
-    if (list?.startsWith("OLAK5uy_")) return null;
     if (list) return `https://www.youtube.com/playlist?list=${encodeURIComponent(list)}`;
     return target.kind === "video" ? `https://www.youtube.com/watch?v=${encodeURIComponent(target.id)}` : null;
   }
@@ -56,6 +54,7 @@ const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null
   if (provider === "soundcloud") return soundCloudLink(url) ? url.href : null;
 
   const target = classifyQuery(url.href);
+  if (target.kind === "album") return `https://music.yandex.ru/album/${target.albumId}`;
   if (target.kind === "track") {
     return target.albumId
       ? `https://music.yandex.ru/album/${target.albumId}/track/${target.trackId}`
@@ -69,11 +68,15 @@ const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null
 
 const stringField = (value: unknown): string => typeof value === "string" ? value.trim() : "";
 
-const trackUrl = (provider: MusicSourceId, id: string, requested: URL, playlist: boolean): string => {
+const trackUrl = (provider: MusicSourceId, id: string, requested: URL, collection: boolean): string => {
   if (provider === "youtube") return `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
   if (provider === "spotify") return `https://open.spotify.com/track/${encodeURIComponent(id)}`;
-  if (provider === "yandex") return playlist ? `https://music.yandex.ru/track/${encodeURIComponent(id)}` : requested.href;
-  if (!playlist) return requested.href;
+  if (provider === "yandex") {
+    const target = classifyQuery(requested.href);
+    if (target.kind === "album") return `https://music.yandex.ru/album/${target.albumId}/track/${id}`;
+    return collection ? `https://music.yandex.ru/track/${encodeURIComponent(id)}` : requested.href;
+  }
+  if (!collection) return requested.href;
 
   const soundCloudId = id.replace(/^soundcloud:tracks:/, "");
   const url = new URL(`https://api.soundcloud.com/tracks/${soundCloudId}`);
@@ -91,7 +94,7 @@ const ID_PATTERNS: Record<MusicSourceId, RegExp> = {
   yandex: /^\d+$/,
 };
 
-const mapTrack = (value: unknown, provider: MusicSourceId, requested: URL, playlist: boolean): PlayableTrack => {
+const mapTrack = (value: unknown, provider: MusicSourceId, requested: URL, sourceKind: "link" | "playlist" | "album"): PlayableTrack => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw userError("volna.metadataInvalid");
   const row = value as Record<string, unknown>;
   const source = stringField(row.source);
@@ -102,25 +105,30 @@ const mapTrack = (value: unknown, provider: MusicSourceId, requested: URL, playl
   const artist = stringField(row.artist);
   const title = stringField(row.title) || id;
   const duration = row.duration_ms;
+  const album = provider === "yandex" && sourceKind === "album" ? classifyQuery(requested.href) : null;
   return blankTrack({
     sourceId: provider,
-    trackId: id,
+    trackId: album?.kind === "album" ? `${id}:${album.albumId}` : id,
     label: artist ? `${artist} — ${title}` : title,
     artists: artist ? [artist] : [],
-    canonicalUrl: trackUrl(provider, id, requested, playlist),
+    canonicalUrl: trackUrl(provider, id, requested, sourceKind !== "link"),
     coverUrl: httpUrl(stringField(row.artwork_url))?.href ?? null,
     durationSeconds: typeof duration === "number" && Number.isFinite(duration) && duration >= 0 ? duration / 1000 : null,
-    source: playlist ? "playlist" : "link",
+    source: sourceKind,
   });
 };
 
 const mapVolnaMetadata = (value: unknown, provider: MusicSourceId, url: string): LoadedTracks => {
-  const playlist = Array.isArray(value);
-  const rows = playlist ? value : [value];
-  if (rows.length === 0) throw userError("playlist.empty");
-
   const requested = new URL(url);
-  return { title: null, tracks: rows.map((row) => mapTrack(row, provider, requested, playlist)) };
+  const album = provider === "spotify" ? parseSpotifyUrl(url)?.kind === "album"
+    : provider === "youtube" ? requested.searchParams.get("list")?.startsWith("OLAK5uy_") === true
+      : provider === "yandex" && classifyQuery(url).kind === "album";
+  const collection = Array.isArray(value);
+  if (album && !collection) throw userError("volna.metadataInvalid");
+  const rows = collection ? value : [value];
+  if (rows.length === 0) throw userError(album ? "album.empty" : "playlist.empty");
+  const sourceKind = album ? "album" : collection ? "playlist" : "link";
+  return { title: null, tracks: rows.map((row) => mapTrack(row, provider, requested, sourceKind)) };
 };
 
 const resolveWithVolna = async (

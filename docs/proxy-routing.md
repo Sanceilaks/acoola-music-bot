@@ -22,7 +22,7 @@ flowchart TD
   G --> P
 ```
 
-Selected Volna metadata servers still race in parallel. Each uses its own instance proxy. The first valid mapped result wins, and losing requests and bodies are cancelled. YDLS does not resolve metadata.
+Selected Volna metadata servers race track, supported album, and playlist requests in parallel. Each uses its own instance proxy. The first valid mapped result wins, and losing requests and bodies are cancelled. YDLS does not resolve metadata.
 
 ## Streaming entries
 
