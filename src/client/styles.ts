@@ -150,6 +150,7 @@ const CSS = `
 }
 .acoola-ctrl:hover:not(:disabled) { color: #fff; transform: scale(1.1); }
 .acoola-ctrl:disabled { opacity: 0.35; cursor: not-allowed; }
+.acoola-mode[aria-pressed="true"] { color: #1ed760; }
 .acoola-ctrl-main {
   width: 48px; height: 48px; padding: 0; border-radius: 50%;
   background: #fff; color: #000;

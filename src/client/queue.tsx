@@ -117,7 +117,7 @@ const Queue = ({
 				{queue.map((item) =>
 					(
 						<QueueRow
-							key={`${item.position}-${item.label}`}
+							key={item.id}
 							item={item}
 							isBusy={isBusy}
 							canJump={canJump}

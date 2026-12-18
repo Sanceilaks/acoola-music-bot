@@ -5,7 +5,7 @@ import { memo, useEffect, useState, type PointerEvent } from "react";
 import { parseUserText } from "../i18n/text";
 import { godGifUrl, musicNoteUrl } from "./assets/credit-assets";
 import { usePluginT } from "./i18n";
-import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from "./icons";
+import { NoteIcon, PauseIcon, PlayIcon, RepeatIcon, SearchIcon, ShuffleIcon, SkipIcon, StopIcon } from "./icons";
 import { Queue } from "./queue";
 import { providerForLink } from "./link-provider";
 import { useUserName } from "./store";
@@ -276,6 +276,18 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
 			<div className="acoola-controls">
 				<div className="acoola-transport">
+					<button
+						type="button"
+						className="acoola-ctrl acoola-mode"
+						aria-label={t("player.shuffle")}
+						title={t("player.shuffle")}
+						aria-pressed={player.shuffle}
+						disabled={isBusy || !can.mode}
+						onClick={() =>
+							controller.setPlaybackMode({ shuffle: !player.shuffle })}
+					>
+						<ShuffleIcon />
+					</button>
 					<Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
 						<span className="acoola-tip">
 							<button
@@ -319,6 +331,18 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 							</button>
 						</span>
 					</Tooltip>
+					<button
+						type="button"
+						className="acoola-ctrl acoola-mode"
+						aria-label={t(`player.repeat.${player.repeat}`)}
+						title={t(`player.repeat.${player.repeat}`)}
+						aria-pressed={player.repeat !== "off"}
+						disabled={isBusy || !can.mode}
+						onClick={() =>
+							controller.setPlaybackMode({ repeat: player.repeat === "off" ? "track" : player.repeat === "track" ? "queue" : "off" })}
+					>
+						<RepeatIcon single={player.repeat === "track"} />
+					</button>
 				</div>
 			</div>
 

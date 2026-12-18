@@ -3,6 +3,7 @@ import { userError } from "../i18n/text";
 import { killMusicStream } from "./ffmpeg";
 import { withChannelLock } from "./playback-lock";
 import {
+	completeQueueTrack,
 	getExistingState,
 	getPlayerStateSnapshot,
 	takeExternalStreams,
@@ -150,13 +151,21 @@ const requestChannelStop = (
 	state.endAction = "stop";
 	state.skipWaiters = 0;
 
-	if (clearQueue)
+	if (clearQueue) {
 		state.queue = [];
+		state.failedTracks.clear();
+	}
+
+	const interrupted = clearQueue ? null : state.currentTrack;
 
 	state.currentTrack = null;
 	state.playbackStartedAtEpochMs = null;
 
 	void withChannelLock(channelId, () => {
+		if (getExistingState(channelId) !== state)
+			return;
+
+		completeQueueTrack(channelId, interrupted, "failed");
 		cleanupChannel(ctx, channelId);
 	});
 };

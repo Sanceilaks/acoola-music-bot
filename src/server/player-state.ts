@@ -5,7 +5,7 @@ import type {
 	Router,
 	TExternalStreamHandle
 } from "@sharkord/plugin-sdk";
-import type { PlayerQueueEntry, PlayerStateSnapshot, UserText } from "../contract";
+import type { PlayerQueueEntry, PlayerStateSnapshot, RepeatMode, UserText } from "../contract";
 import type { TSpawnedStreamProcess } from "./ffmpeg";
 import type { ProxyFetch } from "./net/fetch";
 import type { AudioBody, AudioStreamInput, PlayableTrack, ResolvedAudio } from "./sources/types";
@@ -13,6 +13,8 @@ import { artworkUrlForTrack } from "./artwork";
 import { getConfig } from "./config/runtime";
 
 type QueueItem = PlayableTrack & {
+	queueId?: string;
+	queueOrder?: number;
 	invokerUserId: number;
 	localFilePath?: string;
 	labelKey?: string;
@@ -37,6 +39,10 @@ type ChannelStreamState = {
 	skipWaiters: number;
 	playbackStartedAtEpochMs: number | null;
 	queue: QueueItem[];
+	shuffle: boolean;
+	repeat: RepeatMode;
+	queueSequence: number;
+	failedTracks: Set<QueueItem>;
 	endAction: "none" | "next" | "stop";
 	fastFails: number;
 	playbackError: UserText | null;
@@ -79,6 +85,10 @@ const createInitialState = (): ChannelStreamState =>
 		skipWaiters: 0,
 		playbackStartedAtEpochMs: null,
 		queue: [],
+		shuffle: false,
+		repeat: "off",
+		queueSequence: 0,
+		failedTracks: new Set(),
 		endAction: "none",
 		fastFails: 0,
 		playbackError: null,
@@ -103,6 +113,64 @@ const getState = (channelId: number): ChannelStreamState => {
 const getExistingState = (channelId: number): ChannelStreamState | undefined =>
 	channelStreams.get(channelId);
 
+const identifyQueueItem = (state: ChannelStreamState, item: QueueItem): QueueItem => {
+	item.queueId ??= crypto.randomUUID();
+	item.queueOrder ??= state.queueSequence++;
+
+	return item;
+};
+
+const setShuffle = (channelId: number, enabled: boolean): void => {
+	const state = getState(channelId);
+
+	if (state.shuffle === enabled)
+		return;
+
+	for (const item of state.queue)
+		identifyQueueItem(state, item);
+
+	state.shuffle = enabled;
+
+	if (!enabled) {
+		state.queue.sort((a, b) =>
+			a.queueOrder! - b.queueOrder!);
+
+		return;
+	}
+
+	for (let index = state.queue.length - 1; index > 0; index--) {
+		const other = Math.floor(Math.random() * (index + 1));
+
+		[state.queue[index], state.queue[other]] = [state.queue[other]!, state.queue[index]!];
+	}
+};
+
+// Failed tracks remain available for an explicit retry. Automatic advancement
+// skips them until the user retries or a track plays successfully.
+const completeQueueTrack = (channelId: number, item: QueueItem | null, outcome: "ended" | "skipped" | "failed"): QueueItem | null => {
+	const state = getState(channelId);
+
+	if (!item || item.sourceId === "local")
+		return null;
+
+	identifyQueueItem(state, item);
+
+	if (outcome === "failed")
+		state.failedTracks.add(item);
+
+	if (outcome === "ended" && state.repeat === "track")
+		return item;
+
+	if ((outcome === "failed" || state.repeat === "queue") && !state.queue.includes(item)) {
+		if (outcome !== "failed" || !state.shuffle)
+			item.queueOrder = state.queueSequence++;
+
+		state.queue.push(item);
+	}
+
+	return null;
+};
+
 const enqueueTrack = (
 	channelId: number,
 	track: PlayableTrack,
@@ -110,15 +178,21 @@ const enqueueTrack = (
 ): number => {
 	const state = getState(channelId);
 
-	state.queue.push({ ...track, invokerUserId });
+	const item = identifyQueueItem(state, { ...track, invokerUserId });
+	const position = state.shuffle ? Math.floor(Math.random() * (state.queue.length + 1)) : state.queue.length;
 
-	return state.queue.length;
+	state.queue.splice(position, 0, item);
+
+	return position + 1;
 };
 
-const takeNextFromQueue = (channelId: number): QueueItem | null => {
+const takeNextFromQueue = (channelId: number, skipFailed = false): QueueItem | null => {
 	const state = getState(channelId);
 
-	return state.queue.shift() ?? null;
+	const index = state.queue.findIndex((item) =>
+		!skipFailed || !state.failedTracks.has(item));
+
+	return index < 0 ? null : identifyQueueItem(state, state.queue.splice(index, 1)[0]!);
 };
 
 const removeQueueItem = (
@@ -136,6 +210,9 @@ const removeQueueItem = (
 		return null;
 
 	const [removedItem] = state.queue.splice(queueIndex, 1);
+
+	if (removedItem)
+		state.failedTracks.delete(removedItem);
 
 	return removedItem ?? null;
 };
@@ -176,6 +253,7 @@ const trackPageUrl = (track: QueueItem | null): string | null => {
 const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
 	state.queue.map((item, index) =>
 		({
+			id: identifyQueueItem(state, item).queueId!,
 			position: index + 1,
 			label: item.label,
 			url: trackPageUrl(item),
@@ -199,6 +277,8 @@ const emptyPlayerStateSnapshot = (): PlayerStateSnapshot =>
 		playbackStartedAtEpochMs: null,
 		currentTrackDurationSeconds: null,
 		currentSeekable: false,
+		shuffle: false,
+		repeat: "off",
 		queue: [],
 		playbackError: null
 	});
@@ -228,6 +308,8 @@ const getPlayerStateSnapshot = (
 		playbackStartedAtEpochMs: state.playbackStartedAtEpochMs,
 		currentTrackDurationSeconds: state.currentTrack?.durationSeconds ?? null,
 		currentSeekable: !!state.preparedAudio && (!state.preparedAudio.body || !!state.preparedAudio.reopen),
+		shuffle: state.shuffle,
+		repeat: state.repeat,
 		queue: buildQueueEntries(state),
 		playbackError: state.streamActive ? null : state.playbackError
 	};
@@ -241,6 +323,9 @@ const clearAllChannelStates = (): void => {
 };
 
 export {
+	completeQueueTrack,
+	identifyQueueItem,
+	setShuffle,
 	clearAllChannelStates,
 	emptyPlayerStateSnapshot,
 	enqueueTrack,

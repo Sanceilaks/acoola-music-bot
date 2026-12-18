@@ -2,7 +2,7 @@ import { Permission } from "@sharkord/plugin-sdk";
 import { text, translate, userError } from "../i18n/text";
 import { failureLine } from "./stream/label";
 import { beginSkip, withChannelLock } from "./playback-lock";
-import { getExistingState, getPlayerStateSnapshot, getState, removeQueueItem } from "./player-state";
+import { completeQueueTrack, getExistingState, getPlayerStateSnapshot, getState, removeQueueItem, setShuffle } from "./player-state";
 import { signalMusicStream } from "./ffmpeg";
 import { assertFfmpegReady } from "./ffmpeg-status";
 import { resolveMusic } from "./sources/registry";
@@ -89,6 +89,33 @@ const registerPlayerActions = (
 	});
 
 	ctx.actions.register({
+		name: "setPlaybackMode",
+		description: "Changes shuffle and repeat for the channel",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.queue");
+
+			if (payload.repeat !== undefined && !["off", "track", "queue"].includes(payload.repeat))
+				throw userError("queue.invalidMode");
+
+			if (payload.shuffle !== undefined && typeof payload.shuffle !== "boolean")
+				throw userError("queue.invalidMode");
+
+			await withChannelLock(channelId, () => {
+				const state = getState(channelId);
+
+				if (payload.shuffle !== undefined)
+					setShuffle(channelId, payload.shuffle);
+
+				if (payload.repeat !== undefined)
+					state.repeat = payload.repeat;
+			});
+
+			return buildActionResult(ctx, text("queue.modeUpdated"), channelId);
+		}
+	});
+
+	ctx.actions.register({
 		name: "nextMusic",
 		description: "Skips to the next queued track",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -136,9 +163,12 @@ const registerPlayerActions = (
 					throw userError("queue.missing");
 
 				state.fastFails = 0;
+				state.failedTracks.clear();
 
-				if (channelHasLivePlayback(state))
+				if (channelHasLivePlayback(state)) {
+					completeQueueTrack(channelId, state.currentTrack, "skipped");
 					retireLivePlayback(ctx, channelId);
+				}
 
 				return startMusicStream(ctx, channelId, selectedItem, options);
 			});
@@ -242,6 +272,7 @@ const registerPlayerActions = (
 
 				state.skipWaiters = 0;
 				state.queue = [];
+				state.failedTracks.clear();
 				state.fastFails = 0;
 				state.playbackError = null;
 				retireLivePlayback(ctx, channelId);

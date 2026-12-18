@@ -1,6 +1,6 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, TSharkord } from "../contract";
+import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, RepeatMode, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
@@ -18,6 +18,8 @@ const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
 	playbackStartedAtEpochMs: null,
 	currentTrackDurationSeconds: null,
 	currentSeekable: false,
+	shuffle: false,
+	repeat: "off",
 	queue: [],
 	playbackError: null
 };
@@ -83,7 +85,8 @@ const usePlayer = () => {
 		pause: useCanUseAction<TSharkord>("pauseMusic"),
 		seek: useCanUseAction<TSharkord>("seekMusic"),
 		jump: useCanUseAction<TSharkord>("jumpToQueueItem"),
-		remove: useCanUseAction<TSharkord>("removeQueueItem")
+		remove: useCanUseAction<TSharkord>("removeQueueItem"),
+		mode: useCanUseAction<TSharkord>("setPlaybackMode")
 	};
 
 	const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
@@ -228,6 +231,9 @@ const usePlayer = () => {
 		source,
 		player,
 		progressPercent,
+		setPlaybackMode: (mode: { shuffle?: boolean; repeat?: RepeatMode }) =>
+			run(() =>
+				callAction("setPlaybackMode", mode)),
 		remove: (position: number) =>
 			run(() =>
 				callAction("removeQueueItem", { position })),

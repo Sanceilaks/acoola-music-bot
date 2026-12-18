@@ -2,8 +2,10 @@ import type { MusicProviderId, StreamMode, StreamerKind } from "./streaming";
 import type { GlobalMetadataSource, MetadataSource } from "./metadata";
 
 type MusicSourceId = MusicProviderId;
+type RepeatMode = "off" | "track" | "queue";
 
 type PlayerQueueEntry = {
+	id: string;
 	position: number;
 	label: string;
 	url: string | null;
@@ -39,6 +41,8 @@ type PlayerStateSnapshot = {
 	playbackStartedAtEpochMs: number | null;
 	currentTrackDurationSeconds: number | null;
 	currentSeekable: boolean;
+	shuffle: boolean;
+	repeat: RepeatMode;
 	queue: PlayerQueueEntry[];
 	playbackError: UserText | null;
 };
@@ -280,6 +284,10 @@ type TSharkord = {
 			payload: { position: number };
 			response: PlayerActionResponse;
 		};
+		setPlaybackMode: {
+			payload: { shuffle?: boolean; repeat?: RepeatMode };
+			response: PlayerActionResponse;
+		};
 		nextMusic: {
 			payload: void;
 			response: PlayerActionResponse;
@@ -327,6 +335,7 @@ export type {
 	PlayerActionResponse,
 	PlayerQueueEntry,
 	PlayerStateSnapshot,
+	RepeatMode,
 	ProviderAvailability,
 	PublicConfig,
 	PublicProvider,

@@ -8,9 +8,11 @@ import {
 } from "./ffmpeg";
 import { queuedDropsForExtraSkips, claimSkips, withChannelLock } from "./playback-lock";
 import {
+	completeQueueTrack,
 	enqueueTrack,
 	getExistingState,
 	getState,
+	identifyQueueItem,
 	takeNextFromQueue,
 	type PreparedAudio,
 	type QueueItem
@@ -88,7 +90,7 @@ const startMusicStream = async (
 	state.streamStarting = true;
 	state.paused = false;
 	state.pausedAtEpochMs = null;
-	state.currentTrack = track;
+	state.currentTrack = identifyQueueItem(state, track);
 	state.endAction = "none";
 
 	const generation = state.ffmpegEpoch;
@@ -108,6 +110,9 @@ const startMusicStream = async (
 
 		if (state.ffmpegEpoch === generation)
 			state.ffmpegEpoch += 1;
+
+		if (state.skipWaiters > 0 && state.endAction !== "stop")
+			completeQueueTrack(channelId, track, "skipped");
 
 		releaseOwnedResources(ctx, channelId, state);
 		state.currentTrack = null;
@@ -290,13 +295,14 @@ const startMusicStream = async (
 		state.currentTrack = null;
 		state.playbackStartedAtEpochMs = null;
 		state.fastFails = failedStarts + 1;
+		completeQueueTrack(channelId, track, "failed");
 
 		const route = opened?.route ? ` (${opened.route})` : "";
 
 		ctx.logger.error(`Playback did not start${route}`, failureLine(error));
 
 		const nextItem = continueAfterFailedStart(state.queue.length, state.fastFails)
-			? takeNextFromQueue(channelId)
+			? takeNextFromQueue(channelId, true)
 			: null;
 
 		state.playbackError = noticeOf(error);
@@ -306,6 +312,7 @@ const startMusicStream = async (
 			return startMusicStream(ctx, channelId, nextItem, options, state.fastFails);
 
 		state.endAction = "stop";
+		publishPlayerState(ctx, channelId);
 
 		throw error;
 	} finally {
@@ -331,8 +338,6 @@ const finishTrack = async (
 		? Math.max(0, (Date.now() - startedAt) / 1000)
 		: (played?.durationSeconds ?? 0);
 
-	const queueHasItems = state.queue.length > 0;
-
 	state.endAction = "none";
 	cleanupChannel(ctx, channelId);
 	state.currentTrack = null;
@@ -348,6 +353,11 @@ const finishTrack = async (
 
 	state.fastFails = failedFast ? state.fastFails + 1 : 0;
 
+	if (!failedFast)
+		state.failedTracks.clear();
+
+	const repeated = completeQueueTrack(channelId, played, failedFast ? "failed" : endAction === "next" ? "skipped" : "ended");
+
 	if (state.fastFails >= FAST_FAIL_LIMIT) {
 		ctx.logger.error(
 			"Stopped advancing the queue after repeated tracks that died immediately"
@@ -357,10 +367,11 @@ const finishTrack = async (
 		return;
 	}
 
-	const shouldContinue = endAction === "next" || queueHasItems;
+	if (repeated) {
+		await startMusicStream(ctx, channelId, repeated, options);
 
-	if (!shouldContinue)
 		return;
+	}
 
 	if (state.queue.length === 0) {
 		publishPlayerState(ctx, channelId);
@@ -376,7 +387,7 @@ const playNextInQueue = async (
 	channelId: number,
 	options: PlaybackSettings
 ): Promise<UserText> => {
-	const nextItem = takeNextFromQueue(channelId);
+	const nextItem = takeNextFromQueue(channelId, true);
 
 	if (!nextItem) {
 		publishPlayerState(ctx, channelId);
@@ -410,14 +421,16 @@ const consumeSkips = async (
 		return text("skip.busy");
 
 	state.fastFails = 0;
+	state.failedTracks.clear();
 
 	if (channelHasLivePlayback(state)) {
 		const drops = queuedDropsForExtraSkips(skips, state.queue.length);
 
+		completeQueueTrack(channelId, state.currentTrack, "skipped");
 		retireLivePlayback(ctx, channelId);
 
 		for (let left = drops; left > 0; left -= 1)
-			takeNextFromQueue(channelId);
+			completeQueueTrack(channelId, takeNextFromQueue(channelId), "skipped");
 	}
 
 	return playNextInQueue(ctx, channelId, options);
@@ -542,6 +555,7 @@ const seekMusicStream = async (
 	} catch (error) {
 		if (getExistingState(channelId) === state) {
 			state.endAction = "stop";
+			completeQueueTrack(channelId, state.currentTrack, "failed");
 			state.currentTrack = null;
 			state.playbackStartedAtEpochMs = null;
 			cleanupChannel(ctx, channelId);
@@ -579,6 +593,9 @@ const queueOrStart = async (
 
 	const prefixIntro = shouldPrefixIntro(state.queue.length);
 
+	state.failedTracks.clear();
+	state.fastFails = 0;
+
 	if (channelHasLivePlayback(state))
 		retireLivePlayback(ctx, channelId);
 
@@ -605,13 +622,15 @@ const queueOrStart = async (
 		}
 	}
 
+	const firstItem = identifyQueueItem(state, { ...first, invokerUserId });
+
 	for (const track of rest)
 		enqueueTrack(channelId, track, invokerUserId);
 
 	const started = await startMusicStream(
 		ctx,
 		channelId,
-		{ ...first, invokerUserId },
+		firstItem,
 		options
 	);
 
