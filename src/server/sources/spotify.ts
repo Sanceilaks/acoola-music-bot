@@ -4,7 +4,7 @@ import type { Album } from "@spotify/web-api-ts-sdk";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError, type MessageParams } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
-import { createFetch, proxyKey } from "../net/fetch";
+import { cancellableFetch, createFetch, metadataSignal, proxyKey } from "../net/fetch";
 import {
 	pickMatch,
 	scoreRecording,
@@ -44,7 +44,7 @@ const spotifyClient = (config: StoredConfig): SpotifyApi => {
 			fetchImpl,
 			provider.refreshToken
 		),
-		{ fetch: fetchImpl }
+		{ fetch: cancellableFetch(fetchImpl) }
 	);
 
 	clients.set(key, created);
@@ -300,7 +300,7 @@ const matchSpotifyAudio = async (
 const spotifySource: MusicSource = {
 	id: "spotify",
 	claim: claimsSpotify,
-	resolve: async (query, runtime) => {
+	resolve: async (query, runtime, searchLimit, signal) => {
 		requireCredentials(runtime);
 
 		const api = spotifyClient(runtime.config);
@@ -308,20 +308,24 @@ const spotifySource: MusicSource = {
 
 		try {
 			if (!target) {
-				const found = await api.search(query.trim(), ["track"], undefined, 5);
+				const requestLimit = Math.min(searchLimit ?? 5, 10) as NonNullable<Parameters<SpotifyApi["search"]>[3]>;
 
-				const track = found.tracks.items.find((item) =>
-					item.id);
+				const found = await metadataSignal.run(signal, () =>
+					api.search(query.trim(), ["track"], undefined, requestLimit));
 
-				if (!track)
-					throw userError("search.empty", { text: query.trim() });
+				const items = found.tracks.items.filter((item) =>
+					item.id).slice(0, searchLimit ?? 1);
 
-				const playable = fromTrack(track, "search");
+				const tracks = items.flatMap((item) => {
+					const playable = fromTrack(item, "search");
 
-				if (!playable)
-					throw userError("search.unavailable", { text: query.trim() });
+					return playable ? [playable] : [];
+				});
 
-				return { title: null, tracks: [playable] };
+				if (!tracks.length)
+					throw userError(items.length ? "search.unavailable" : "search.empty", { text: query.trim() });
+
+				return { title: null, tracks };
 			}
 
 			if (target.kind === "track") {

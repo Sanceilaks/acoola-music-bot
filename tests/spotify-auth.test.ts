@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SpotifyApi } from "@spotify/web-api-ts-sdk";
 import { defaultConfig, publicConfig, saveProvider, upsertProxy } from "../src/server/config/model";
-import type { ProxyFetch } from "../src/server/net/fetch";
+import { cancellableFetch, metadataSignal, type ProxyFetch } from "../src/server/net/fetch";
 import { ProxiedClientCredentials } from "../src/server/sources/spotify-auth";
 import { spotifyCacheKey, spotifyClient } from "../src/server/sources/spotify";
 
@@ -22,12 +22,13 @@ describe("spotify transport auth", () => {
 			release = resolve;
 		});
 
-		const fetchImpl: ProxyFetch = async (input) => {
+		const fetchImpl: ProxyFetch = async (input, init) => {
 			const url = String(input);
 
 			urls.push(url);
 
 			if (url.includes("accounts.spotify.com")) {
+				expect(init?.signal).toBeUndefined();
 				tokenCalls += 1;
 				await gate;
 
@@ -38,10 +39,15 @@ describe("spotify transport auth", () => {
 		};
 
 		const strategy = new ProxiedClientCredentials("id", "secret", fetchImpl);
-		const api = new SpotifyApi(strategy, { fetch: fetchImpl });
-		const first = strategy.getOrCreateAccessToken();
+		const api = new SpotifyApi(strategy, { fetch: cancellableFetch(fetchImpl) });
+		const search = new AbortController();
+
+		const first = metadataSignal.run(search.signal, () =>
+			strategy.getOrCreateAccessToken());
+
 		const second = strategy.getOrCreateAccessToken();
 
+		search.abort();
 		release();
 
 		const [left, right] = await Promise.all([first, second]);

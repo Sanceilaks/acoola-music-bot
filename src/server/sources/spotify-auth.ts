@@ -1,5 +1,5 @@
 import type { AccessToken, IAuthStrategy, SdkConfiguration } from "@spotify/web-api-ts-sdk";
-import type { ProxyFetch } from "../net/fetch";
+import { metadataSignal, type ProxyFetch } from "../net/fetch";
 
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
 
@@ -46,7 +46,9 @@ class ProxiedClientCredentials implements IAuthStrategy {
 			return Promise.resolve(current);
 
 		if (!this.pending) {
-			const request = this.requestToken().finally(() => {
+			// A token refresh is shared by concurrent requests and must outlive any one search.
+			const request = metadataSignal.run(undefined, () =>
+				this.requestToken()).finally(() => {
 				this.pending = null;
 			});
 

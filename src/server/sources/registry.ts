@@ -67,6 +67,35 @@ const resolveMusic = async (
 		({ ...track, youtubeMusic })) };
 };
 
+const searchMusic = async (
+	query: string,
+	sourceId: MusicSourceId,
+	runtime: PlaybackRuntime,
+	signal: AbortSignal
+): Promise<PlayableTrack[]> => {
+	const trimmed = query.trim();
+
+	if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed))
+		throw userError("query.unknown");
+
+	const id = selectSource(trimmed, sourceId);
+
+	const source = sources.find((candidate) =>
+		candidate.id === id)!;
+
+	const limit = runtime.config.searchResultLimit;
+
+	// Provider searches are native; Volna only accepts supported media URLs.
+	signal.throwIfAborted();
+
+	const { tracks } = await source.resolve(trimmed, runtime, limit, signal);
+
+	signal.throwIfAborted();
+
+	return tracks.slice(0, limit).map((track) =>
+		id === "youtube" ? { ...track, youtubeMusic: true } : track);
+};
+
 const openTrackAudio = async (
 	track: PlayableTrack & { localFilePath?: string },
 	runtime: PlaybackRuntime,
@@ -96,4 +125,4 @@ const openTrackAudio = async (
 	return { ...audio, remove: audio.remove ?? null };
 };
 
-export { openTrackAudio, resolveMusic, selectSource };
+export { openTrackAudio, resolveMusic, searchMusic, selectSource };

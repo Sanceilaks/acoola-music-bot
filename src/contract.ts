@@ -105,6 +105,9 @@ type PublicProvider = {
 type PublicConfig = {
 	bitrate: string;
 	introEnabled: boolean;
+	searchPreviewsEnabled: boolean;
+	liveSearchEnabled: boolean;
+	searchResultLimit: number;
 	globalProxy: "direct" | string;
 	globalMetadataSource: GlobalMetadataSource;
 	globalArtworkProxy: "disabled" | "direct" | string;
@@ -160,6 +163,13 @@ type UsqueStatus = {
 
 type ProviderAvailability = Record<MusicSourceId, boolean>;
 
+type SearchResult = {
+	id: string;
+	provider: MusicSourceId;
+	label: string;
+	durationSeconds: number | null;
+};
+
 type TSharkord = {
 	actions: {
 		getPlayerState: {
@@ -192,6 +202,9 @@ type TSharkord = {
 			payload: {
 				bitrate: string;
 				introEnabled?: boolean;
+				searchPreviewsEnabled?: boolean;
+				liveSearchEnabled?: boolean;
+				searchResultLimit?: number;
 				globalProxy: "direct" | string;
 				globalMetadataSource?: GlobalMetadataSource;
 				globalArtworkProxy?: "disabled" | "direct" | string;
@@ -281,6 +294,22 @@ type TSharkord = {
 			payload: { query: string; source?: MusicSourceId };
 			response: PlayerActionResponse;
 		};
+		searchMusic: {
+			payload: { query: string; source: MusicSourceId; requestId: string; live: boolean };
+			response: { enabled: boolean; results: SearchResult[] };
+		};
+		cancelSearch: {
+			payload: { requestId: string };
+			response: void;
+		};
+		getSearchSettings: {
+			payload: void;
+			response: { enabled: boolean; live: boolean };
+		};
+		playSearchResult: {
+			payload: { id: string; queue?: boolean };
+			response: PlayerActionResponse;
+		};
 		removeQueueItem: {
 			payload: { position: number };
 			response: PlayerActionResponse;
@@ -341,6 +370,7 @@ export type {
 	PlayerQueueEntry,
 	PlayerStateSnapshot,
 	RepeatMode,
+	SearchResult,
 	ProviderAvailability,
 	PublicConfig,
 	PublicProvider,

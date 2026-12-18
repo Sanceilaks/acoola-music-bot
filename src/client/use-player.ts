@@ -1,6 +1,6 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, RepeatMode, TSharkord } from "../contract";
+import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, RepeatMode, SearchResult, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
@@ -99,6 +99,33 @@ const usePlayer = () => {
 
 	const [isBusy, setIsBusy] = useState(false);
 	const [isAdding, setIsAdding] = useState(false);
+	const [searchState, setSearchState] = useState<"idle" | "loading" | "ready">("idle");
+	const searchTimerRef = useRef<number | null>(null);
+	const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+	const [searchError, setSearchError] = useState("");
+	const [searchSettings, setSearchSettings] = useState<TSharkord["actions"]["getSearchSettings"]["response"] | null>(null);
+	const searchRequestRef = useRef<string | null>(null);
+
+	const cancelSearch = useCallback(() => {
+		if (searchTimerRef.current !== null) {
+			window.clearTimeout(searchTimerRef.current);
+			searchTimerRef.current = null;
+		}
+
+		const requestId = searchRequestRef.current;
+
+		searchRequestRef.current = null;
+
+		if (requestId)
+			void callAction("cancelSearch", { requestId }).catch(() => {});
+	}, []);
+
+	const clearSearch = useCallback(() => {
+		cancelSearch();
+		setSearchResults([]);
+		setSearchError("");
+		setSearchState("idle");
+	}, [cancelSearch]);
 
 	const [availability, setAvailability] = useState<ProviderAvailability>({
 		youtube: true,
@@ -115,12 +142,14 @@ const usePlayer = () => {
 	useLayoutEffect(() => {
 		activeChannelRef.current = currentVoiceChannelId ?? null;
 		playerUpdatesRef.current += 1;
+		clearSearch();
 
 		return () => {
 			activeChannelRef.current = null;
 			playerUpdatesRef.current += 1;
+			cancelSearch();
 		};
-	}, [currentVoiceChannelId]);
+	}, [currentVoiceChannelId, cancelSearch, clearSearch]);
 
 	const refreshPlayer = useCallback(async () => {
 		const channelId = activeChannelRef.current;
@@ -201,6 +230,10 @@ const usePlayer = () => {
 
 		const refresh = () => {
 			void refreshPlayer();
+			void callAction("getSearchSettings").then((settings) => {
+				if (!cancelled)
+					setSearchSettings(settings);
+			}).catch(() => {});
 		};
 
 		refresh();
@@ -217,7 +250,8 @@ const usePlayer = () => {
 	const run = useCallback(
 		async (
 			call: () => Promise<PlayerActionResponse>,
-			adding = false
+			adding = false,
+			searchAction = false
 		) => {
 			const channelAtRequest = activeChannelRef.current;
 			const updatesAtRequest = playerUpdatesRef.current;
@@ -240,8 +274,12 @@ const usePlayer = () => {
 					setError("");
 				}
 			} catch (err) {
-				if (activeChannelRef.current === channelAtRequest)
+				if (activeChannelRef.current === channelAtRequest) {
 					setError(getErrorMessage(err));
+
+					if (searchAction)
+						setSearchError(getErrorMessage(err));
+				}
 			} finally {
 				setIsBusy(false);
 
@@ -251,6 +289,52 @@ const usePlayer = () => {
 		},
 		[refreshPlayer]
 	);
+
+	const search = useCallback(async (query: string, live: boolean) => {
+		clearSearch();
+
+		const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) =>
+			value.toString(36)).join("-");
+
+		searchRequestRef.current = requestId;
+		setSearchState("loading");
+
+		try {
+			const response = await callAction("searchMusic", { query, source, requestId, live });
+
+			if (searchRequestRef.current !== requestId)
+				return;
+
+			setSearchResults(response.results);
+
+			if (!response.enabled) {
+				const settings = await callAction("getSearchSettings");
+
+				if (searchRequestRef.current === requestId) {
+					setSearchSettings(settings);
+
+					return false;
+				}
+			}
+		} catch (err) {
+			if (searchRequestRef.current === requestId)
+				setSearchError(getErrorMessage(err));
+		} finally {
+			if (searchRequestRef.current === requestId) {
+				searchRequestRef.current = null;
+				setSearchState("ready");
+			}
+		}
+	}, [clearSearch, source]);
+
+	const scheduleSearch = useCallback((query: string) => {
+		clearSearch();
+		setSearchState("loading");
+		searchTimerRef.current = window.setTimeout(() => {
+			searchTimerRef.current = null;
+			void search(query, true);
+		}, 300);
+	}, [clearSearch, search]);
 
 	const shownError
 		= player.streamActive || queueCleared
@@ -268,11 +352,25 @@ const usePlayer = () => {
 	return {
 		can,
 		elapsedSeconds,
-		error: shownError,
+		error: searchState === "idle" && searchError ? searchError : shownError,
 		isBusy,
 		isAdding,
+		isSearching: searchState === "loading",
+		searchOpen: searchState !== "idle",
+		searchError,
+		scheduleSearch,
 		isDisconnected: !currentVoiceChannelId,
 		availability,
+		search,
+		searchResults,
+		searchSettings,
+		clearSearch,
+		playSearchResult: (id: string, queue = false) => {
+			clearSearch();
+
+			return run(() =>
+				callAction("playSearchResult", { id, queue }), true, true);
+		},
 		play: (query: string) =>
 			run(() =>
 				callAction("playMusic", { query, source }), true),

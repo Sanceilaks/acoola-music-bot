@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@sharkord/ui";
 import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, StreamerCheckResult, UsqueStatus, UserText } from "../contract";
 import { parseUserText } from "../i18n/text";
+import { DEFAULT_SEARCH_RESULT_LIMIT, MAX_SEARCH_RESULT_LIMIT, isSearchResultLimit } from "../search";
 import { defaultStreamingProxy, type StreamerKind } from "../streaming";
 import { metadataSourceValues, selectMetadataSource, type GlobalMetadataSource } from "../metadata";
 import { usePluginT } from "./i18n";
@@ -267,6 +268,9 @@ const GeneralTab = () => {
 	const { config, error, run, t } = useAdminConfig();
 	const [bitrate, setBitrate] = useState("128k");
 	const [introEnabled, setIntroEnabled] = useState(true);
+	const [searchPreviewsEnabled, setSearchPreviewsEnabled] = useState(true);
+	const [liveSearchEnabled, setLiveSearchEnabled] = useState(true);
+	const [searchResultLimit, setSearchResultLimit] = useState(String(DEFAULT_SEARCH_RESULT_LIMIT));
 	const [globalProxy, setGlobalProxy] = useState("direct");
 	const [globalMetadataSource, setGlobalMetadataSource] = useState<GlobalMetadataSource>("provider");
 	const [globalArtworkProxy, setGlobalArtworkProxy] = useState("disabled");
@@ -280,6 +284,9 @@ const GeneralTab = () => {
 
 		setBitrate(config.bitrate);
 		setIntroEnabled(config.introEnabled);
+		setSearchPreviewsEnabled(config.searchPreviewsEnabled);
+		setLiveSearchEnabled(config.liveSearchEnabled);
+		setSearchResultLimit(String(config.searchResultLimit));
 		setGlobalProxy(config.globalProxy);
 		setGlobalMetadataSource(config.globalMetadataSource);
 		setGlobalArtworkProxy(config.globalArtworkProxy);
@@ -366,6 +373,38 @@ const GeneralTab = () => {
 				</Field>
 				<p className="text-sm text-muted-foreground">{t("admin.effective", { proxy: effectiveLabel(config.globalStreamingEffective, t) })}</p>
 			</SettingsSection>
+			<SettingsSection title={t("admin.sectionSearch")}>
+				<Field label={t("admin.searchPreviewsEnabled")} hint={t("admin.searchPreviewsEnabledHint")}>
+					<Switch
+						id="acoola-search-previews"
+						checked={searchPreviewsEnabled}
+						onCheckedChange={setSearchPreviewsEnabled}
+						aria-label={t("admin.searchPreviewsEnabled")}
+					/>
+				</Field>
+				<Field label={t("admin.liveSearchEnabled")} hint={t("admin.liveSearchEnabledHint")}>
+					<Switch
+						id="acoola-live-search"
+						checked={liveSearchEnabled}
+						onCheckedChange={setLiveSearchEnabled}
+						disabled={!searchPreviewsEnabled}
+						aria-label={t("admin.liveSearchEnabled")}
+					/>
+				</Field>
+				<Field label={t("admin.searchResultLimit")} hint={t("admin.searchResultLimitHint", { max: MAX_SEARCH_RESULT_LIMIT })}>
+					<Input
+						type="number"
+						min={1}
+						max={MAX_SEARCH_RESULT_LIMIT}
+						step={1}
+						value={searchResultLimit}
+						aria-label={t("admin.searchResultLimit")}
+						aria-invalid={!isSearchResultLimit(Number(searchResultLimit))}
+						onChange={(event) =>
+							setSearchResultLimit(event.target.value)}
+					/>
+				</Field>
+			</SettingsSection>
 			<SettingsSection title={t("admin.ytDlpCookies")} description={t("admin.ytDlpCookiesHint")}>
 				<p className="text-sm text-muted-foreground">{t(config.ytDlpCookiesConfigured ? "admin.secretConfigured" : "admin.secretEmpty")}</p>
 				<Field label={t("admin.ytDlpCookies")}>
@@ -385,7 +424,7 @@ const GeneralTab = () => {
 				type="button"
 				onClick={() =>
 					run(async () => {
-						const result = await callAction("saveGeneral", { bitrate, introEnabled, globalProxy, globalMetadataSource, globalArtworkProxy, globalStreamingProxy, ytDlpCookies, clearYtDlpCookies });
+						const result = await callAction("saveGeneral", { bitrate, introEnabled, searchPreviewsEnabled, liveSearchEnabled, searchResultLimit: Number(searchResultLimit), globalProxy, globalMetadataSource, globalArtworkProxy, globalStreamingProxy, ytDlpCookies, clearYtDlpCookies });
 
 						setYtDlpCookies("");
 						setClearYtDlpCookies(false);

@@ -1,6 +1,6 @@
 import { userError } from "../../i18n/text";
 import { resolveMetadataProxy } from "../config/model";
-import { createFetch } from "../net/fetch";
+import { cancellableFetch, createFetch, metadataSignal } from "../net/fetch";
 import { openProviderAudio } from "../stream/deliver";
 import {
 	albumByLink,
@@ -8,7 +8,7 @@ import {
 	createClient,
 	playlistByLink,
 	resolveAudioUrl,
-	searchTrack,
+	searchTracks,
 	trackByLink
 } from "../yandex";
 import type { MusicSource, PlaybackRuntime } from "./types";
@@ -43,13 +43,14 @@ const claimsYandex = (query: string): boolean => {
 const yandexSource: MusicSource = {
 	id: "yandex",
 	claim: claimsYandex,
-	resolve: async (query, runtime) => {
+	resolve: async (query, runtime, searchLimit = 1, signal) => {
 		const { token, fetchImpl } = requireYandex(runtime);
-		const client = createClient(token, fetchImpl);
+		const client = createClient(token, cancellableFetch(fetchImpl));
 		const parsed = classifyQuery(query);
 
 		if (parsed.kind === "search")
-			return { title: null, tracks: [await searchTrack(client, parsed.text)] };
+			return { title: null, tracks: await metadataSignal.run(signal, () =>
+				searchTracks(client, parsed.text, searchLimit)) };
 
 		if (parsed.kind === "track")
 			return {
