@@ -67,55 +67,33 @@ const resolveMusic = async (
 		({ ...track, youtubeMusic })) };
 };
 
-const searchMusic = async (query: string, runtime: PlaybackRuntime): Promise<PlayableTrack[]> => {
+const searchMusic = async (
+	query: string,
+	sourceId: MusicSourceId,
+	runtime: PlaybackRuntime,
+	signal: AbortSignal
+): Promise<PlayableTrack[]> => {
 	const trimmed = query.trim();
-
-	// Search is native, like existing text resolution; Volna only resolves owned links.
-	selectSource(trimmed, undefined);
 
 	if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed))
 		throw userError("query.unknown");
 
-	const configured = sources.filter(({ id }) => {
-		const provider = runtime.config.providers[id];
+	const id = selectSource(trimmed, sourceId);
 
-		if (!provider.enabled)
-			return false;
-
-		if (id === "spotify")
-			return !!provider.clientId.trim() && !!provider.clientSecret.trim();
-
-		return id !== "yandex" || !!provider.token.trim();
-	});
-
-	if (!configured.length)
-		throw userError("search.empty", { text: trimmed });
+	const source = sources.find((candidate) =>
+		candidate.id === id)!;
 
 	const limit = runtime.config.searchResultLimit;
-	const perProvider = Math.ceil(limit / configured.length);
 
-	const batches = await Promise.allSettled(configured.map((source) =>
-		source.resolve(trimmed, runtime, perProvider)));
+	// Provider searches are native; Volna only accepts supported media URLs.
+	signal.throwIfAborted();
 
-	const groups = batches.flatMap((batch) =>
-		batch.status === "fulfilled" ? [batch.value.tracks] : []);
+	const { tracks } = await source.resolve(trimmed, runtime, limit, signal);
 
-	const tracks: PlayableTrack[] = [];
+	signal.throwIfAborted();
 
-	// Give each provider a turn before taking another result from any provider.
-	for (let rank = 0; rank < perProvider && tracks.length < limit; rank += 1)
-		for (const group of groups) {
-			const track = group[rank];
-
-			if (track && tracks.length < limit)
-				tracks.push(track);
-		}
-
-	if (!tracks.length)
-		throw userError("search.empty", { text: trimmed });
-
-	return tracks.map((track) =>
-		track.sourceId === "youtube" ? { ...track, youtubeMusic: true } : track);
+	return tracks.slice(0, limit).map((track) =>
+		id === "youtube" ? { ...track, youtubeMusic: true } : track);
 };
 
 const openTrackAudio = async (

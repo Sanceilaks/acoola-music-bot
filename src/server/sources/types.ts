@@ -58,7 +58,7 @@ type LoadedTracks = {
 type MusicSource = {
 	id: MusicSourceId;
 	claim: (query: string) => boolean;
-	resolve: (query: string, runtime: PlaybackRuntime, searchLimit?: number) => Promise<LoadedTracks>;
+	resolve: (query: string, runtime: PlaybackRuntime, searchLimit?: number, signal?: AbortSignal) => Promise<LoadedTracks>;
 	openAudio: (
 		track: PlayableTrack,
 		runtime: PlaybackRuntime,

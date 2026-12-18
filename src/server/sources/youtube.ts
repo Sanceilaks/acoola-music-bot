@@ -2,7 +2,7 @@ import { Innertube, UniversalCache, YTNodes } from "youtubei.js";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
-import { createFetch, proxyKey } from "../net/fetch";
+import { cancellableFetch, createFetch, metadataSignal, proxyKey } from "../net/fetch";
 import type { Recording } from "../match/recording";
 import { openProviderAudio } from "../stream/deliver";
 import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack, type PlaybackRuntime } from "./types";
@@ -20,7 +20,7 @@ const youtubeClient = (config: StoredConfig): Promise<Innertube> => {
 	const created = Innertube.create({
 		// youtubei.js types this as `typeof fetch`, which includes Bun's preconnect.
 		// The library only calls the function. Requests still go through createFetch.
-		fetch: createFetch(proxy) as typeof fetch,
+		fetch: cancellableFetch(createFetch(proxy)) as typeof fetch,
 		generate_session_locally: true,
 		retrieve_player: false,
 		enable_session_cache: false,
@@ -168,9 +168,13 @@ const requireEnabled = (runtime: PlaybackRuntime): void => {
 		throw userError("source.disabled");
 };
 
-const searchTracks = async (runtime: PlaybackRuntime, text: string, limit: number): Promise<PlayableTrack[]> => {
+const searchTracks = async (runtime: PlaybackRuntime, text: string, limit: number, signal?: AbortSignal): Promise<PlayableTrack[]> => {
 	const yt = await youtubeClient(runtime.config);
-	const results = await yt.search(text, { type: "video" });
+
+	signal?.throwIfAborted();
+
+	const results = await metadataSignal.run(signal, () =>
+		yt.search(text, { type: "video" }));
 
 	const videos = results.results.filter((item) =>
 		item.type === "Video").slice(0, limit);
@@ -479,14 +483,14 @@ const searchSongs = async (config: StoredConfig, query: string): Promise<Recordi
 const youtubeSource: MusicSource = {
 	id: "youtube",
 	claim: claimsYouTube,
-	resolve: async (query, runtime, searchLimit = 1) => {
+	resolve: async (query, runtime, searchLimit = 1, signal) => {
 		requireEnabled(runtime);
 
 		const target = parseYouTubeUrl(query);
 
 		try {
 			if (!target)
-				return { title: null, tracks: await searchTracks(runtime, query.trim(), searchLimit) };
+				return { title: null, tracks: await searchTracks(runtime, query.trim(), searchLimit, signal) };
 
 			if (target.kind === "video")
 				return { title: null, tracks: [await videoById(runtime, target.id)] };

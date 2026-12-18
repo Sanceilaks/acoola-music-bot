@@ -1,4 +1,5 @@
 import { Permission } from "@sharkord/plugin-sdk";
+import { searchMode } from "../search";
 import { text, translate, userError } from "../i18n/text";
 import { failureLine } from "./stream/label";
 import { beginSkip, withChannelLock } from "./playback-lock";
@@ -7,6 +8,7 @@ import { signalMusicStream } from "./ffmpeg";
 import { assertFfmpegReady } from "./ffmpeg-status";
 import { resolveMusic, searchMusic } from "./sources/registry";
 import { createSearchResults } from "./search-results";
+import { createSearchRequests } from "./search-requests";
 import { buildActionResult, channelHasLivePlayback, requireVoiceChannelId } from "./channel-runtime";
 import type { PlaybackSettings, TMusicContext } from "./context";
 import {
@@ -23,28 +25,43 @@ const registerPlayerActions = (
 	getPlaybackSettings: () => PlaybackSettings
 ): void => {
 	const searchResults = createSearchResults();
+	const searchRequests = createSearchRequests();
 
 	ctx.actions.register({
 		name: "getSearchSettings",
 		description: "Reads the server-wide search preview preference",
-		executes: async () =>
-			({ enabled: getPlaybackSettings().config.searchPreviewsEnabled })
+		executes: async () => {
+			const { config } = getPlaybackSettings();
+
+			return { enabled: config.searchPreviewsEnabled, live: config.liveSearchEnabled };
+		}
 	});
 
 	ctx.actions.register({
 		name: "searchMusic",
-		description: "Previews native text search results from configured providers",
+		description: "Previews text search results from the selected provider",
 		requires: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.play");
 			const options = getPlaybackSettings();
+			const mode = searchMode({ enabled: options.config.searchPreviewsEnabled, live: options.config.liveSearchEnabled });
 
-			if (!options.config.searchPreviewsEnabled)
+			if (mode === "direct" || (payload.live && mode !== "live"))
 				return { enabled: false, results: [] };
 
-			const tracks = await searchMusic(payload.query, options);
+			const tracks = await searchRequests.run(invoker.userId, payload.requestId, (signal) =>
+				searchMusic(payload.query, payload.source, options, signal));
 
-			return { enabled: true, results: searchResults.store(invoker.userId, channelId, tracks) };
+			return { enabled: true, results: tracks ? searchResults.store(invoker.userId, channelId, tracks) : [] };
+		}
+	});
+
+	ctx.actions.register({
+		name: "cancelSearch",
+		description: "Cancels a preview request belonging to the caller",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, { requestId }) => {
+			searchRequests.cancel(invoker.userId, requestId);
 		}
 	});
 
@@ -63,6 +80,9 @@ const registerPlayerActions = (
 				throw userError("source.disabled");
 
 			const message = await withChannelLock(channelId, async () => {
+				if (payload.queue === true)
+					return queueOrStart(ctx, channelId, [track], invoker.userId, options);
+
 				const state = getState(channelId);
 
 				state.fastFails = 0;

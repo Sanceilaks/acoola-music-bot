@@ -1,8 +1,26 @@
 import { createHash } from "crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { EffectiveProxy } from "../config/model";
 import { userError } from "../../i18n/text";
 
 type ProxyFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+// Cached provider clients can serve concurrent requests with independent signals.
+const metadataSignal = new AsyncLocalStorage<AbortSignal | undefined>();
+
+const cancellableFetch = (fetchImpl: ProxyFetch): ProxyFetch =>
+	(input, init) => {
+		const signal = metadataSignal.getStore();
+
+		if (!signal)
+			return fetchImpl(input, init);
+
+		signal.throwIfAborted();
+
+		const upstreamSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+
+		return fetchImpl(input, { ...init, signal: upstreamSignal ? AbortSignal.any([signal, upstreamSignal]) : signal });
+	};
 
 type BunInit = RequestInit & { proxy?: Bun.FetchProxyOption };
 
@@ -70,5 +88,5 @@ const proxyKey = (proxy: EffectiveProxy): string =>
 		? "direct"
 		: createHash("sha256").update(`${proxy.protocol}\0${proxy.endpoint}`).digest("hex");
 
-export { createFetch, directFetch, proxiedFetch, proxyKey };
+export { cancellableFetch, createFetch, directFetch, metadataSignal, proxiedFetch, proxyKey };
 export type { ProxyFetch };

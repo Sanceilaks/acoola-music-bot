@@ -102,8 +102,24 @@ const usePlayer = () => {
 	const [isSearching, setIsSearching] = useState(false);
 	const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
 	const [searchError, setSearchError] = useState("");
-	const [searchPreviewsEnabled, setSearchPreviewsEnabled] = useState(true);
-	const searchRequestRef = useRef(0);
+	const [searchSettings, setSearchSettings] = useState<TSharkord["actions"]["getSearchSettings"]["response"] | null>(null);
+	const searchRequestRef = useRef<string | null>(null);
+
+	const cancelSearch = useCallback(() => {
+		const requestId = searchRequestRef.current;
+
+		searchRequestRef.current = null;
+
+		if (requestId)
+			void callAction("cancelSearch", { requestId }).catch(() => {});
+	}, []);
+
+	const clearSearch = useCallback(() => {
+		cancelSearch();
+		setSearchResults([]);
+		setSearchError("");
+		setIsSearching(false);
+	}, [cancelSearch]);
 
 	const [availability, setAvailability] = useState<ProviderAvailability>({
 		youtube: true,
@@ -120,15 +136,14 @@ const usePlayer = () => {
 	useLayoutEffect(() => {
 		activeChannelRef.current = currentVoiceChannelId ?? null;
 		playerUpdatesRef.current += 1;
-		searchRequestRef.current += 1;
-		setSearchResults([]);
-		setSearchError("");
+		clearSearch();
 
 		return () => {
 			activeChannelRef.current = null;
 			playerUpdatesRef.current += 1;
+			cancelSearch();
 		};
-	}, [currentVoiceChannelId]);
+	}, [currentVoiceChannelId, cancelSearch, clearSearch]);
 
 	const refreshPlayer = useCallback(async () => {
 		const channelId = activeChannelRef.current;
@@ -209,13 +224,9 @@ const usePlayer = () => {
 
 		const refresh = () => {
 			void refreshPlayer();
-			void callAction("getSearchSettings").then(({ enabled }) => {
-				if (!cancelled) {
-					setSearchPreviewsEnabled(enabled);
-
-					if (!enabled)
-						setSearchResults([]);
-				}
+			void callAction("getSearchSettings").then((settings) => {
+				if (!cancelled)
+					setSearchSettings(settings);
 			}).catch(() => {});
 		};
 
@@ -273,50 +284,42 @@ const usePlayer = () => {
 		[refreshPlayer]
 	);
 
-	const clearSearch = () => {
-		searchRequestRef.current += 1;
-		setSearchResults([]);
-		setSearchError("");
-	};
+	const search = useCallback(async (query: string, live: boolean) => {
+		clearSearch();
 
-	const search = async (query: string) => {
-		const request = ++searchRequestRef.current;
-		const channelId = activeChannelRef.current;
+		const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) =>
+			value.toString(36)).join("-");
 
-		setSearchResults([]);
-		setIsBusy(true);
-		setIsAdding(true);
+		searchRequestRef.current = requestId;
 		setIsSearching(true);
-		setError("");
-		setSearchError("");
 
 		try {
-			const response = await callAction("searchMusic", { query });
+			const response = await callAction("searchMusic", { query, source, requestId, live });
 
-			if (request !== searchRequestRef.current || channelId !== activeChannelRef.current)
-				return false;
+			if (searchRequestRef.current !== requestId)
+				return;
 
-			setSearchPreviewsEnabled(response.enabled);
-			setIsSearching(false);
+			setSearchResults(response.results);
 
-			if (response.enabled)
-				setSearchResults(response.results);
-			else
-				await run(() =>
-					callAction("playMusic", { query, source }), true, true);
+			if (!response.enabled) {
+				const settings = await callAction("getSearchSettings");
 
-			return !response.enabled;
+				if (searchRequestRef.current === requestId) {
+					setSearchSettings(settings);
+
+					return false;
+				}
+			}
 		} catch (err) {
-			if (request === searchRequestRef.current && channelId === activeChannelRef.current)
+			if (searchRequestRef.current === requestId)
 				setSearchError(getErrorMessage(err));
 		} finally {
-			setIsBusy(false);
-			setIsAdding(false);
-			setIsSearching(false);
+			if (searchRequestRef.current === requestId) {
+				searchRequestRef.current = null;
+				setIsSearching(false);
+			}
 		}
-
-		return false;
-	};
+	}, [clearSearch, source]);
 
 	const shownError
 		= player.streamActive || queueCleared
@@ -342,13 +345,13 @@ const usePlayer = () => {
 		availability,
 		search,
 		searchResults,
-		searchPreviewsEnabled,
+		searchSettings,
 		clearSearch,
-		playSearchResult: (id: string) => {
+		playSearchResult: (id: string, queue = false) => {
 			clearSearch();
 
 			return run(() =>
-				callAction("playSearchResult", { id }), true, true);
+				callAction("playSearchResult", { id, queue }), true, true);
 		},
 		play: (query: string) =>
 			run(() =>

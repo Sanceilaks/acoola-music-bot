@@ -2,9 +2,11 @@ import type { CSSProperties } from "react";
 
 const CSS = `
 .acoola-search-hint { padding: 0 14px 8px; color: #aaa; font-size: 11px; }
-.acoola-search-results {
-  max-height: min(240px, 42dvh, calc(var(--radix-popover-content-available-height, 100dvh) * 0.55));
-  overflow-y: auto; margin: 0 12px 12px;
+.acoola-results-overlay[data-slot="popover-content"] {
+  z-index: 51; width: min(380px, calc(100vw - 20px)); padding: 8px;
+  max-height: min(320px, 45dvh, var(--radix-popover-content-available-height, 45dvh));
+  overflow-y: auto; overscroll-behavior: contain;
+  background: #141414; color: #fff; border: 1px solid #393939; border-radius: 12px;
 }
 .acoola-search-result {
   display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px;

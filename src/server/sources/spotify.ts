@@ -4,7 +4,7 @@ import type { Album } from "@spotify/web-api-ts-sdk";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError, type MessageParams } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
-import { createFetch, proxyKey } from "../net/fetch";
+import { cancellableFetch, createFetch, metadataSignal, proxyKey } from "../net/fetch";
 import {
 	pickMatch,
 	scoreRecording,
@@ -44,7 +44,7 @@ const spotifyClient = (config: StoredConfig): SpotifyApi => {
 			fetchImpl,
 			provider.refreshToken
 		),
-		{ fetch: fetchImpl }
+		{ fetch: cancellableFetch(fetchImpl) }
 	);
 
 	clients.set(key, created);
@@ -300,7 +300,7 @@ const matchSpotifyAudio = async (
 const spotifySource: MusicSource = {
 	id: "spotify",
 	claim: claimsSpotify,
-	resolve: async (query, runtime, searchLimit) => {
+	resolve: async (query, runtime, searchLimit, signal) => {
 		requireCredentials(runtime);
 
 		const api = spotifyClient(runtime.config);
@@ -309,7 +309,9 @@ const spotifySource: MusicSource = {
 		try {
 			if (!target) {
 				const requestLimit = Math.min(searchLimit ?? 5, 10) as NonNullable<Parameters<SpotifyApi["search"]>[3]>;
-				const found = await api.search(query.trim(), ["track"], undefined, requestLimit);
+
+				const found = await metadataSignal.run(signal, () =>
+					api.search(query.trim(), ["track"], undefined, requestLimit));
 
 				const items = found.tracks.items.filter((item) =>
 					item.id).slice(0, searchLimit ?? 1);

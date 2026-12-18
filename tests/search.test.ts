@@ -1,6 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { searchMode } from "../src/search";
 import { defaultConfig, normalizeConfig, publicConfig, saveGeneral } from "../src/server/config/model";
 import { createSearchResults } from "../src/server/search-results";
+import { createSearchRequests } from "../src/server/search-requests";
+import { cancellableFetch, metadataSignal } from "../src/server/net/fetch";
 import { resolveMusic, searchMusic } from "../src/server/sources/registry";
 import { soundcloudSource, tracksFromMetadata } from "../src/server/sources/soundcloud";
 import { spotifySource } from "../src/server/sources/spotify";
@@ -18,22 +21,30 @@ const track = (sourceId: MusicSourceId, trackId = "chosen") =>
 	});
 
 describe("search preview configuration", () => {
+	test("uses direct playback when previews are off and separates manual from live search", () => {
+		expect(searchMode({ enabled: false, live: true })).toBe("direct");
+		expect(searchMode({ enabled: true, live: false })).toBe("manual");
+		expect(searchMode({ enabled: true, live: true })).toBe("live");
+	});
+
 	test("defaults on, persists opt-out, and exposes the server-wide preference", () => {
 		const config = defaultConfig();
 
 		expect(config.searchPreviewsEnabled).toBe(true);
 		expect(normalizeConfig({}).searchPreviewsEnabled).toBe(true);
+		expect(normalizeConfig({}).liveSearchEnabled).toBe(true);
 		expect(normalizeConfig({}).searchResultLimit).toBe(20);
 
 		const saved = saveGeneral(config, {
-			bitrate: config.bitrate, globalProxy: config.globalProxy, searchPreviewsEnabled: false, searchResultLimit: 7
+			bitrate: config.bitrate, globalProxy: config.globalProxy, searchPreviewsEnabled: false, liveSearchEnabled: false, searchResultLimit: 7
 		});
 
 		expect(normalizeConfig(saved).searchPreviewsEnabled).toBe(false);
 		expect(normalizeConfig(saved).searchResultLimit).toBe(7);
-		expect(publicConfig(saved)).toMatchObject({ searchPreviewsEnabled: false, searchResultLimit: 7 });
+		expect(normalizeConfig(saved).liveSearchEnabled).toBe(false);
+		expect(publicConfig(saved)).toMatchObject({ searchPreviewsEnabled: false, liveSearchEnabled: false, searchResultLimit: 7 });
 		expect(saveGeneral(saved, { bitrate: saved.bitrate, globalProxy: saved.globalProxy }))
-			.toMatchObject({ searchPreviewsEnabled: false, searchResultLimit: 7 });
+			.toMatchObject({ searchPreviewsEnabled: false, liveSearchEnabled: false, searchResultLimit: 7 });
 
 		for (const searchResultLimit of [0, 2.5, 41])
 			expect(() =>
@@ -95,7 +106,7 @@ describe("provider search previews", () => {
 		expect(requests).toBe(2);
 	});
 
-	test("searches configured native providers once, preserves metadata routes, and tolerates partial failures", async () => {
+	test("searches only the selected provider with the configured limit and cancellation signal", async () => {
 		const config = defaultConfig();
 
 		config.providers.yandex.token = "test-token";
@@ -110,27 +121,27 @@ describe("provider search previews", () => {
 
 		const calls: string[] = [];
 		const runtime = { config, bitrate: "128k" };
+		const { signal } = new AbortController();
 
 		for (const source of sources)
-			source.resolve = async (query, received, limit) => {
+			source.resolve = async (query, received, limit, receivedSignal) => {
 				expect(query).toBe("song");
 				expect(received).toBe(runtime);
-				expect(limit).toBe(2);
+				expect(limit).toBe(5);
+				expect(receivedSignal).toBe(signal);
 				calls.push(source.id);
 
-				if (source.id === "soundcloud")
-					throw new Error("Provider unavailable");
-
-				return { title: null, tracks: [track(source.id, "first"), track(source.id, "second")] };
+				return { title: null, tracks: Array.from({ length: 6 }, (_, index) =>
+					track(source.id, String(index))) };
 			};
 
 		try {
-			const found = await searchMusic(" song ", runtime);
+			const found = await searchMusic(" song ", "youtube", runtime, signal);
 
-			expect(calls.sort()).toEqual(["soundcloud", "spotify", "yandex", "youtube"]);
+			expect(calls).toEqual(["youtube"]);
 			expect(found.map((item) =>
 				`${item.sourceId}:${item.trackId}`)).toEqual([
-				"youtube:first", "spotify:first", "yandex:first", "youtube:second", "spotify:second"
+				"youtube:0", "youtube:1", "youtube:2", "youtube:3", "youtube:4"
 			]);
 			expect(found[0]?.youtubeMusic).toBe(true);
 		} finally {
@@ -140,7 +151,7 @@ describe("provider search previews", () => {
 		}
 	});
 
-	test("skips disabled or credential-less native providers and keeps normal resolution at one result", async () => {
+	test("does not fall back to another provider and keeps normal resolution at one result", async () => {
 		const config = defaultConfig();
 
 		config.providers.soundcloud.enabled = false;
@@ -158,16 +169,66 @@ describe("provider search previews", () => {
 
 		try {
 			const runtime = { config, bitrate: "128k" };
+			const { signal } = new AbortController();
 
-			expect((await searchMusic("song", runtime)).map((item) =>
+			expect((await searchMusic("song", "youtube", runtime, signal)).map((item) =>
 				item.sourceId)).toEqual(["youtube"]);
 			await resolveMusic("song", "youtube", runtime);
 			expect(limits).toEqual([3, undefined]);
-			await expect(searchMusic("https://youtu.be/abcdefghijk", runtime)).rejects.toThrow(/query.unknown/);
+			await expect(searchMusic("song", "soundcloud", runtime, signal)).rejects.toThrow(/source.disabled/);
+			await expect(searchMusic("https://youtu.be/abcdefghijk", "youtube", runtime, signal)).rejects.toThrow(/query.unknown/);
 			expect(limits).toHaveLength(2);
 		} finally {
 			youtubeSource.resolve = original;
 		}
+	});
+});
+
+describe("search cancellation", () => {
+	test("aborts only the superseded provider request and discards its response", async () => {
+		const requests = createSearchRequests();
+		const signals: AbortSignal[] = [];
+
+		const fetchImpl = cancellableFetch((_input, init) => {
+			const signal = init?.signal;
+
+			if (!signal)
+				throw new Error("Missing provider cancellation signal");
+
+			signals.push(signal);
+
+			return new Promise<Response>((resolve, reject) => {
+				signal.addEventListener("abort", () =>
+					reject(signal.reason), { once: true });
+
+				if (signals.length === 2)
+					resolve(new Response("latest"));
+			});
+		});
+
+		const search = (signal: AbortSignal) =>
+			metadataSignal.run(signal, async () =>
+				(await fetchImpl("https://example.test")).text());
+
+		const previous = requests.run(7, "previous", search);
+		const latest = requests.run(7, "latest", search);
+
+		requests.cancel(8, "previous");
+		expect(signals[0]?.aborted).toBe(false);
+		requests.cancel(7, "previous");
+		expect(signals[0]?.aborted).toBe(true);
+		expect(signals[1]?.aborted).toBe(false);
+		expect(await previous).toBeUndefined();
+		expect(await latest).toBe("latest");
+	});
+
+	test("does not start an upstream request cancelled before its action arrived", async () => {
+		const requests = createSearchRequests();
+
+		requests.cancel(7, "late");
+		expect(await requests.run(7, "late", async () => {
+			throw new Error("Unexpected upstream search");
+		})).toBeUndefined();
 	});
 });
 

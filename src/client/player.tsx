@@ -1,7 +1,8 @@
-import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip } from "@sharkord/ui";
+import { Button, Popover, PopoverAnchor, PopoverContent, PopoverTrigger, Tooltip } from "@sharkord/ui";
 import { useUserData } from "@sharkord/plugin-sdk/client";
 import type { TSharkord } from "../contract";
-import { memo, useEffect, useState, type PointerEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { searchMode } from "../search";
 import { parseUserText } from "../i18n/text";
 import { godGifUrl, musicNoteUrl } from "./assets/credit-assets";
 import { usePluginT } from "./i18n";
@@ -51,7 +52,15 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 	const canStopNow = can.stop && (isPlaying || isLoading || player.queue.length > 0);
 	const selected = providerById(source);
 	const playing = providerById(player.currentProvider);
-	const canSubmit = query.trim() !== "" && !isBusy && can.play && controller.availability[source];
+	const { clearSearch, search, searchSettings, searchResults, isSearching } = controller;
+	const resultsRef = useRef<HTMLDivElement>(null);
+	const trimmed = query.trim();
+	const isLink = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+	const mode = searchSettings ? searchMode(searchSettings) : null;
+	const live = mode === "live";
+	const manual = mode === "manual" && !isLink;
+	const canSearch = can.play && controller.availability[source];
+	const canSubmit = trimmed !== "" && !isBusy && canSearch && (isLink || searchSettings !== null) && !(manual && isSearching);
 	const duration = player.currentTrackDurationSeconds;
 
 	const canSeek
@@ -73,6 +82,20 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 			setPendingSeek(null);
 	}, [error]);
 
+	useLayoutEffect(() =>
+		clearSearch(), [trimmed, source, mode, canSearch, clearSearch]);
+
+	useEffect(() => {
+		if (!live || !canSearch || !trimmed || isLink)
+			return;
+
+		const timer = window.setTimeout(() =>
+			void search(trimmed, true), 300);
+
+		return () =>
+			window.clearTimeout(timer);
+	}, [live, canSearch, trimmed, isLink, search]);
+
 	const secondsFromBar = (event: PointerEvent<HTMLDivElement>): number => {
 		if (duration === null || duration <= 0)
 			return 0;
@@ -88,24 +111,32 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 		if (!canSubmit)
 			return;
 
-		if (/^[a-z][a-z0-9+.-]*:/i.test(query.trim())) {
-			controller.clearSearch();
-			play(query.trim());
-			setQuery("");
-		} else {
-			const submitted = query.trim();
-
-			void controller.search(submitted).then((played) => {
-				if (played)
+		if (manual) {
+			void search(trimmed, false).then((enabled) => {
+				if (enabled === false) {
+					play(trimmed);
 					setQuery((current) =>
-						current.trim() === submitted ? "" : current);
+						current.trim() === trimmed ? "" : current);
+				}
 			});
+
+			return;
 		}
+
+		const first = live && !isLink ? searchResults[0] : undefined;
+
+		if (first)
+			void controller.playSearchResult(first.id, true);
+		else {
+			clearSearch();
+			void play(trimmed);
+		}
+
+		setQuery("");
 	};
 
 	const changeQuery = (next: string) => {
 		setQuery(next);
-		controller.clearSearch();
 
 		const provider = providerForLink(next);
 
@@ -129,8 +160,16 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 			? t("player.starting")
 			: t("player.silence");
 
+	let submitLabel = isPlaying || isLoading ? "player.queue" : "player.play";
+
+	if (isAdding)
+		submitLabel = "player.adding";
+	else if (manual)
+		submitLabel = isSearching ? "player.searching" : "player.search";
+
 	return (
 		<div className="acoola-panel" style={accentVars(source, player.currentProvider)}>
+			<PopoverAnchor asChild><div aria-hidden="true" /></PopoverAnchor>
 			<div className="acoola-providers" role="tablist" aria-label={t("player.providerLabel")}>
 				<span className="acoola-provider-glide" aria-hidden="true" />
 				{PROVIDERS.map((provider) => {
@@ -160,12 +199,17 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					<input
 						className="acoola-search-input"
 						value={query}
-						placeholder={t(controller.searchPreviewsEnabled ? "player.searchAllPlaceholder" : selected.searchKey)}
+						placeholder={t(selected.searchKey)}
 						aria-label={t("player.searchLabel")}
 						disabled={!can.play}
 						onChange={(event) =>
 							changeQuery(event.target.value)}
 						onKeyDown={(event) => {
+							if (event.key === "ArrowDown" && searchResults.length) {
+								event.preventDefault();
+								resultsRef.current?.querySelector("button")?.focus();
+							}
+
 							if (event.key !== "Enter")
 								return;
 
@@ -179,49 +223,21 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					type="button"
 					className="acoola-add"
 					disabled={!canSubmit}
-					aria-busy={isAdding}
+					aria-busy={isAdding || (manual && isSearching)}
 					onClick={submit}
 				>
-					{isAdding ? <span className="acoola-spinner" aria-hidden="true" /> : null}
-					{isAdding
-						? t(controller.isSearching ? "player.searching" : "player.adding")
-						: controller.searchPreviewsEnabled && !/^[a-z][a-z0-9+.-]*:/i.test(query.trim())
-							? t("player.search")
-							: isPlaying || isLoading ? t("player.queue") : t("player.play")}
+					{isAdding || (manual && isSearching) ? <span className="acoola-spinner" aria-hidden="true" /> : null}
+					{t(submitLabel)}
 				</button>
 			</div>
 
 			<div className="acoola-search-hint">
-				{t(controller.searchPreviewsEnabled ? "player.searchPreviewHint" : "player.searchDirectHint")}
+				{mode
+					? t({
+						live: "player.liveSearchHint", manual: "player.searchPreviewHint", direct: "player.searchDirectHint"
+					}[mode])
+					: null}
 			</div>
-			{controller.searchResults.length > 0
-				? (
-					<div className="acoola-search-results" role="region" aria-label={t("player.searchResults")}>
-						{controller.searchResults.map((result) =>
-							(
-								<button
-									key={result.id}
-									type="button"
-									className="acoola-search-result"
-									disabled={isBusy || !can.play}
-									onClick={() => {
-										void controller.playSearchResult(result.id);
-										setQuery("");
-									}}
-								>
-									<span>{result.label}</span>
-									<small>
-										{t(providerById(result.provider).labelKey)}
-										{" "}
-										·
-										{" "}
-										{formatDuration(result.durationSeconds)}
-									</small>
-								</button>
-							))}
-					</div>
-				)
-				: null}
 
 			<div className="acoola-hero">
 				<div className="acoola-art">
@@ -427,6 +443,43 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					</div>
 				)
 				: null}
+			<PopoverContent
+				ref={resultsRef}
+				side="top"
+				className="acoola-results-overlay"
+				aria-label={t("player.searchResults")}
+				onOpenAutoFocus={(event) =>
+					event.preventDefault()}
+				onCloseAutoFocus={(event) =>
+					event.preventDefault()}
+				onInteractOutside={(event) => {
+					if (event.target instanceof Element && event.target.closest(".acoola-panel"))
+						event.preventDefault();
+				}}
+			>
+				{searchResults.map((result) =>
+					(
+						<button
+							key={result.id}
+							type="button"
+							className="acoola-search-result"
+							disabled={isBusy || !canSearch}
+							onClick={() => {
+								void controller.playSearchResult(result.id);
+								setQuery("");
+							}}
+						>
+							<span>{result.label}</span>
+							<small>
+								{t(providerById(result.provider).labelKey)}
+								{" "}
+								·
+								{" "}
+								{formatDuration(result.durationSeconds)}
+							</small>
+						</button>
+					))}
+			</PopoverContent>
 		</div>
 	);
 };
@@ -438,6 +491,9 @@ const Player = memo(() => {
 
 	const handleOpenChange = (next: boolean) => {
 		setOpen(next);
+
+		if (!next)
+			controller.clearSearch();
 
 		const { currentProvider } = controller.player;
 
@@ -482,8 +538,20 @@ const Player = memo(() => {
 				align="end"
 				className="acoola-popover"
 				style={{ ...panelStyle, ...accentVars(controller.source, controller.player.currentProvider) }}
+				onInteractOutside={(event) => {
+					if (event.target instanceof Element && event.target.closest(".acoola-results-overlay"))
+						event.preventDefault();
+				}}
 			>
-				<PlayerPanel controller={controller} />
+				<Popover
+					open={controller.searchSettings?.enabled === true && controller.searchResults.length > 0}
+					onOpenChange={(next) => {
+						if (!next)
+							controller.clearSearch();
+					}}
+				>
+					<PlayerPanel controller={controller} />
+				</Popover>
 			</PopoverContent>
 		</Popover>
 	);

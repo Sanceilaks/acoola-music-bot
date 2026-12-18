@@ -238,7 +238,7 @@ const tracksFromMetadata = async (
 const soundcloudSource: MusicSource = {
 	id: "soundcloud",
 	claim: claimsSoundCloud,
-	resolve: async (query, runtime, searchLimit = 1) => {
+	resolve: async (query, runtime, searchLimit = 1, signal) => {
 		if (!runtime.config.providers.soundcloud.enabled)
 			throw userError("source.disabled");
 
@@ -270,6 +270,7 @@ const soundcloudSource: MusicSource = {
 			try {
 				({ stdout } = await runFile(getYtDlpExecutable(), args, {
 					env: childEnv(),
+					signal,
 					timeout: collection ? 60_000 : 20_000,
 					maxBuffer: 16 * 1024 * 1024
 				}));

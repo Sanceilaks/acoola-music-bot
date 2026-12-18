@@ -106,6 +106,7 @@ type PublicConfig = {
 	bitrate: string;
 	introEnabled: boolean;
 	searchPreviewsEnabled: boolean;
+	liveSearchEnabled: boolean;
 	searchResultLimit: number;
 	globalProxy: "direct" | string;
 	globalMetadataSource: GlobalMetadataSource;
@@ -202,6 +203,7 @@ type TSharkord = {
 				bitrate: string;
 				introEnabled?: boolean;
 				searchPreviewsEnabled?: boolean;
+				liveSearchEnabled?: boolean;
 				searchResultLimit?: number;
 				globalProxy: "direct" | string;
 				globalMetadataSource?: GlobalMetadataSource;
@@ -293,15 +295,19 @@ type TSharkord = {
 			response: PlayerActionResponse;
 		};
 		searchMusic: {
-			payload: { query: string };
+			payload: { query: string; source: MusicSourceId; requestId: string; live: boolean };
 			response: { enabled: boolean; results: SearchResult[] };
+		};
+		cancelSearch: {
+			payload: { requestId: string };
+			response: void;
 		};
 		getSearchSettings: {
 			payload: void;
-			response: { enabled: boolean };
+			response: { enabled: boolean; live: boolean };
 		};
 		playSearchResult: {
-			payload: { id: string };
+			payload: { id: string; queue?: boolean };
 			response: PlayerActionResponse;
 		};
 		removeQueueItem: {
