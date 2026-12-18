@@ -24,6 +24,7 @@
 - Concurrent skips advance one queue slot per click, leave a track to start when one remains, and start a single stream.
 - A superseded or cancelled start must not start a second stream.
 - Pause and resume keep the current FFmpeg process. Seek restarts from the new position on the same RTP source port.
+- All audio routes share FFmpeg's RTP output. Pace it at real time without an initial burst or catch-up acceleration where supported; keep older FFmpeg binaries usable and report missing catch-up control.
 - Dropping prepared audio runs its `remove` cleanup. Do not leak owned temp files.
 - Stop clears that channel's queue. Unload invalidates the playback session and kills channel processes.
 - Shared channel state carries message keys and provider metadata, not a viewer's translation. Preview is a flag. Each client translates what it renders.
@@ -48,6 +49,7 @@ Do not change any README unless the task explicitly requires that change. Think 
 ## Verification
 
 - Plugin tests: `bun test`. They do not open Sharkord or stream audio.
+- Optional RTP pacing integration: `FFMPEG_TEST_BIN=/absolute/path/to/ffmpeg bun test tests/rtp-pacing.test.ts`. Uses generated audio and loopback UDP to check file, pipe, and HLS startup/resume pacing, plus compatibility when catch-up control is unavailable.
 - ESLint: `bun run lint`. Use tabs, double quotes, semicolons, and no trailing commas as configured in `eslint.config.js`.
 - Plugin build: `bun run build`, after the `@sharkord/*` links in `README.md`.
 - Typecheck after TypeScript changes: `bunx tsc --noEmit`, with those same links.

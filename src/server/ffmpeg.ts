@@ -1,5 +1,7 @@
 import { createSocket } from "node:dgram";
-import { mkdtemp, rm, writeFile } from "fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtemp, rm, stat, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { describeError, userError } from "../i18n/text";
@@ -35,6 +37,34 @@ type TMusicOptions = {
 };
 
 const FORCE_KILL_TIMEOUT_MS = 1500;
+
+const runFile = promisify(execFile);
+
+let readrateSupport: { key: string; result: Promise<boolean> } | null = null;
+
+const supportsReadrateCatchup = async (binary: string): Promise<boolean> => {
+	const info = await stat(binary);
+	const key = `${binary}:${info.mtimeMs}:${info.size}`;
+
+	if (readrateSupport?.key !== key) {
+		const result = runFile(binary, ["-hide_banner", "-h", "full"], {
+			timeout: 5000,
+			maxBuffer: 8 * 1024 * 1024
+		}).then(({ stdout }) =>
+			/^\s*-readrate_catchup\s/m.test(stdout));
+
+		readrateSupport = { key, result };
+	}
+
+	try {
+		return await readrateSupport.result;
+	} catch (error) {
+		if (readrateSupport?.key === key)
+			readrateSupport = null;
+
+		throw error;
+	}
+};
 
 const readLines = async (
 	stream: ReadableStream<Uint8Array>,
@@ -361,6 +391,7 @@ const spawnMusicStream = async (
 	options: TMusicOptions
 ): Promise<TSpawnedStreamProcess> => {
 	const ffmpegPath = getFfmpegBinaryPath();
+	const readrateCatchup = await supportsReadrateCatchup(ffmpegPath);
 	const fetchImpl = options.fetchImpl ?? directFetch;
 	const audioBitrate = normalizeBitrate(options.bitrate);
 	const decryptionKey = options.decryptionKey?.trim() ?? "";
@@ -392,6 +423,9 @@ const spawnMusicStream = async (
 	if (audioBitrate === "128k" && options.bitrate && options.bitrate.trim() !== "128k")
 		options.log("Invalid bitrate setting, using default 128k:", options.bitrate);
 
+	if (!readrateCatchup)
+		options.log("FFmpeg does not support readrate_catchup; update it to prevent accelerated audio after stalls or pauses.");
+
 	let input = options.sourceUrl;
 	let stdinMode: "ignore" | "pipe" = "ignore";
 
@@ -422,7 +456,11 @@ const spawnMusicStream = async (
 		...(rawHls && headerText ? ["-headers", headerText] : []),
 		"-re",
 		"-readrate_initial_burst",
-		"0",
+		// Zero selects FFmpeg's default half-second burst instead of disabling it.
+		"0.000001",
+		// All streaming routes share this output. Do not repay input stalls by
+		// sending accumulated audio faster than real time (including after pause).
+		...(readrateCatchup ? ["-readrate_catchup", "1"] : []),
 		"-i",
 		input,
 		...(!fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
@@ -436,7 +474,7 @@ const spawnMusicStream = async (
 		"-mapping_family",
 		"0",
 		"-vbr",
-		"on",
+		"constrained",
 		"-b:a",
 		audioBitrate,
 		"-application",
