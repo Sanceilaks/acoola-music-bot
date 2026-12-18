@@ -52,7 +52,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 	const canStopNow = can.stop && (isPlaying || isLoading || player.queue.length > 0);
 	const selected = providerById(source);
 	const playing = providerById(player.currentProvider);
-	const { clearSearch, search, searchSettings, searchResults, isSearching } = controller;
+	const { clearSearch, scheduleSearch, search, searchSettings, searchResults, isSearching, searchError } = controller;
 	const resultsRef = useRef<HTMLDivElement>(null);
 	const trimmed = query.trim();
 	const isLink = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
@@ -82,19 +82,14 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 			setPendingSeek(null);
 	}, [error]);
 
-	useLayoutEffect(() =>
-		clearSearch(), [trimmed, source, mode, canSearch, clearSearch]);
+	useLayoutEffect(() => {
+		if (mode === "live" && canSearch && trimmed && !isLink)
+			scheduleSearch(trimmed);
+		else
+			clearSearch();
 
-	useEffect(() => {
-		if (!live || !canSearch || !trimmed || isLink)
-			return;
-
-		const timer = window.setTimeout(() =>
-			void search(trimmed, true), 300);
-
-		return () =>
-			window.clearTimeout(timer);
-	}, [live, canSearch, trimmed, isLink, search]);
+		return clearSearch;
+	}, [mode, canSearch, trimmed, isLink, scheduleSearch, clearSearch]);
 
 	const secondsFromBar = (event: PointerEvent<HTMLDivElement>): number => {
 		if (duration === null || duration <= 0)
@@ -145,6 +140,8 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 	};
 
 	const parsedError = error ? parseUserText(error) : null;
+	const previewError = searchError ? parseUserText(searchError) : null;
+	const empty = !searchError || previewError?.key === "search.empty" || previewError?.key === "search.unavailable";
 
 	const errorText = parsedError
 		? t(parsedError.key, parsedError.params ?? {})
@@ -169,7 +166,6 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
 	return (
 		<div className="acoola-panel" style={accentVars(source, player.currentProvider)}>
-			<PopoverAnchor asChild><div aria-hidden="true" /></PopoverAnchor>
 			<div className="acoola-providers" role="tablist" aria-label={t("player.providerLabel")}>
 				<span className="acoola-provider-glide" aria-hidden="true" />
 				{PROVIDERS.map((provider) => {
@@ -193,43 +189,45 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 					);
 				})}
 			</div>
-			<div className="acoola-search">
-				<div className="acoola-search-field">
-					<SearchIcon />
-					<input
-						className="acoola-search-input"
-						value={query}
-						placeholder={t(selected.searchKey)}
-						aria-label={t("player.searchLabel")}
-						disabled={!can.play}
-						onChange={(event) =>
-							changeQuery(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key === "ArrowDown" && searchResults.length) {
+			<PopoverAnchor asChild>
+				<div className="acoola-search">
+					<div className="acoola-search-field">
+						<SearchIcon />
+						<input
+							className="acoola-search-input"
+							value={query}
+							placeholder={t(selected.searchKey)}
+							aria-label={t("player.searchLabel")}
+							disabled={!can.play}
+							onChange={(event) =>
+								changeQuery(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "ArrowDown" && searchResults.length) {
+									event.preventDefault();
+									resultsRef.current?.querySelector("button")?.focus();
+								}
+
+								if (event.key !== "Enter")
+									return;
+
 								event.preventDefault();
-								resultsRef.current?.querySelector("button")?.focus();
-							}
+								submit();
+							}}
+						/>
+					</div>
 
-							if (event.key !== "Enter")
-								return;
-
-							event.preventDefault();
-							submit();
-						}}
-					/>
+					<button
+						type="button"
+						className="acoola-add"
+						disabled={!canSubmit}
+						aria-busy={isAdding || (manual && isSearching)}
+						onClick={submit}
+					>
+						{isAdding || (manual && isSearching) ? <span className="acoola-spinner" aria-hidden="true" /> : null}
+						{t(submitLabel)}
+					</button>
 				</div>
-
-				<button
-					type="button"
-					className="acoola-add"
-					disabled={!canSubmit}
-					aria-busy={isAdding || (manual && isSearching)}
-					onClick={submit}
-				>
-					{isAdding || (manual && isSearching) ? <span className="acoola-spinner" aria-hidden="true" /> : null}
-					{t(submitLabel)}
-				</button>
-			</div>
+			</PopoverAnchor>
 
 			<div className="acoola-search-hint">
 				{mode
@@ -445,7 +443,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 				: null}
 			<PopoverContent
 				ref={resultsRef}
-				side="top"
+				side="bottom"
+				sideOffset={0}
+				hideWhenDetached={false}
+				avoidCollisions={false}
 				className="acoola-results-overlay"
 				aria-label={t("player.searchResults")}
 				onOpenAutoFocus={(event) =>
@@ -453,10 +454,21 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 				onCloseAutoFocus={(event) =>
 					event.preventDefault()}
 				onInteractOutside={(event) => {
-					if (event.target instanceof Element && event.target.closest(".acoola-panel"))
+					if (event.target instanceof Element && event.target.closest(".acoola-search"))
 						event.preventDefault();
 				}}
 			>
+				{isSearching && (
+					<div role="status" className="acoola-search-status">
+						<span className="acoola-spinner" aria-hidden="true" />
+						{t("player.searching")}
+					</div>
+				)}
+				{!isSearching && !searchResults.length && (
+					<div role={empty ? "status" : "alert"} className="acoola-search-status">
+						{empty ? t("search.empty", { text: trimmed }) : t(previewError?.key ?? "error.generic", previewError?.params ?? {})}
+					</div>
+				)}
 				{searchResults.map((result) =>
 					(
 						<button
@@ -544,7 +556,7 @@ const Player = memo(() => {
 				}}
 			>
 				<Popover
-					open={controller.searchSettings?.enabled === true && controller.searchResults.length > 0}
+					open={open && controller.searchSettings?.enabled === true && controller.searchOpen}
 					onOpenChange={(next) => {
 						if (!next)
 							controller.clearSearch();

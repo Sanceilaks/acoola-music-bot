@@ -99,13 +99,19 @@ const usePlayer = () => {
 
 	const [isBusy, setIsBusy] = useState(false);
 	const [isAdding, setIsAdding] = useState(false);
-	const [isSearching, setIsSearching] = useState(false);
+	const [searchState, setSearchState] = useState<"idle" | "loading" | "ready">("idle");
+	const searchTimerRef = useRef<number | null>(null);
 	const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
 	const [searchError, setSearchError] = useState("");
 	const [searchSettings, setSearchSettings] = useState<TSharkord["actions"]["getSearchSettings"]["response"] | null>(null);
 	const searchRequestRef = useRef<string | null>(null);
 
 	const cancelSearch = useCallback(() => {
+		if (searchTimerRef.current !== null) {
+			window.clearTimeout(searchTimerRef.current);
+			searchTimerRef.current = null;
+		}
+
 		const requestId = searchRequestRef.current;
 
 		searchRequestRef.current = null;
@@ -118,7 +124,7 @@ const usePlayer = () => {
 		cancelSearch();
 		setSearchResults([]);
 		setSearchError("");
-		setIsSearching(false);
+		setSearchState("idle");
 	}, [cancelSearch]);
 
 	const [availability, setAvailability] = useState<ProviderAvailability>({
@@ -291,7 +297,7 @@ const usePlayer = () => {
 			value.toString(36)).join("-");
 
 		searchRequestRef.current = requestId;
-		setIsSearching(true);
+		setSearchState("loading");
 
 		try {
 			const response = await callAction("searchMusic", { query, source, requestId, live });
@@ -316,10 +322,19 @@ const usePlayer = () => {
 		} finally {
 			if (searchRequestRef.current === requestId) {
 				searchRequestRef.current = null;
-				setIsSearching(false);
+				setSearchState("ready");
 			}
 		}
 	}, [clearSearch, source]);
+
+	const scheduleSearch = useCallback((query: string) => {
+		clearSearch();
+		setSearchState("loading");
+		searchTimerRef.current = window.setTimeout(() => {
+			searchTimerRef.current = null;
+			void search(query, true);
+		}, 300);
+	}, [clearSearch, search]);
 
 	const shownError
 		= player.streamActive || queueCleared
@@ -337,10 +352,13 @@ const usePlayer = () => {
 	return {
 		can,
 		elapsedSeconds,
-		error: searchError || shownError,
+		error: searchState === "idle" && searchError ? searchError : shownError,
 		isBusy,
 		isAdding,
-		isSearching,
+		isSearching: searchState === "loading",
+		searchOpen: searchState !== "idle",
+		searchError,
+		scheduleSearch,
 		isDisconnected: !currentVoiceChannelId,
 		availability,
 		search,

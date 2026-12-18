@@ -3,10 +3,14 @@ import type { CSSProperties } from "react";
 const CSS = `
 .acoola-search-hint { padding: 0 14px 8px; color: #aaa; font-size: 11px; }
 .acoola-results-overlay[data-slot="popover-content"] {
-  z-index: 51; width: min(380px, calc(100vw - 20px)); padding: 8px;
+  z-index: 51; width: var(--radix-popover-trigger-width, 378px); padding: 8px;
+  box-sizing: border-box;
   max-height: min(320px, 45dvh, var(--radix-popover-content-available-height, 45dvh));
   overflow-y: auto; overscroll-behavior: contain;
   background: #141414; color: #fff; border: 1px solid #393939; border-radius: 12px;
+}
+.acoola-search-status {
+  display: flex; gap: 8px; align-items: center; padding: 10px; font-size: 13px; overflow-wrap: anywhere;
 }
 .acoola-search-result {
   display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px;
