@@ -122,6 +122,7 @@ describe("Volna metadata and audio routing", () => {
 
 			const rows = [
 				{ provider: "youtube", url: "https://www.youtube.com/watch?v=Video123", id: "Video123" },
+				{ provider: "youtube", url: "https://music.youtube.com/watch?v=Video123", id: "Video123" },
 				{ provider: "soundcloud", url: "https://soundcloud.com/artist/track", id: "20" },
 				{ provider: "spotify", url: sourceUrl, id: "Spotify123" },
 				{ provider: "yandex", url: yandexUrl, id: "20" }
@@ -131,9 +132,12 @@ describe("Volna metadata and audio routing", () => {
 				const { tracks } = await resolveMusic(row.url, undefined, { config, bitrate: config.bitrate });
 
 				expect(tracks[0]).toMatchObject({ sourceId: row.provider, trackId: row.id, durationSeconds: 123, label: "Artist — Title" });
+
+				if (row.provider === "youtube")
+					expect(tracks[0]?.youtubeMusic).toBe(row.url.includes("music.youtube.com"));
 			}
 
-			expect(calls).toBe(4);
+			expect(calls).toBe(5);
 		} finally {
 			gateway.stop(true);
 		}

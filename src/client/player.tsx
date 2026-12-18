@@ -276,18 +276,21 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 
 			<div className="acoola-controls">
 				<div className="acoola-transport">
-					<button
-						type="button"
-						className="acoola-ctrl acoola-mode"
-						aria-label={t("player.shuffle")}
-						title={t("player.shuffle")}
-						aria-pressed={player.shuffle}
-						disabled={isBusy || !can.mode}
-						onClick={() =>
-							controller.setPlaybackMode({ shuffle: !player.shuffle })}
-					>
-						<ShuffleIcon />
-					</button>
+					<Tooltip content={t("player.shuffle")}>
+						<span className="acoola-tip">
+							<button
+								type="button"
+								className="acoola-ctrl acoola-mode"
+								aria-label={t("player.shuffle")}
+								aria-pressed={player.shuffle}
+								disabled={isBusy || !can.mode}
+								onClick={() =>
+									controller.setPlaybackMode({ shuffle: !player.shuffle })}
+							>
+								<ShuffleIcon />
+							</button>
+						</span>
+					</Tooltip>
 					<Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
 						<span className="acoola-tip">
 							<button
@@ -331,18 +334,21 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 							</button>
 						</span>
 					</Tooltip>
-					<button
-						type="button"
-						className="acoola-ctrl acoola-mode"
-						aria-label={t(`player.repeat.${player.repeat}`)}
-						title={t(`player.repeat.${player.repeat}`)}
-						aria-pressed={player.repeat !== "off"}
-						disabled={isBusy || !can.mode}
-						onClick={() =>
-							controller.setPlaybackMode({ repeat: player.repeat === "off" ? "track" : player.repeat === "track" ? "queue" : "off" })}
-					>
-						<RepeatIcon single={player.repeat === "track"} />
-					</button>
+					<Tooltip content={t(`player.repeat.${player.repeat}`)}>
+						<span className="acoola-tip">
+							<button
+								type="button"
+								className="acoola-ctrl acoola-mode"
+								aria-label={t(`player.repeat.${player.repeat}`)}
+								aria-pressed={player.repeat !== "off"}
+								disabled={isBusy || !can.mode}
+								onClick={() =>
+									controller.setPlaybackMode({ repeat: player.repeat === "off" ? "track" : player.repeat === "track" ? "queue" : "off" })}
+							>
+								<RepeatIcon single={player.repeat === "track"} />
+							</button>
+						</span>
+					</Tooltip>
 				</div>
 			</div>
 

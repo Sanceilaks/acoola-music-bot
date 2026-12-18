@@ -23,7 +23,8 @@ import { runDiagnosticStep } from "./admin/diagnose";
 import { checkStreamerConnection } from "./admin/streamer-checks";
 import { proxiedFetch } from "./net/fetch";
 import { artworkUrlForTrack } from "./artwork";
-import { getChannelIds, getExistingState, getPlayerStateSnapshot } from "./player-state";
+import { getChannelIds, getExistingState } from "./player-state";
+import { publishPlayerState } from "./channel-runtime";
 import { reconfigureUsque, registerUsque, testUsqueConnection, unregisterUsque, uninstallUsque, usqueStatus } from "./usque/runtime";
 
 const STORAGE_KEY = "config";
@@ -56,7 +57,7 @@ const refreshArtworkForChannels = (ctx: TMusicContext, config: StoredConfig): vo
 				ctx.logger.error("Failed to refresh the external stream artwork");
 			}
 
-		ctx.push?.toAll({ channelId, player: getPlayerStateSnapshot(channelId) });
+		publishPlayerState(ctx, channelId);
 	}
 };
 

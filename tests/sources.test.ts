@@ -1,9 +1,45 @@
 import { describe, expect, test } from "bun:test";
-import { selectSource } from "../src/server/sources/registry";
-import { parseYouTubeUrl } from "../src/server/sources/youtube";
+import { resolveMusic, selectSource } from "../src/server/sources/registry";
+import { parseYouTubeUrl, youtubeSource } from "../src/server/sources/youtube";
+import { defaultConfig } from "../src/server/config/model";
+import { blankTrack } from "../src/server/sources/types";
+import { enqueueTrack, getPlayerStateSnapshot } from "../src/server/player-state";
 import { fromTrack, pageTracks, parseSpotifyUrl } from "../src/server/sources/spotify";
 
 describe("source routing", () => {
+	test("preserves YouTube link origin even when metadata normalizes the URL", async () => {
+		const original = youtubeSource.resolve;
+
+		youtubeSource.resolve = async () =>
+			({ title: null, tracks: [blankTrack({
+				sourceId: "youtube", trackId: "abcdefghijk", label: "Track", coverUrl: null,
+				durationSeconds: 100, source: "link", canonicalUrl: "https://www.youtube.com/watch?v=abcdefghijk"
+			})] });
+
+		try {
+			const queries = [
+				["https://music.youtube.com/watch?v=abcdefghijk", true],
+				["https://www.youtube.com/watch?v=abcdefghijk", false],
+				["https://youtu.be/abcdefghijk", false],
+				["https://www.youtube.com/shorts/abcdefghijk", false],
+				["song search", true]
+			] as const;
+
+			for (const [query, expected] of queries) {
+				const loaded = await resolveMusic(query, "youtube", { config: defaultConfig(), bitrate: "128k" });
+
+				expect(loaded.tracks[0]?.youtubeMusic).toBe(expected);
+				enqueueTrack(94301, loaded.tracks[0]!, 7);
+			}
+
+			expect(getPlayerStateSnapshot(94301).queue.map((item) =>
+				item.youtubeMusic)).toEqual(queries.map(([, expected]) =>
+				expected));
+		} finally {
+			youtubeSource.resolve = original;
+		}
+	});
+
 	test("plain text and yandex links stay on yandex", () => {
 		expect(selectSource("кино", "yandex")).toBe("yandex");
 		expect(selectSource("кино", "spotify")).toBe("spotify");

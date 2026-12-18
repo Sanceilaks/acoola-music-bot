@@ -12,7 +12,14 @@ import {
 import type { TCleanupContext, TMusicContext } from "./context";
 
 const publishPlayerState = (ctx: TCleanupContext, channelId: number): void => {
-	ctx.push?.toAll({ channelId, player: getPlayerStateSnapshot(channelId) });
+	if (!ctx.push)
+		return;
+
+	const update = { channelId, player: getPlayerStateSnapshot(channelId) };
+
+	// Sharkord limits push payloads to 64 KiB. Large queues are fetched through
+	// the action API after a small invalidation event instead of losing the update.
+	ctx.push.toAll(Buffer.byteLength(JSON.stringify(update)) <= 48 * 1024 ? update : { channelId });
 };
 
 const channelHasLivePlayback = (state: ChannelStreamState): boolean =>

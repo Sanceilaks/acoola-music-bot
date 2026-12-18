@@ -1,5 +1,5 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, ProviderAvailability, RepeatMode, TSharkord } from "../contract";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
@@ -109,13 +109,50 @@ const usePlayer = () => {
 
 	const [source, setSource] = useState<MusicSourceId>("yandex");
 	const playerUpdatesRef = useRef(0);
+	const snapshotRequestRef = useRef(0);
+	const activeChannelRef = useRef<number | null>(currentVoiceChannelId ?? null);
+
+	useLayoutEffect(() => {
+		activeChannelRef.current = currentVoiceChannelId ?? null;
+		playerUpdatesRef.current += 1;
+
+		return () => {
+			activeChannelRef.current = null;
+			playerUpdatesRef.current += 1;
+		};
+	}, [currentVoiceChannelId]);
+
+	const refreshPlayer = useCallback(async () => {
+		const channelId = activeChannelRef.current;
+
+		if (!channelId)
+			return;
+
+		const updatesAtRequest = playerUpdatesRef.current;
+		const request = ++snapshotRequestRef.current;
+
+		try {
+			const state = await callAction("getPlayerState", { channelId });
+
+			if (channelId === activeChannelRef.current && request === snapshotRequestRef.current && playerUpdatesRef.current === updatesAtRequest) {
+				playerUpdatesRef.current += 1;
+				setPlayer(state);
+			}
+		} catch {
+			// A later push or focus event can refresh after a disconnected request.
+		}
+	}, []);
 
 	usePush<TSharkord>(({ channelId, player: pushedPlayer }) => {
-		if (channelId !== currentVoiceChannelId || !pushedPlayer)
+		if (channelId !== activeChannelRef.current)
 			return;
 
 		playerUpdatesRef.current += 1;
-		setPlayer(pushedPlayer);
+
+		if (pushedPlayer)
+			setPlayer(pushedPlayer);
+		else
+			void refreshPlayer();
 	});
 
 	useEffect(() => {
@@ -162,25 +199,29 @@ const usePlayer = () => {
 			})
 			.catch(() => {});
 
-		const updatesAtRequest = playerUpdatesRef.current;
+		const refresh = () => {
+			void refreshPlayer();
+		};
 
-		callAction("getPlayerState", { channelId: currentVoiceChannelId })
-			.then((state) => {
-				if (!cancelled && playerUpdatesRef.current === updatesAtRequest)
-					setPlayer(state);
-			})
-			.catch(() => {});
+		refresh();
+		window.addEventListener("focus", refresh);
+		window.addEventListener("online", refresh);
 
 		return () => {
 			cancelled = true;
+			window.removeEventListener("focus", refresh);
+			window.removeEventListener("online", refresh);
 		};
-	}, [currentVoiceChannelId]);
+	}, [currentVoiceChannelId, refreshPlayer]);
 
 	const run = useCallback(
 		async (
 			call: () => Promise<PlayerActionResponse>,
 			adding = false
 		) => {
+			const channelAtRequest = activeChannelRef.current;
+			const updatesAtRequest = playerUpdatesRef.current;
+
 			setIsBusy(true);
 
 			if (adding)
@@ -189,11 +230,18 @@ const usePlayer = () => {
 			try {
 				const response = await call();
 
-				playerUpdatesRef.current += 1;
-				setPlayer(response.player);
-				setError("");
+				if (activeChannelRef.current === channelAtRequest) {
+					if (playerUpdatesRef.current === updatesAtRequest) {
+						playerUpdatesRef.current += 1;
+						setPlayer(response.player);
+					} else
+						void refreshPlayer();
+
+					setError("");
+				}
 			} catch (err) {
-				setError(getErrorMessage(err));
+				if (activeChannelRef.current === channelAtRequest)
+					setError(getErrorMessage(err));
 			} finally {
 				setIsBusy(false);
 
@@ -201,7 +249,7 @@ const usePlayer = () => {
 					setIsAdding(false);
 			}
 		},
-		[]
+		[refreshPlayer]
 	);
 
 	const shownError

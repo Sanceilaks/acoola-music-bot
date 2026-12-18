@@ -39,11 +39,10 @@ const QueueRow = ({
 			{item.provider !== "local" && (
 				<span
 					className="acoola-row-provider"
-					style={{ color: providerById(item.provider).accent }}
 					role="img"
 					aria-label={t(providerById(item.provider).labelKey)}
 				>
-					<ProviderIcon provider={item.provider} />
+					<ProviderIcon provider={item.provider} youtubeMusic={item.youtubeMusic} />
 				</span>
 			)}
 			{item.label}
@@ -88,16 +87,18 @@ const QueueRow = ({
 			</div>
 
 			<div className="acoola-row-actions">
-				<button
-					type="button"
-					className="acoola-ctrl acoola-row-next"
-					title={t("queue.playNext", { label: item.label })}
-					aria-label={t("queue.playNext", { label: item.label })}
-					disabled={isBusy || !canMove || item.position === 1}
-					onClick={onPlayNext}
-				>
-					<PlayNextIcon />
-				</button>
+				{item.position > 1 && (
+					<button
+						type="button"
+						className="acoola-ctrl acoola-row-next"
+						title={t("queue.playNext", { label: item.label })}
+						aria-label={t("queue.playNext", { label: item.label })}
+						disabled={isBusy || !canMove}
+						onClick={onPlayNext}
+					>
+						<PlayNextIcon />
+					</button>
+				)}
 				<button
 					type="button"
 					className="acoola-ctrl acoola-row-remove"

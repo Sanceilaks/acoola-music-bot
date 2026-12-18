@@ -10,6 +10,7 @@ type PlayerQueueEntry = {
 	label: string;
 	url: string | null;
 	provider: MusicSourceId | "local";
+	youtubeMusic: boolean;
 	invokerUserId: number;
 };
 

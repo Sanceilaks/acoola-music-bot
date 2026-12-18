@@ -6,7 +6,7 @@ import path from "path";
 const assetsDir = path.join(import.meta.dir, "src/client/assets");
 const introMp3Path = path.join(import.meta.dir, "src/server/assets/intro.mp3");
 
-const writeCreditAssets = async (): Promise<void> => {
+const writeCreditAssets = async (providerIconUrls: Record<string, string>): Promise<void> => {
 	const [icon, gif] = await Promise.all([
 		fs.readFile(path.join(assetsDir, "music-note.svg")),
 		fs.readFile(path.join(assetsDir, "bog-imgui.gif"))
@@ -14,14 +14,13 @@ const writeCreditAssets = async (): Promise<void> => {
 
 	const source = `const musicNoteUrl = "data:image/svg+xml;base64,${icon.toString("base64")}";
 const godGifUrl = "data:image/gif;base64,${gif.toString("base64")}";
+const providerIconUrls = ${JSON.stringify(providerIconUrls)} as const;
 
-export { godGifUrl, musicNoteUrl };
+export { godGifUrl, musicNoteUrl, providerIconUrls };
 `;
 
 	await fs.writeFile(path.join(assetsDir, "credit-assets.ts"), source);
 };
-
-await writeCreditAssets();
 
 const avatarFiles = {
 	local: "music-note.svg",
@@ -39,6 +38,14 @@ const avatarUrls = Object.fromEntries(
 		return [provider, `data:image/svg+xml;base64,${Buffer.from(whiteSvg).toString("base64")}`];
 	}))
 );
+
+const youtubeSvg = await fs.readFile(path.join(assetsDir, "youtube.svg"));
+
+await writeCreditAssets({
+	...avatarUrls,
+	youtubeMusic: avatarUrls.youtube!,
+	youtube: `data:image/svg+xml;base64,${youtubeSvg.toString("base64")}`
+});
 
 await fs.writeFile(
 	path.join(import.meta.dir, "src/server/logo-url.ts"),

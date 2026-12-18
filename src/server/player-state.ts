@@ -290,6 +290,7 @@ const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
 			label: item.label,
 			url: trackPageUrl(item),
 			provider: item.sourceId,
+			youtubeMusic: item.youtubeMusic !== false,
 			invokerUserId: item.invokerUserId
 		}));
 

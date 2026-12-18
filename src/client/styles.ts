@@ -150,7 +150,7 @@ const CSS = `
 }
 .acoola-ctrl:hover:not(:disabled) { color: #fff; transform: scale(1.1); }
 .acoola-ctrl:disabled { opacity: 0.35; cursor: not-allowed; }
-.acoola-mode[aria-pressed="true"] { color: #1ed760; }
+.acoola-mode[aria-pressed="true"], .acoola-mode[aria-pressed="true"]:hover:not(:disabled) { color: var(--acoola-play); }
 .acoola-ctrl-main {
   width: 48px; height: 48px; padding: 0; border-radius: 50%;
   background: #fff; color: #000;
@@ -193,16 +193,17 @@ const CSS = `
 }
 .acoola-row-meta { margin-top: 2px; font-size: 11px; color: #a7a7a7; }
 .acoola-row-provider { display: inline-flex; vertical-align: text-bottom; margin-right: 6px; }
-.acoola-row-remove { opacity: 0; transition: opacity 0.15s ease, color 0.15s ease; }
-.acoola-row:hover .acoola-row-remove, .acoola-row:focus-within .acoola-row-remove { opacity: 1; }
-.acoola-row-remove:focus-visible { opacity: 1; }
-.acoola-row-actions { display: flex; align-items: center; gap: 4px; }
-.acoola-row-next { opacity: 0; transition: opacity 0.15s ease; }
-.acoola-row:hover .acoola-row-next, .acoola-row:focus-within .acoola-row-next { opacity: 1; }
+.acoola-provider-icon { display: inline-block; flex-shrink: 0; background-color: currentColor; mask: no-repeat center / contain; -webkit-mask: no-repeat center / contain; }
+.acoola-row-actions {
+  display: flex; align-items: center; gap: 4px;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.15s ease;
+}
+.acoola-row:hover .acoola-row-actions,
+.acoola-row:focus-within .acoola-row-actions { opacity: 1; visibility: visible; pointer-events: auto; }
 .acoola-row[draggable="true"] { cursor: grab; }
 .acoola-row[data-dragging="true"] { opacity: 0.4; }
-.acoola-row[data-drop-edge="before"] { box-shadow: inset 0 2px #1ed760; }
-.acoola-row[data-drop-edge="after"] { box-shadow: inset 0 -2px #1ed760; }
+.acoola-row[data-drop-edge="before"] { box-shadow: inset 0 2px var(--acoola-play); }
+.acoola-row[data-drop-edge="after"] { box-shadow: inset 0 -2px var(--acoola-play); }
 
 .acoola-note { padding: 0 16px 12px; font-size: 12px; color: #f5a3a3; overflow-wrap: anywhere; }
 .acoola-empty { padding: 6px 16px 8px; font-size: 12px; color: #a7a7a7; text-align: center; }

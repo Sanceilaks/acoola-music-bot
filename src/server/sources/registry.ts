@@ -54,10 +54,17 @@ const resolveMusic = async (
 	const connections = resolveMetadataStreamerIds(runtime.config, id);
 	const mediaUrl = connections.length && source.claim(query) ? volnaMetadataUrl(id, query) : null;
 
-	if (mediaUrl)
-		return resolveWithVolna(runtime.config, id, mediaUrl, connections);
+	const loaded = await (mediaUrl
+		? resolveWithVolna(runtime.config, id, mediaUrl, connections)
+		: source.resolve(query, runtime));
 
-	return source.resolve(query, runtime);
+	if (id !== "youtube")
+		return loaded;
+
+	const youtubeMusic = !source.claim(query) || new URL(query.trim()).hostname === "music.youtube.com";
+
+	return { ...loaded, tracks: loaded.tracks.map((track) =>
+		({ ...track, youtubeMusic })) };
 };
 
 const openTrackAudio = async (
