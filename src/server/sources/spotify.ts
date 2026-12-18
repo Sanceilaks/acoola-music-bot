@@ -6,370 +6,409 @@ import { userError, type MessageParams } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxyKey } from "../net/fetch";
 import {
-  pickMatch,
-  scoreRecording,
-  type Recording,
+	pickMatch,
+	scoreRecording,
+	type Recording
 } from "../match/recording";
 import { searchSongItems, searchVideoItems } from "./youtube";
 import { ProxiedClientCredentials } from "./spotify-auth";
 import type { StreamLog } from "../stream/label";
 import { openProviderAudio } from "../stream/deliver";
-import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack, type PlaybackRuntime } from "./types";
+import { blankTrack, type MusicSource, type PlayableTrack, type PlaybackRuntime } from "./types";
 
 const clients = new Map<string, SpotifyApi>();
 
 const spotifyCacheKey = (config: StoredConfig): string => {
-  const provider = config.providers.spotify;
-  const proxy = resolveMetadataProxy(config, "spotify");
-  const secret = createHash("sha256").update(provider.clientSecret).digest("hex").slice(0, 12);
-  const refresh = createHash("sha256").update(provider.refreshToken).digest("hex").slice(0, 12);
+	const provider = config.providers.spotify;
+	const proxy = resolveMetadataProxy(config, "spotify");
+	const secret = createHash("sha256").update(provider.clientSecret).digest("hex").slice(0, 12);
+	const refresh = createHash("sha256").update(provider.refreshToken).digest("hex").slice(0, 12);
 
-  return `${provider.clientId}:${secret}:${refresh}:${proxyKey(proxy)}`;
+	return `${provider.clientId}:${secret}:${refresh}:${proxyKey(proxy)}`;
 };
 
 const spotifyClient = (config: StoredConfig): SpotifyApi => {
-  const provider = config.providers.spotify;
-  const key = spotifyCacheKey(config);
-  const existing = clients.get(key);
+	const provider = config.providers.spotify;
+	const key = spotifyCacheKey(config);
+	const existing = clients.get(key);
 
-  if (existing) return existing;
+	if (existing)
+		return existing;
 
-  const fetchImpl = createFetch(resolveMetadataProxy(config, "spotify"));
-  const created = new SpotifyApi(
-    new ProxiedClientCredentials(
-      provider.clientId,
-      provider.clientSecret,
-      fetchImpl,
-      provider.refreshToken,
-    ),
-    { fetch: fetchImpl },
-  );
+	const fetchImpl = createFetch(resolveMetadataProxy(config, "spotify"));
 
-  clients.set(key, created);
+	const created = new SpotifyApi(
+		new ProxiedClientCredentials(
+			provider.clientId,
+			provider.clientSecret,
+			fetchImpl,
+			provider.refreshToken
+		),
+		{ fetch: fetchImpl }
+	);
 
-  return created;
+	clients.set(key, created);
+
+	return created;
 };
 
 const statusOf = (error: unknown): number | null => {
-  if (!error || typeof error !== "object" || !("status" in error)) return null;
+	if (!error || typeof error !== "object" || !("status" in error))
+		return null;
 
-  return typeof error.status === "number" ? error.status : null;
+	return typeof error.status === "number" ? error.status : null;
 };
 
 const explainSpotify = (error: unknown): Error => {
-  if (error instanceof Error && "userKey" in error) return error;
+	if (error instanceof Error && "userKey" in error)
+		return error;
 
-  const detail = technicalDetail(error);
-  const params: MessageParams = detail ? { detail } : {};
-  const status = statusOf(error);
+	const detail = technicalDetail(error);
+	const params: MessageParams = detail ? { detail } : {};
+	const status = statusOf(error);
 
-  if (status === 401 || status === 403) return userError("spotify.forbidden", params);
-  if (status === 404) return userError("spotify.missing", params);
+	if (status === 401 || status === 403)
+		return userError("spotify.forbidden", params);
 
-  return userError("spotify.failed", params);
+	if (status === 404)
+		return userError("spotify.missing", params);
+
+	return userError("spotify.failed", params);
 };
 
-type SpotifyTarget =
-  | { kind: "track"; id: string }
-  | { kind: "album"; id: string }
-  | { kind: "playlist"; id: string };
+type SpotifyTarget
+	= | { kind: "track"; id: string }
+		| { kind: "album"; id: string }
+		| { kind: "playlist"; id: string };
 
-const claimsSpotify = (query: string): boolean => parseSpotifyUrl(query) !== null;
+const claimsSpotify = (query: string): boolean =>
+	parseSpotifyUrl(query) !== null;
 
 const parseSpotifyUrl = (raw: string): SpotifyTarget | null => {
-  const trimmed = raw.trim();
-  const uri = /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/i.exec(trimmed);
+	const trimmed = raw.trim();
+	const uri = /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/i.exec(trimmed);
 
-  if (uri?.[1] && uri[2]) {
-    return { kind: uri[1].toLowerCase() as SpotifyTarget["kind"], id: uri[2] };
-  }
+	if (uri?.[1] && uri[2])
+		return { kind: uri[1].toLowerCase() as SpotifyTarget["kind"], id: uri[2] };
 
-  try {
-    const url = new URL(trimmed);
-    const host = url.hostname.toLowerCase();
+	try {
+		const url = new URL(trimmed);
+		const host = url.hostname.toLowerCase();
 
-    if (host !== "open.spotify.com" && !host.endsWith(".spotify.com")) return null;
+		if (host !== "open.spotify.com" && !host.endsWith(".spotify.com"))
+			return null;
 
-    const parts = url.pathname.split("/").filter(Boolean);
-    const kindIndex = parts.findIndex((part) => part === "track" || part === "album" || part === "playlist");
-    const kind = parts[kindIndex];
-    const id = parts[kindIndex + 1];
+		const parts = url.pathname.split("/").filter(Boolean);
 
-    if (!kind || !id) return null;
+		const kindIndex = parts.findIndex((part) =>
+			part === "track" || part === "album" || part === "playlist");
 
-    return { kind: kind as SpotifyTarget["kind"], id: id.split("?")[0] ?? id };
-  } catch {
-    return null;
-  }
+		const kind = parts[kindIndex];
+		const id = parts[kindIndex + 1];
+
+		if (!kind || !id)
+			return null;
+
+		return { kind: kind as SpotifyTarget["kind"], id: id.split("?")[0] ?? id };
+	} catch {
+		return null;
+	}
 };
 
 const requireCredentials = (runtime: PlaybackRuntime): void => {
-  const provider = runtime.config.providers.spotify;
+	const provider = runtime.config.providers.spotify;
 
-  if (!provider.enabled) throw userError("source.disabled");
+	if (!provider.enabled)
+		throw userError("source.disabled");
 
-  if (!provider.clientId.trim() || !provider.clientSecret.trim()) {
-    throw userError("spotify.credentials");
-  }
+	if (!provider.clientId.trim() || !provider.clientSecret.trim())
+		throw userError("spotify.credentials");
 };
 
 type SpotifyMeta = {
-  id: string;
-  name: string;
-  duration_ms: number;
-  artists: { name: string }[];
-  external_urls?: { spotify?: string };
-  album?: { name?: string; images?: { url: string }[] };
-  external_ids?: { isrc?: string };
+	id: string;
+	name: string;
+	duration_ms: number;
+	artists: { name: string }[];
+	external_urls?: { spotify?: string };
+	album?: { name?: string; images?: { url: string }[] };
+	external_ids?: { isrc?: string };
 };
 
 const fromTrack = (
-  track: SpotifyMeta,
-  origin: PlayableTrack["source"],
-  albumName?: string | null,
+	track: SpotifyMeta,
+	origin: PlayableTrack["source"],
+	albumName?: string | null
 ): PlayableTrack | null => {
-  if (!track.id || !track.name) return null;
+	if (!track.id || !track.name)
+		return null;
 
-  const artists = track.artists.map((artist) => artist.name).filter(Boolean);
-  const album = albumName ?? track.album?.name ?? null;
+	const artists = track.artists.map((artist) =>
+		artist.name).filter(Boolean);
 
-  return blankTrack({
-    sourceId: "spotify",
-    trackId: track.id,
-    label: artists.length > 0 ? `${artists.join(", ")} — ${track.name}` : track.name,
-    coverUrl: track.album?.images?.[0]?.url ?? null,
-    durationSeconds: Number.isFinite(track.duration_ms) ? Math.round(track.duration_ms / 1000) : null,
-    source: origin,
-    artists,
-    album,
-    isrc: track.external_ids?.isrc ?? null,
-    canonicalUrl: track.external_urls?.spotify ?? `https://open.spotify.com/track/${track.id}`,
-  });
+	const album = albumName ?? track.album?.name ?? null;
+
+	return blankTrack({
+		sourceId: "spotify",
+		trackId: track.id,
+		label: artists.length > 0 ? `${artists.join(", ")} — ${track.name}` : track.name,
+		coverUrl: track.album?.images?.[0]?.url ?? null,
+		durationSeconds: Number.isFinite(track.duration_ms) ? Math.round(track.duration_ms / 1000) : null,
+		source: origin,
+		artists,
+		album,
+		isrc: track.external_ids?.isrc ?? null,
+		canonicalUrl: track.external_urls?.spotify ?? `https://open.spotify.com/track/${track.id}`
+	});
 };
 
-const recordingOf = (track: PlayableTrack): Recording => ({
-  title: track.artists.length
-    ? track.label.slice(track.artists.join(", ").length + " — ".length)
-    : track.label,
-  artists: track.artists,
-  durationSeconds: track.durationSeconds,
-  album: track.album,
-  isrc: track.isrc,
-});
+const recordingOf = (track: PlayableTrack): Recording =>
+	({
+		title: track.artists.length
+			? track.label.slice(track.artists.join(", ").length + " — ".length)
+			: track.label,
+		artists: track.artists,
+		durationSeconds: track.durationSeconds,
+		album: track.album,
+		isrc: track.isrc
+	});
 
 const pageTracks = async (
-  load: (offset: number) => Promise<{ items: SpotifyMeta[]; next: string | null }>,
-  origin: PlayableTrack["source"],
-  albumName: string | null,
-  coverUrl: string | null,
+	load: (offset: number) => Promise<{ items: SpotifyMeta[]; next: string | null }>,
+	origin: PlayableTrack["source"],
+	albumName: string | null,
+	coverUrl: string | null
 ): Promise<PlayableTrack[]> => {
-  const tracks: PlayableTrack[] = [];
-  let offset = 0;
+	const tracks: PlayableTrack[] = [];
+	let offset = 0;
 
-  for (let page = 0; page < 20 && tracks.length < 500; page += 1) {
-    const result = await load(offset);
-    const batch = result.items.flatMap((item) => {
-      const playable = fromTrack(
-        {
-          id: item.id,
-          name: item.name,
-          duration_ms: item.duration_ms,
-          artists: item.artists,
-          external_urls: item.external_urls,
-        },
-        origin,
-        albumName,
-      );
+	for (let page = 0; page < 20 && tracks.length < 500; page += 1) {
+		const result = await load(offset);
 
-      if (!playable) return [];
+		const batch = result.items.flatMap((item) => {
+			const playable = fromTrack(
+				{
+					id: item.id,
+					name: item.name,
+					duration_ms: item.duration_ms,
+					artists: item.artists,
+					external_urls: item.external_urls
+				},
+				origin,
+				albumName
+			);
 
-      return [{ ...playable, coverUrl: playable.coverUrl ?? coverUrl }];
-    });
+			if (!playable)
+				return [];
 
-    tracks.push(...batch);
+			return [{ ...playable, coverUrl: playable.coverUrl ?? coverUrl }];
+		});
 
-    if (!result.next || result.items.length === 0) break;
+		tracks.push(...batch);
 
-    offset += result.items.length;
-  }
+		if (!result.next || result.items.length === 0)
+			break;
 
-  return tracks;
+		offset += result.items.length;
+	}
+
+	return tracks;
 };
 
-const albumCover = (album: Album): string | null => album.images[0]?.url ?? null;
+const albumCover = (album: Album): string | null =>
+	album.images[0]?.url ?? null;
 
 const matchSpotifyAudio = async (
-  track: PlayableTrack,
-  runtime: PlaybackRuntime,
-  signal: AbortSignal,
-  log?: StreamLog,
+	track: PlayableTrack,
+	runtime: PlaybackRuntime,
+	signal: AbortSignal,
+	log?: StreamLog
 ): Promise<string> => {
-  const requested = recordingOf(track);
+	const requested = recordingOf(track);
 
-  const query =
-    `${requested.artists.join(" ")} ${requested.title}`.trim();
+	const query
+		= `${requested.artists.join(" ")} ${requested.title}`.trim();
 
-  const searches = [
-    { name: "YouTube Music", search: searchSongItems },
-    { name: "YouTube", search: searchVideoItems },
-  ];
+	const searches = [
+		{ name: "YouTube Music", search: searchSongItems },
+		{ name: "YouTube", search: searchVideoItems }
+	];
 
-  let lastFailure = "";
+	let lastFailure = "";
 
-  for (const { name, search } of searches) {
-    if (signal.aborted) throw userError("stream.cancelled");
+	for (const { name, search } of searches) {
+		if (signal.aborted)
+			throw userError("stream.cancelled");
 
-    let songs: Awaited<ReturnType<typeof searchSongItems>>;
+		let songs: Awaited<ReturnType<typeof searchSongItems>>;
 
-    try {
-      songs = await search(runtime.config, query);
-    } catch (error) {
-      if (signal.aborted) throw userError("stream.cancelled");
+		try {
+			songs = await search(runtime.config, query);
+		} catch (error) {
+			if (signal.aborted)
+				throw userError("stream.cancelled");
 
-      lastFailure = technicalDetail(error) || `${name} search failed`;
+			lastFailure = technicalDetail(error) || `${name} search failed`;
 
-      log?.error(`${name} search failed`, lastFailure);
+			log?.error(`${name} search failed`, lastFailure);
 
-      continue;
-    }
+			continue;
+		}
 
-    if (signal.aborted) throw userError("stream.cancelled");
+		if (signal.aborted)
+			throw userError("stream.cancelled");
 
-    const index = pickMatch(
-      requested,
-      songs.map((song) => song.recording),
-    );
+		const index = pickMatch(
+			requested,
+			songs.map((song) =>
+				song.recording)
+		);
 
-    const chosen = index === null ? null : songs[index];
+		const chosen = index === null ? null : songs[index];
 
-    if (!chosen) {
-      const diagnostics = songs.slice(0, 10).map((song) => ({
-        id: song.id,
-        title: song.recording.title,
-        artists: song.recording.artists,
-        duration: song.recording.durationSeconds,
-        score: scoreRecording(requested, song.recording),
-      }));
+		if (!chosen) {
+			const diagnostics = songs.slice(0, 10).map((song) =>
+				({
+					id: song.id,
+					title: song.recording.title,
+					artists: song.recording.artists,
+					duration: song.recording.durationSeconds,
+					score: scoreRecording(requested, song.recording)
+				}));
 
-      lastFailure = songs.length === 0
-        ? `${name} returned no candidates`
-        : `${name} returned no acceptable match`;
+			lastFailure = songs.length === 0
+				? `${name} returned no candidates`
+				: `${name} returned no acceptable match`;
 
-      log?.error(
-        `Spotify matching: ${lastFailure}`,
-        JSON.stringify({ requested, candidates: diagnostics }),
-      );
+			log?.error(
+				`Spotify matching: ${lastFailure}`,
+				JSON.stringify({ requested, candidates: diagnostics })
+			);
 
-      continue;
-    }
+			continue;
+		}
 
-    return `https://www.youtube.com/watch?v=${chosen.id}`;
-  }
+		return `https://www.youtube.com/watch?v=${chosen.id}`;
+	}
 
-  throw userError(
-    "spotify.noMatch",
-    lastFailure ? { detail: lastFailure } : {},
-  );
+	throw userError(
+		"spotify.noMatch",
+		lastFailure ? { detail: lastFailure } : {}
+	);
 };
 
 const spotifySource: MusicSource = {
-  id: "spotify",
-  claim: claimsSpotify,
-  resolve: async (query, runtime) => {
-    requireCredentials(runtime);
+	id: "spotify",
+	claim: claimsSpotify,
+	resolve: async (query, runtime) => {
+		requireCredentials(runtime);
 
-    const api = spotifyClient(runtime.config);
-    const target = parseSpotifyUrl(query);
+		const api = spotifyClient(runtime.config);
+		const target = parseSpotifyUrl(query);
 
-    try {
-      if (!target) {
-        const found = await api.search(query.trim(), ["track"], undefined, 5);
-        const track = found.tracks.items.find((item) => item.id);
+		try {
+			if (!target) {
+				const found = await api.search(query.trim(), ["track"], undefined, 5);
 
-        if (!track) throw userError("search.empty", { text: query.trim() });
+				const track = found.tracks.items.find((item) =>
+					item.id);
 
-        const playable = fromTrack(track, "search");
+				if (!track)
+					throw userError("search.empty", { text: query.trim() });
 
-        if (!playable) throw userError("search.unavailable", { text: query.trim() });
+				const playable = fromTrack(track, "search");
 
-        return { title: null, tracks: [playable] };
-      }
+				if (!playable)
+					throw userError("search.unavailable", { text: query.trim() });
 
-      if (target.kind === "track") {
-        const track = await api.tracks.get(target.id);
-        const playable = fromTrack(track, "link");
+				return { title: null, tracks: [playable] };
+			}
 
-        if (!playable) throw userError("track.linkMissing");
+			if (target.kind === "track") {
+				const track = await api.tracks.get(target.id);
+				const playable = fromTrack(track, "link");
 
-        return { title: null, tracks: [playable] };
-      }
+				if (!playable)
+					throw userError("track.linkMissing");
 
-      if (target.kind === "album") {
-        const album = await api.albums.get(target.id);
-        const tracks = await pageTracks(
-          async (offset) => {
-            const page = await api.albums.tracks(target.id, undefined, 50, offset);
+				return { title: null, tracks: [playable] };
+			}
 
-            return { items: page.items, next: page.next };
-          },
-          "album",
-          album.name,
-          albumCover(album),
-        );
+			if (target.kind === "album") {
+				const album = await api.albums.get(target.id);
 
-        if (tracks.length === 0) throw userError("album.emptyTitled", { title: album.name });
+				const tracks = await pageTracks(
+					async (offset) => {
+						const page = await api.albums.tracks(target.id, undefined, 50, offset);
 
-        return { title: album.name, tracks };
-      }
+						return { items: page.items, next: page.next };
+					},
+					"album",
+					album.name,
+					albumCover(album)
+				);
 
-      const playlist = await api.playlists.getPlaylist(target.id);
-      const tracks: PlayableTrack[] = [];
-      let offset = 0;
+				if (tracks.length === 0)
+					throw userError("album.emptyTitled", { title: album.name });
 
-      for (let page = 0; page < 20 && tracks.length < 500; page += 1) {
-        const items = await api.playlists.getPlaylistItems(target.id, undefined, undefined, 50, offset);
-        const batch = items.items.flatMap((item) => {
-          const track = item.track;
+				return { title: album.name, tracks };
+			}
 
-          if (!track || track.type !== "track") return [];
+			const playlist = await api.playlists.getPlaylist(target.id);
+			const tracks: PlayableTrack[] = [];
+			let offset = 0;
 
-          const playable = fromTrack(track, "playlist");
+			for (let page = 0; page < 20 && tracks.length < 500; page += 1) {
+				const items = await api.playlists.getPlaylistItems(target.id, undefined, undefined, 50, offset);
 
-          return playable ? [playable] : [];
-        });
+				const batch = items.items.flatMap((item) => {
+					const { track } = item;
 
-        tracks.push(...batch);
+					if (!track || track.type !== "track")
+						return [];
 
-        if (!items.next || items.items.length === 0) break;
+					const playable = fromTrack(track, "playlist");
 
-        offset += items.items.length;
-      }
+					return playable ? [playable] : [];
+				});
 
-      if (tracks.length === 0) {
-        throw playlist.name
-          ? userError("playlist.emptyTitled", { title: playlist.name })
-          : userError("playlist.empty");
-      }
+				tracks.push(...batch);
 
-      return { title: playlist.name, tracks };
-    } catch (error) {
-      throw explainSpotify(error);
-    }
-  },
+				if (!items.next || items.items.length === 0)
+					break;
 
-  openAudio: (track, runtime, signal, log) => {
-    if (!runtime.config.providers.spotify.enabled) throw userError("source.disabled");
+				offset += items.items.length;
+			}
 
-    const canonical = track.canonicalUrl ? parseSpotifyUrl(track.canonicalUrl) : null;
-    const url = canonical?.kind === "track" && canonical.id === track.trackId &&
-      track.canonicalUrl?.startsWith("https://open.spotify.com/")
-      ? track.canonicalUrl
-      : `https://open.spotify.com/track/${encodeURIComponent(track.trackId)}`;
-    let matchedUrl: string | undefined;
-    return openProviderAudio(runtime.config, "spotify", url, signal, log, {
-      matchLegacyUrl: async (child) => matchedUrl ??= await matchSpotifyAudio(track, runtime, child, log),
-    });
-  },
+			if (tracks.length === 0)
+				throw playlist.name
+					? userError("playlist.emptyTitled", { title: playlist.name })
+					: userError("playlist.empty");
+
+			return { title: playlist.name, tracks };
+		} catch (error) {
+			throw explainSpotify(error);
+		}
+	},
+
+	openAudio: (track, runtime, signal, log) => {
+		if (!runtime.config.providers.spotify.enabled)
+			throw userError("source.disabled");
+
+		const canonical = track.canonicalUrl ? parseSpotifyUrl(track.canonicalUrl) : null;
+
+		const url = canonical?.kind === "track" && canonical.id === track.trackId
+			&& track.canonicalUrl?.startsWith("https://open.spotify.com/")
+			? track.canonicalUrl
+			: `https://open.spotify.com/track/${encodeURIComponent(track.trackId)}`;
+
+		let matchedUrl: string | undefined;
+
+		return openProviderAudio(runtime.config, "spotify", url, signal, log, {
+			matchLegacyUrl: async (child) =>
+				matchedUrl ??= await matchSpotifyAudio(track, runtime, child, log)
+		});
+	}
 };
 
 export { claimsSpotify, fromTrack, pageTracks, parseSpotifyUrl, spotifyCacheKey, spotifyClient, spotifySource };

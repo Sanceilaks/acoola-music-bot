@@ -233,21 +233,21 @@ const CSS = `
 const STYLE_ID = "yandex-music-player-styles";
 
 if (typeof document !== "undefined" && !document.getElementById(STYLE_ID)) {
-  const element = document.createElement("style");
+	const element = document.createElement("style");
 
-  element.id = STYLE_ID;
-  element.textContent = CSS;
+	element.id = STYLE_ID;
+	element.textContent = CSS;
 
-  document.head.append(element);
+	document.head.append(element);
 }
 
 const panelStyle: CSSProperties = {
-  width: "min(380px, calc(100vw - 20px))",
-  padding: 0,
-  border: "1px solid #2a2a2a",
-  borderRadius: 14,
-  background: "linear-gradient(180deg, var(--acoola-wash, #2a2614) 0%, #141414 38%, #121212 100%)",
-  overflow: "hidden",
+	width: "min(380px, calc(100vw - 20px))",
+	padding: 0,
+	border: "1px solid #2a2a2a",
+	borderRadius: 14,
+	background: "linear-gradient(180deg, var(--acoola-wash, #2a2614) 0%, #141414 38%, #121212 100%)",
+	overflow: "hidden"
 };
 
 export { panelStyle };

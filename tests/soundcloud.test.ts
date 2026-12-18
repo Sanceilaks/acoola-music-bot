@@ -7,22 +7,23 @@ import { selectSource } from "../src/server/sources/registry";
 import { claimsSoundCloud, expandShortUrl, soundcloudSource, tracksFromMetadata } from "../src/server/sources/soundcloud";
 
 const track = {
-  id: "293",
-  title: "Flickermood",
-  artists: ["Forss"],
-  duration: 213.886,
-  webpage_url: "https://soundcloud.com/forss/flickermood",
-  thumbnail: "https://i1.sndcdn.com/artwork.jpg",
+	id: "293",
+	title: "Flickermood",
+	artists: ["Forss"],
+	duration: 213.886,
+	webpage_url: "https://soundcloud.com/forss/flickermood",
+	thumbnail: "https://i1.sndcdn.com/artwork.jpg"
 };
 
 describe("SoundCloud source", () => {
-  test("local metadata uses supplied cookies and removes its temporary jar", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "acoola-sc-cookie-test-"));
-    const binary = join(directory, "yt-dlp");
-    const marker = join(directory, "cookie-path");
-    const oldBin = process.env.YT_DLP_BIN;
-    const oldMarker = process.env.YM_COOKIE_TEST_MARKER;
-    await writeFile(binary, `#!/bin/sh
+	test("local metadata uses supplied cookies and removes its temporary jar", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "acoola-sc-cookie-test-"));
+		const binary = join(directory, "yt-dlp");
+		const marker = join(directory, "cookie-path");
+		const oldBin = process.env.YT_DLP_BIN;
+		const oldMarker = process.env.YM_COOKIE_TEST_MARKER;
+
+		await writeFile(binary, `#!/bin/sh
 cookie=""
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "--cookies" ]; then cookie="$2"; shift; fi
@@ -33,132 +34,152 @@ grep -q session "$cookie" || exit 6
 printf '%s' "$cookie" > "$YM_COOKIE_TEST_MARKER"
 printf '%s' '{"id":"293","title":"Flickermood","webpage_url":"https://soundcloud.com/forss/flickermood"}'
 `);
-    await chmod(binary, 0o755);
-    process.env.YT_DLP_BIN = binary;
-    process.env.YM_COOKIE_TEST_MARKER = marker;
-    try {
-      const config = defaultConfig();
-      config.ytDlpCookies = "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tFALSE\t0\tsession\tsecret\n";
-      const result = await soundcloudSource.resolve(track.webpage_url, { bitrate: "128k", config });
-      expect(result.tracks).toHaveLength(1);
-      await expect(access(await readFile(marker, "utf8"))).rejects.toThrow();
-    } finally {
-      if (oldBin === undefined) delete process.env.YT_DLP_BIN;
-      else process.env.YT_DLP_BIN = oldBin;
-      if (oldMarker === undefined) delete process.env.YM_COOKIE_TEST_MARKER;
-      else process.env.YM_COOKIE_TEST_MARKER = oldMarker;
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-  test("claims only SoundCloud links and can be selected for text searches", () => {
-    expect(claimsSoundCloud(track.webpage_url)).toBe(true);
-    expect(claimsSoundCloud("https://on.soundcloud.com/abc")).toBe(true);
-    expect(claimsSoundCloud("https://snd.sc/abc")).toBe(true);
-    expect(selectSource("https://soundcloud.com/soft-cell-official", "youtube")).toBe("soundcloud");
-    expect(selectSource("https://soundcloud.com/soft-cell-official/tracks", "youtube")).toBe("soundcloud");
-    expect(selectSource("https://soundcloud.com/clalberg/likes", "youtube")).toBe("soundcloud");
-    expect(claimsSoundCloud("https://soundcloud.com.evil.example/track")).toBe(false);
-    expect(selectSource(track.webpage_url, "yandex")).toBe("soundcloud");
-    expect(selectSource("flickermood", "soundcloud")).toBe("soundcloud");
-  });
+		await chmod(binary, 0o755);
+		process.env.YT_DLP_BIN = binary;
+		process.env.YM_COOKIE_TEST_MARKER = marker;
 
-  test("resolves short links through the metadata proxy and rejects off-site redirects", async () => {
-    const calls: string[] = [];
-    const request = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      calls.push(String(input));
-      expect(init?.method).toBe("HEAD");
-      expect(init?.redirect).toBe("manual");
+		try {
+			const config = defaultConfig();
 
-      return new Response(null, { status: 302, headers: { location: track.webpage_url } });
-    };
+			config.ytDlpCookies = "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tFALSE\t0\tsession\tsecret\n";
 
-    expect(await expandShortUrl("https://on.soundcloud.com/abc", request)).toBe(track.webpage_url);
-    expect(calls).toEqual(["https://on.soundcloud.com/abc"]);
-    await expect(expandShortUrl("https://snd.sc/abc", async () =>
-      new Response(null, { status: 302, headers: { location: "https://evil.example/track" } }),
-    )).rejects.toThrow();
-  });
+			const result = await soundcloudSource.resolve(track.webpage_url, { bitrate: "128k", config });
 
-  test("maps track and complete flat entries without further requests", async () => {
-    const single = await tracksFromMetadata(track, false);
-    const playlist = await tracksFromMetadata({ title: "Favorites", entries: [null, track, { title: "bad", webpage_url: "https://evil.example/track" }] }, false);
+			expect(result.tracks).toHaveLength(1);
+			await expect(access(await readFile(marker, "utf8"))).rejects.toThrow();
+		} finally {
+			if (oldBin === undefined)
+				delete process.env.YT_DLP_BIN;
+			else
+				process.env.YT_DLP_BIN = oldBin;
 
-    expect(single.tracks[0]).toMatchObject({
-      sourceId: "soundcloud",
-      label: "Forss — Flickermood",
-      durationSeconds: 214,
-      canonicalUrl: track.webpage_url,
-      source: "link",
-    });
-    expect(playlist.title).toBe("Favorites");
-    expect(playlist.tracks).toHaveLength(1);
-    expect(playlist.tracks[0]?.source).toBe("playlist");
-    expect((await tracksFromMetadata({ title: "Mix", album_type: "playlist", entries: [track] }, false)).tracks[0]?.source).toBe("playlist");
-    expect((await tracksFromMetadata({ entries: [track] }, true)).tracks[0]?.source).toBe("search");
-    expect((await tracksFromMetadata({ title: "Album", album_type: "album", entries: [track] }, false)).tracks[0]).toMatchObject({
-      source: "album",
-      album: "Album",
-    });
-  });
+			if (oldMarker === undefined)
+				delete process.env.YM_COOKIE_TEST_MARKER;
+			else
+				process.env.YM_COOKIE_TEST_MARKER = oldMarker;
 
-  test("hydrates only entries missing a title and expands liked sets", async () => {
-    const missing = "https://soundcloud.com/forss/untitled";
-    const set = "https://soundcloud.com/forss/sets/favorites";
-    const calls: string[] = [];
-    const loader = async (url: string): Promise<unknown> => {
-      calls.push(url);
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+	test("claims only SoundCloud links and can be selected for text searches", () => {
+		expect(claimsSoundCloud(track.webpage_url)).toBe(true);
+		expect(claimsSoundCloud("https://on.soundcloud.com/abc")).toBe(true);
+		expect(claimsSoundCloud("https://snd.sc/abc")).toBe(true);
+		expect(selectSource("https://soundcloud.com/soft-cell-official", "youtube")).toBe("soundcloud");
+		expect(selectSource("https://soundcloud.com/soft-cell-official/tracks", "youtube")).toBe("soundcloud");
+		expect(selectSource("https://soundcloud.com/clalberg/likes", "youtube")).toBe("soundcloud");
+		expect(claimsSoundCloud("https://soundcloud.com.evil.example/track")).toBe(false);
+		expect(selectSource(track.webpage_url, "yandex")).toBe("soundcloud");
+		expect(selectSource("flickermood", "soundcloud")).toBe("soundcloud");
+	});
 
-      if (url === missing) return { ...track, webpage_url: missing };
-      if (url === set) return { title: "Favorites", entries: [track] };
+	test("resolves short links through the metadata proxy and rejects off-site redirects", async () => {
+		const calls: string[] = [];
 
-      throw new Error("unexpected metadata request");
-    };
-    const metadata = {
-      title: "Public likes",
-      entries: [
-        { title: "Ready", url: "https://soundcloud.com/forss/ready" },
-        { url: missing },
-        { title: "Favorites", url: set },
-      ],
-    };
-    const result = await tracksFromMetadata(metadata, false, loader);
+		const request = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+			calls.push(String(input));
+			expect(init?.method).toBe("HEAD");
+			expect(init?.redirect).toBe("manual");
 
-    expect(calls).toEqual([missing, set]);
-    expect(result.tracks.map((entry) => entry.canonicalUrl)).toEqual([
-      "https://soundcloud.com/forss/ready",
-      missing,
-      track.webpage_url,
-    ]);
-    expect(result.tracks.every((entry) => entry.source === "playlist")).toBe(true);
-  });
+			return new Response(null, { status: 302, headers: { location: track.webpage_url } });
+		};
 
-  test("adds a default streaming plan to old saved configurations", () => {
-    const old = structuredClone(defaultConfig()) as unknown as { providers: Record<string, unknown> };
+		expect(await expandShortUrl("https://on.soundcloud.com/abc", request)).toBe(track.webpage_url);
+		expect(calls).toEqual(["https://on.soundcloud.com/abc"]);
+		await expect(expandShortUrl("https://snd.sc/abc", async () =>
+			new Response(null, { status: 302, headers: { location: "https://evil.example/track" } })
+		)).rejects.toThrow();
+	});
 
-    delete old.providers.soundcloud;
+	test("maps track and complete flat entries without further requests", async () => {
+		const single = await tracksFromMetadata(track, false);
+		const playlist = await tracksFromMetadata({ title: "Favorites", entries: [null, track, { title: "bad", webpage_url: "https://evil.example/track" }] }, false);
 
-    const config = normalizeConfig(old);
-    const url = track.webpage_url;
+		expect(single.tracks[0]).toMatchObject({
+			sourceId: "soundcloud",
+			label: "Forss — Flickermood",
+			durationSeconds: 214,
+			canonicalUrl: track.webpage_url,
+			source: "link"
+		});
+		expect(playlist.title).toBe("Favorites");
+		expect(playlist.tracks).toHaveLength(1);
+		expect(playlist.tracks[0]?.source).toBe("playlist");
+		expect((await tracksFromMetadata({ title: "Mix", album_type: "playlist", entries: [track] }, false)).tracks[0]?.source).toBe("playlist");
+		expect((await tracksFromMetadata({ entries: [track] }, true)).tracks[0]?.source).toBe("search");
+		expect((await tracksFromMetadata({ title: "Album", album_type: "album", entries: [track] }, false)).tracks[0]).toMatchObject({
+			source: "album",
+			album: "Album"
+		});
+	});
 
-    expect(publicConfig(config).providers.map((provider) => provider.id)).toContain("soundcloud");
-    expect(plansFor(config, "soundcloud", url)).toMatchObject([{ mode: "raw-link", mediaUrl: url }]);
-  });
+	test("hydrates only entries missing a title and expands liked sets", async () => {
+		const missing = "https://soundcloud.com/forss/untitled";
+		const set = "https://soundcloud.com/forss/sets/favorites";
+		const calls: string[] = [];
 
-  test("keeps metadata proxy and local or YDLS streaming routes separate", () => {
-    const config = defaultConfig();
+		const loader = async (url: string): Promise<unknown> => {
+			calls.push(url);
 
-    config.proxies = [{ id: "metadata", name: "Metadata", url: "http://proxy.example:8080", username: "", password: "" }];
-    config.providers.soundcloud.proxy = "metadata";
-    config.streamers = [{ id: "remote", name: "Remote", baseUrl: "https://ydls.example/yt", headers: [], kind: "ydls", proxy: "direct", trustYandex: false }];
-    config.providers.soundcloud.streaming = [
-      { id: "local", mode: "yt-dlp", proxy: "inherit", streamerId: null },
-      { id: "remote", mode: "ydls", proxy: "direct", streamerId: "remote" },
-    ];
+			if (url === missing)
+				return { ...track, webpage_url: missing };
 
-    const plans = plansFor(config, "soundcloud", track.webpage_url);
+			if (url === set)
+				return { title: "Favorites", entries: [track] };
 
-    expect(plans).toHaveLength(2);
-    expect(plans[0]).toMatchObject({ mode: "yt-dlp", proxy: { kind: "direct" } });
-    expect(plans[1]).toMatchObject({ mode: "ydls", proxy: { kind: "direct" }, streamer: { baseUrl: "https://ydls.example/yt" } });
-  });
+			throw new Error("unexpected metadata request");
+		};
+
+		const metadata = {
+			title: "Public likes",
+			entries: [
+				{ title: "Ready", url: "https://soundcloud.com/forss/ready" },
+				{ url: missing },
+				{ title: "Favorites", url: set }
+			]
+		};
+
+		const result = await tracksFromMetadata(metadata, false, loader);
+
+		expect(calls).toEqual([missing, set]);
+		expect(result.tracks.map((entry) =>
+			entry.canonicalUrl)).toEqual([
+			"https://soundcloud.com/forss/ready",
+			missing,
+			track.webpage_url
+		]);
+		expect(result.tracks.every((entry) =>
+			entry.source === "playlist")).toBe(true);
+	});
+
+	test("adds a default streaming plan to old saved configurations", () => {
+		const old = structuredClone(defaultConfig()) as unknown as { providers: Record<string, unknown> };
+
+		delete old.providers.soundcloud;
+
+		const config = normalizeConfig(old);
+		const url = track.webpage_url;
+
+		expect(publicConfig(config).providers.map((provider) =>
+			provider.id)).toContain("soundcloud");
+		expect(plansFor(config, "soundcloud", url)).toMatchObject([{ mode: "raw-link", mediaUrl: url }]);
+	});
+
+	test("keeps metadata proxy and local or YDLS streaming routes separate", () => {
+		const config = defaultConfig();
+
+		config.proxies = [{ id: "metadata", name: "Metadata", url: "http://proxy.example:8080", username: "", password: "" }];
+		config.providers.soundcloud.proxy = "metadata";
+		config.streamers = [{ id: "remote", name: "Remote", baseUrl: "https://ydls.example/yt", headers: [], kind: "ydls", proxy: "direct", trustYandex: false }];
+		config.providers.soundcloud.streaming = [
+			{ id: "local", mode: "yt-dlp", proxy: "inherit", streamerId: null },
+			{ id: "remote", mode: "ydls", proxy: "direct", streamerId: "remote" }
+		];
+
+		const plans = plansFor(config, "soundcloud", track.webpage_url);
+
+		expect(plans).toHaveLength(2);
+		expect(plans[0]).toMatchObject({ mode: "yt-dlp", proxy: { kind: "direct" } });
+		expect(plans[1]).toMatchObject({ mode: "ydls", proxy: { kind: "direct" }, streamer: { baseUrl: "https://ydls.example/yt" } });
+	});
 });

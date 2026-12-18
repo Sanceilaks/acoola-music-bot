@@ -4,172 +4,180 @@ import { isDeadline } from "./deadline";
 import type { ResolvedAudio } from "../sources/types";
 
 type AudioWin = {
-  id: string;
-  stream: ReadableStream<Uint8Array>;
-  cancel: () => void;
-  codec: string | null;
-  audio?: ResolvedAudio;
+	id: string;
+	stream: ReadableStream<Uint8Array>;
+	cancel: () => void;
+	codec: string | null;
+	audio?: ResolvedAudio;
 };
 
 type AudioCandidate = {
-  id: string;
-  start: (signal: AbortSignal) => Promise<AudioWin>;
+	id: string;
+	start: (signal: AbortSignal) => Promise<AudioWin>;
 };
 
 type AudioReport = {
-  failed?: (id: string, error: unknown) => void;
+	failed?: (id: string, error: unknown) => void;
 };
 
 const MAX_PARALLEL = 4;
 
 const firstAudio = (
-  candidates: readonly AudioCandidate[],
-  parent: AbortSignal,
-  report?: AudioReport,
+	candidates: readonly AudioCandidate[],
+	parent: AbortSignal,
+	report?: AudioReport
 ): Promise<AudioWin> => {
-  if (candidates.length === 0) return Promise.reject(userError("stream.none"));
+	if (candidates.length === 0)
+		return Promise.reject(userError("stream.none"));
 
-  return new Promise((resolve, reject) => {
-    let cursor = 0;
-    let pending = 0;
-    let settled = false;
-    const controllers = new Map<string, AbortController>();
-    const reasons: string[] = [];
-    const details: string[] = [];
+	return new Promise((resolve, reject) => {
+		let cursor = 0;
+		let pending = 0;
+		let settled = false;
+		const controllers = new Map<string, AbortController>();
+		const reasons: string[] = [];
+		const details: string[] = [];
 
-    const remember = (error: unknown): void => {
-      const key = userKey(error) ?? "stream.failed";
+		const remember = (error: unknown): void => {
+			const key = userKey(error) ?? "stream.failed";
 
-      if (!reasons.includes(key)) reasons.push(key);
+			if (!reasons.includes(key))
+				reasons.push(key);
 
-      const detail = technicalDetail(error);
+			const detail = technicalDetail(error);
 
-      if (detail && !details.includes(detail)) details.push(detail);
-    };
+			if (detail && !details.includes(detail))
+				details.push(detail);
+		};
 
-    const allFailed = (): Error =>
-      userError("stream.allFailed", {
-        reasons: reasons.join(", ") || "stream.failed",
-        ...(details.length > 0 ? { details: details.join(" | ").slice(0, 400) } : {}),
-      });
+		const allFailed = (): Error =>
+			userError("stream.allFailed", {
+				reasons: reasons.join(", ") || "stream.failed",
+				...(details.length > 0 ? { details: details.join(" | ").slice(0, 400) } : {})
+			});
 
-    const deadlineFailure = (): Error =>
-      userError("stream.timeout", {
-        ...(details.length > 0 ? { detail: details.join(" | ").slice(0, 400) } : {}),
-      });
+		const deadlineFailure = (): Error =>
+			userError("stream.timeout", {
+				...(details.length > 0 ? { detail: details.join(" | ").slice(0, 400) } : {})
+			});
 
-    const giveUp = (): Error => {
-      if (!parent.aborted) return allFailed();
+		const giveUp = (): Error => {
+			if (!parent.aborted)
+				return allFailed();
 
-      return isDeadline(parent) ? deadlineFailure() : userError("stream.cancelled");
-    };
+			return isDeadline(parent) ? deadlineFailure() : userError("stream.cancelled");
+		};
 
-    const stopLosers = (keep: string | null, reason?: unknown): void => {
-      for (const [id, controller] of controllers) {
-        if (id !== keep) controller.abort(reason);
-      }
-    };
+		const stopLosers = (keep: string | null, reason?: unknown): void => {
+			for (const [id, controller] of controllers)
+				if (id !== keep)
+					controller.abort(reason);
+		};
 
-    const finish = (error: Error): void => {
-      if (settled) return;
+		const finish = (error: Error): void => {
+			if (settled)
+				return;
 
-      settled = true;
-      stopLosers(null, isDeadline(parent) ? parent.reason : undefined);
-      reject(error);
-    };
+			settled = true;
+			stopLosers(null, isDeadline(parent) ? parent.reason : undefined);
+			reject(error);
+		};
 
-    const launch = (): void => {
-      if (settled || parent.aborted) return;
+		const launch = (): void => {
+			if (settled || parent.aborted)
+				return;
 
-      while (pending < MAX_PARALLEL && cursor < candidates.length) {
-        const candidate = candidates[cursor];
+			while (pending < MAX_PARALLEL && cursor < candidates.length) {
+				const candidate = candidates[cursor];
 
-        cursor += 1;
-        if (!candidate) continue;
+				cursor += 1;
 
-        const controller = new AbortController();
+				if (!candidate)
+					continue;
 
-        controllers.set(candidate.id, controller);
-        pending += 1;
+				const controller = new AbortController();
 
-        if (parent.aborted) controller.abort();
+				controllers.set(candidate.id, controller);
+				pending += 1;
 
-        void candidate
-          .start(controller.signal)
-          .then((result) => {
-            pending -= 1;
-            controllers.delete(candidate.id);
+				if (parent.aborted)
+					controller.abort();
 
-            if (settled || parent.aborted || controller.signal.aborted) {
-              result.cancel();
+				void candidate
+					.start(controller.signal)
+					.then((result) => {
+						pending -= 1;
+						controllers.delete(candidate.id);
 
-              if (!settled && pending === 0 && (parent.aborted || cursor >= candidates.length)) {
-                finish(giveUp());
-              } else {
-                launch();
-              }
+						if (settled || parent.aborted || controller.signal.aborted) {
+							result.cancel();
 
-              return;
-            }
+							if (!settled && pending === 0 && (parent.aborted || cursor >= candidates.length))
+								finish(giveUp());
+							else
+								launch();
 
-            settled = true;
-            stopLosers(candidate.id);
-            resolve(result);
-          })
-          .catch((error: unknown) => {
-            pending -= 1;
-            controllers.delete(candidate.id);
-            remember(error);
+							return;
+						}
 
-            if (!settled && userKey(error) !== "stream.cancelled") {
-              report?.failed?.(candidate.id, error);
-            }
+						settled = true;
+						stopLosers(candidate.id);
+						resolve(result);
+					})
+					.catch((error: unknown) => {
+						pending -= 1;
+						controllers.delete(candidate.id);
+						remember(error);
 
-            if (settled) return;
+						if (!settled && userKey(error) !== "stream.cancelled")
+							report?.failed?.(candidate.id, error);
 
-            if (parent.aborted && !isDeadline(parent)) {
-              finish(userError("stream.cancelled"));
+						if (settled)
+							return;
 
-              return;
-            }
+						if (parent.aborted && !isDeadline(parent)) {
+							finish(userError("stream.cancelled"));
 
-            launch();
+							return;
+						}
 
-            if (pending === 0 && (cursor >= candidates.length || parent.aborted)) {
-              finish(giveUp());
-            }
-          });
-      }
+						launch();
 
-      if (!settled && pending === 0 && cursor >= candidates.length) {
-        finish(giveUp());
-      }
-    };
+						if (pending === 0 && (cursor >= candidates.length || parent.aborted))
+							finish(giveUp());
+					});
+			}
 
-    const onParent = (): void => {
-      if (settled) return;
+			if (!settled && pending === 0 && cursor >= candidates.length)
+				finish(giveUp());
+		};
 
-      if (!isDeadline(parent)) {
-        stopLosers(null);
-        finish(userError("stream.cancelled"));
+		const onParent = (): void => {
+			if (settled)
+				return;
 
-        return;
-      }
+			if (!isDeadline(parent)) {
+				stopLosers(null);
+				finish(userError("stream.cancelled"));
 
-      stopLosers(null, parent.reason);
+				return;
+			}
 
-      if (pending === 0) finish(deadlineFailure());
-    };
+			stopLosers(null, parent.reason);
 
-    if (parent.aborted) {
-      finish(userError("stream.cancelled"));
+			if (pending === 0)
+				finish(deadlineFailure());
+		};
 
-      return;
-    }
+		if (parent.aborted) {
+			finish(userError("stream.cancelled"));
 
-    parent.addEventListener("abort", onParent, { once: true });
-    launch();
-  });
+			return;
+		}
+
+		parent.addEventListener("abort", onParent, { once: true });
+		launch();
+	});
 };
 
 export { firstAudio };

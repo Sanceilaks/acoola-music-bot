@@ -3,214 +3,254 @@ import { deflateRawSync } from "node:zlib";
 import { extractUsqueBinary } from "../src/server/usque/archive";
 import { buildProcessArgs } from "../src/server/usque/runtime";
 import {
-  addWarpProxy,
-  defaultConfig,
-  deleteProxy,
-  normalizeConfig,
-  publicConfig,
-  saveUsque,
-  type StoredConfig,
-  type StoredUsque,
-  type UsqueInput,
+	addWarpProxy,
+	defaultConfig,
+	deleteProxy,
+	normalizeConfig,
+	publicConfig,
+	saveUsque,
+	type StoredConfig,
+	type StoredUsque,
+	type UsqueInput
 } from "../src/server/config/model";
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-  return value >>> 0;
+	let value = index;
+
+	for (let bit = 0; bit < 8; bit++)
+		value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+
+	return value >>> 0;
 });
 
 const crc32 = (value: Uint8Array): number => {
-  let checksum = 0xffffffff;
-  for (const byte of value) checksum = CRC_TABLE[(checksum ^ byte) & 0xff]! ^ (checksum >>> 8);
-  return (checksum ^ 0xffffffff) >>> 0;
+	let checksum = 0xffffffff;
+
+	for (const byte of value)
+		checksum = CRC_TABLE[(checksum ^ byte) & 0xff]! ^ (checksum >>> 8);
+
+	return (checksum ^ 0xffffffff) >>> 0;
 };
 
 const storedOrDeflatedZip = (filename: string, contents: Uint8Array, method: 0 | 8): Buffer => {
-  const name = Buffer.from(filename);
-  const payload = method === 8 ? deflateRawSync(contents) : Buffer.from(contents);
-  const checksum = crc32(contents);
-  const local = Buffer.alloc(30);
-  local.writeUInt32LE(0x04034b50, 0);
-  local.writeUInt16LE(20, 4);
-  local.writeUInt16LE(0, 6);
-  local.writeUInt16LE(method, 8);
-  local.writeUInt16LE(0, 10);
-  local.writeUInt16LE(0, 12);
-  local.writeUInt32LE(checksum, 14);
-  local.writeUInt32LE(payload.length, 18);
-  local.writeUInt32LE(contents.length, 22);
-  local.writeUInt16LE(name.length, 26);
-  local.writeUInt16LE(0, 28);
+	const name = Buffer.from(filename);
+	const payload = method === 8 ? deflateRawSync(contents) : Buffer.from(contents);
+	const checksum = crc32(contents);
+	const local = Buffer.alloc(30);
 
-  const central = Buffer.alloc(46);
-  central.writeUInt32LE(0x02014b50, 0);
-  central.writeUInt16LE(20, 4);
-  central.writeUInt16LE(20, 6);
-  central.writeUInt16LE(0, 8);
-  central.writeUInt16LE(method, 10);
-  central.writeUInt16LE(0, 12);
-  central.writeUInt16LE(0, 14);
-  central.writeUInt32LE(checksum, 16);
-  central.writeUInt32LE(payload.length, 20);
-  central.writeUInt32LE(contents.length, 24);
-  central.writeUInt16LE(name.length, 28);
-  central.writeUInt16LE(0, 30);
-  central.writeUInt16LE(0, 32);
-  central.writeUInt16LE(0, 34);
-  central.writeUInt16LE(0, 36);
-  central.writeUInt32LE(0, 38);
-  central.writeUInt32LE(0, 42);
+	local.writeUInt32LE(0x04034b50, 0);
+	local.writeUInt16LE(20, 4);
+	local.writeUInt16LE(0, 6);
+	local.writeUInt16LE(method, 8);
+	local.writeUInt16LE(0, 10);
+	local.writeUInt16LE(0, 12);
+	local.writeUInt32LE(checksum, 14);
+	local.writeUInt32LE(payload.length, 18);
+	local.writeUInt32LE(contents.length, 22);
+	local.writeUInt16LE(name.length, 26);
+	local.writeUInt16LE(0, 28);
 
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(0, 4);
-  end.writeUInt16LE(0, 6);
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(46 + name.length, 12);
-  end.writeUInt32LE(30 + name.length + payload.length, 16);
-  end.writeUInt16LE(0, 20);
+	const central = Buffer.alloc(46);
 
-  return Buffer.concat([local, name, payload, central, name, end]);
+	central.writeUInt32LE(0x02014b50, 0);
+	central.writeUInt16LE(20, 4);
+	central.writeUInt16LE(20, 6);
+	central.writeUInt16LE(0, 8);
+	central.writeUInt16LE(method, 10);
+	central.writeUInt16LE(0, 12);
+	central.writeUInt16LE(0, 14);
+	central.writeUInt32LE(checksum, 16);
+	central.writeUInt32LE(payload.length, 20);
+	central.writeUInt32LE(contents.length, 24);
+	central.writeUInt16LE(name.length, 28);
+	central.writeUInt16LE(0, 30);
+	central.writeUInt16LE(0, 32);
+	central.writeUInt16LE(0, 34);
+	central.writeUInt16LE(0, 36);
+	central.writeUInt32LE(0, 38);
+	central.writeUInt32LE(0, 42);
+
+	const end = Buffer.alloc(22);
+
+	end.writeUInt32LE(0x06054b50, 0);
+	end.writeUInt16LE(0, 4);
+	end.writeUInt16LE(0, 6);
+	end.writeUInt16LE(1, 8);
+	end.writeUInt16LE(1, 10);
+	end.writeUInt32LE(46 + name.length, 12);
+	end.writeUInt32LE(30 + name.length + payload.length, 16);
+	end.writeUInt16LE(0, 20);
+
+	return Buffer.concat([local, name, payload, central, name, end]);
 };
 
-const usqueInput = (config: StoredConfig, overrides: Partial<UsqueInput> = {}): UsqueInput => ({
-  enabled: true,
-  proxyType: "http",
-  mode: "standard",
-  transport: "h3",
-  sni: "",
-  endpointAddress: "",
-  endpointPort: null,
-  listenPort: null,
-  ...overrides,
-});
+const usqueInput = (config: StoredConfig, overrides: Partial<UsqueInput> = {}): UsqueInput =>
+	({
+		enabled: true,
+		proxyType: "http",
+		mode: "standard",
+		transport: "h3",
+		sni: "",
+		endpointAddress: "",
+		endpointPort: null,
+		listenPort: null,
+		...overrides
+	});
 
-const enabledUsque = (config: StoredConfig): StoredUsque => ({
-  ...config.usque,
-  enabled: true,
-  proxyType: "socks5",
-  username: "proxy-user",
-  password: "proxy-pass",
-});
+const enabledUsque = (config: StoredConfig): StoredUsque =>
+	({
+		...config.usque,
+		enabled: true,
+		proxyType: "socks5",
+		username: "proxy-user",
+		password: "proxy-pass"
+	});
 
 describe("Usque configuration", () => {
-  test("defaults are safe, migrate from old saved config, and keep credentials private", () => {
-    const base = defaultConfig();
-    expect(base.usque).toEqual({
-      enabled: false,
-      proxyType: "http",
-      mode: "standard",
-      transport: "h3",
-      sni: "",
-      endpointAddress: "",
-      endpointPort: null,
-      listenPort: null,
-      username: "",
-      password: "",
-      proxyId: null,
-    });
+	test("defaults are safe, migrate from old saved config, and keep credentials private", () => {
+		const base = defaultConfig();
 
-    const migrated = normalizeConfig({ ...base, version: 1 });
-    expect(migrated.usque).toEqual(base.usque);
-    expect(normalizeConfig({ ...base, version: 1, usque: { ...base.usque, proxyId: "missing" } }).usque.proxyId).toBeNull();
+		expect(base.usque).toEqual({
+			enabled: false,
+			proxyType: "http",
+			mode: "standard",
+			transport: "h3",
+			sni: "",
+			endpointAddress: "",
+			endpointPort: null,
+			listenPort: null,
+			username: "",
+			password: "",
+			proxyId: null
+		});
 
-    const view = Object.keys(publicConfig(base).usque);
-    expect(view).not.toContain("username");
-    expect(view).not.toContain("password");
-    expect(publicConfig(base).usque.authConfigured).toBe(false);
-  });
+		const migrated = normalizeConfig({ ...base, version: 1 });
 
-  test("validates incompatible options, endpoints, and SOCKS-sized credentials", () => {
-    const base = defaultConfig();
-    expect(() => saveUsque(base, usqueInput(base, { mode: "l4", transport: "h2" }))).toThrow(/usque\.l4Http2/);
-    expect(() => saveUsque(base, usqueInput(base, { endpointAddress: "warp.example" }))).toThrow(/usque\.invalidEndpoint/);
-    expect(() => saveUsque(base, usqueInput(base, { endpointAddress: "2606:4700:103::" }))).not.toThrow();
-    expect(() => saveUsque(base, usqueInput(base, { username: "u".repeat(256), password: "p" }))).toThrow(/usque\.invalidAuth/);
-    expect(() => saveUsque(base, usqueInput(base, { username: "u", password: "p".repeat(256) }))).toThrow(/usque\.invalidAuth/);
-    expect(() => saveUsque(base, usqueInput(base, { username: "only-user" }))).toThrow(/usque\.invalidAuth/);
-    expect(() => saveUsque(base, usqueInput(base, { listenPort: 65536 }))).toThrow(/usque\.invalidPort/);
-  });
+		expect(migrated.usque).toEqual(base.usque);
+		expect(normalizeConfig({ ...base, version: 1, usque: { ...base.usque, proxyId: "missing" } }).usque.proxyId).toBeNull();
 
-  test("adds one case-insensitive WARP proxy and synchronizes its managed entry", () => {
-    const base = defaultConfig();
-    const withAuth = { ...base, usque: enabledUsque(base) };
-    const added = addWarpProxy(withAuth);
-    const proxyId = added.usque.proxyId!;
-    const proxy = added.proxies.find((item) => item.id === proxyId)!;
+		const view = Object.keys(publicConfig(base).usque);
 
-    expect(proxy.name).toBe("WARP");
-    expect(proxy.url).toBe("socks5://127.0.0.1:1080");
-    expect(proxy.username).toBe("proxy-user");
-    expect(proxy.password).toBe("proxy-pass");
-    expect(publicConfig(added).proxies.find((item) => item.id === proxyId)?.passwordConfigured).toBe(true);
-    expect(() => addWarpProxy({ ...added, usque: { ...added.usque, proxyId: null } })).toThrow(/usque\.duplicateWarp/);
+		expect(view).not.toContain("username");
+		expect(view).not.toContain("password");
+		expect(publicConfig(base).usque.authConfigured).toBe(false);
+	});
 
-    const synchronized = saveUsque(added, usqueInput(added, {
-      proxyType: "http",
-      listenPort: 8080,
-      username: "next-user",
-      password: "next-pass",
-    }));
-    expect(synchronized.proxies.find((item) => item.id === proxyId)?.url).toMatch(/^http:\/\/127\.0\.0\.1:8080\/?$/);
-    expect(synchronized.proxies.find((item) => item.id === proxyId)?.username).toBe("next-user");
+	test("validates incompatible options, endpoints, and SOCKS-sized credentials", () => {
+		const base = defaultConfig();
 
-    const referenced = { ...synchronized, globalProxy: proxyId };
-    expect(() => deleteProxy(referenced, proxyId)).toThrow(/admin\.proxyInUse/);
-    const removed = deleteProxy(synchronized, proxyId);
-    expect(removed.proxies.find((item) => item.id === proxyId)).toBeUndefined();
-    expect(removed.usque.proxyId).toBeNull();
-  });
+		expect(() =>
+			saveUsque(base, usqueInput(base, { mode: "l4", transport: "h2" }))).toThrow(/usque\.l4Http2/);
+		expect(() =>
+			saveUsque(base, usqueInput(base, { endpointAddress: "warp.example" }))).toThrow(/usque\.invalidEndpoint/);
+		expect(() =>
+			saveUsque(base, usqueInput(base, { endpointAddress: "2606:4700:103::" }))).not.toThrow();
+		expect(() =>
+			saveUsque(base, usqueInput(base, { username: "u".repeat(256), password: "p" }))).toThrow(/usque\.invalidAuth/);
+		expect(() =>
+			saveUsque(base, usqueInput(base, { username: "u", password: "p".repeat(256) }))).toThrow(/usque\.invalidAuth/);
+		expect(() =>
+			saveUsque(base, usqueInput(base, { username: "only-user" }))).toThrow(/usque\.invalidAuth/);
+		expect(() =>
+			saveUsque(base, usqueInput(base, { listenPort: 65536 }))).toThrow(/usque\.invalidPort/);
+	});
+
+	test("adds one case-insensitive WARP proxy and synchronizes its managed entry", () => {
+		const base = defaultConfig();
+		const withAuth = { ...base, usque: enabledUsque(base) };
+		const added = addWarpProxy(withAuth);
+		const proxyId = added.usque.proxyId!;
+
+		const proxy = added.proxies.find((item) =>
+			item.id === proxyId)!;
+
+		expect(proxy.name).toBe("WARP");
+		expect(proxy.url).toBe("socks5://127.0.0.1:1080");
+		expect(proxy.username).toBe("proxy-user");
+		expect(proxy.password).toBe("proxy-pass");
+		expect(publicConfig(added).proxies.find((item) =>
+			item.id === proxyId)?.passwordConfigured).toBe(true);
+		expect(() =>
+			addWarpProxy({ ...added, usque: { ...added.usque, proxyId: null } })).toThrow(/usque\.duplicateWarp/);
+
+		const synchronized = saveUsque(added, usqueInput(added, {
+			proxyType: "http",
+			listenPort: 8080,
+			username: "next-user",
+			password: "next-pass"
+		}));
+
+		expect(synchronized.proxies.find((item) =>
+			item.id === proxyId)?.url).toMatch(/^http:\/\/127\.0\.0\.1:8080\/?$/);
+		expect(synchronized.proxies.find((item) =>
+			item.id === proxyId)?.username).toBe("next-user");
+
+		const referenced = { ...synchronized, globalProxy: proxyId };
+
+		expect(() =>
+			deleteProxy(referenced, proxyId)).toThrow(/admin\.proxyInUse/);
+
+		const removed = deleteProxy(synchronized, proxyId);
+
+		expect(removed.proxies.find((item) =>
+			item.id === proxyId)).toBeUndefined();
+		expect(removed.usque.proxyId).toBeNull();
+	});
 });
 
 describe("Usque process arguments", () => {
-  const fullHelp = [
-    "--bind", "--port", "--connect-port", "--ipv6", "--http2", "--sni-address", "--username", "--password",
-  ].join(" ");
+	const fullHelp = [
+		"--bind", "--port", "--connect-port", "--ipv6", "--http2", "--sni-address", "--username", "--password"
+	].join(" ");
 
-  test("uses explicit values and leaves upstream defaults blank", () => {
-    const settings = {
-      ...defaultConfig().usque,
-      enabled: true,
-      mode: "standard",
-      transport: "h2",
-      sni: "warp.example",
-      endpointAddress: "162.159.198.2",
-      endpointPort: 8443,
-      listenPort: 18080,
-      username: "proxy-user",
-      password: "proxy-pass",
-    } satisfies StoredUsque;
+	test("uses explicit values and leaves upstream defaults blank", () => {
+		const settings = {
+			...defaultConfig().usque,
+			enabled: true,
+			mode: "standard",
+			transport: "h2",
+			sni: "warp.example",
+			endpointAddress: "162.159.198.2",
+			endpointPort: 8443,
+			listenPort: 18080,
+			username: "proxy-user",
+			password: "proxy-pass"
+		} satisfies StoredUsque;
 
-    expect(buildProcessArgs(settings, fullHelp, "/tmp/active.json")).toEqual([
-      "--config", "/tmp/active.json", "http-proxy", "--bind", "127.0.0.1",
-      "--port", "18080", "--connect-port", "8443", "--http2", "--sni-address", "warp.example",
-      "--username", "proxy-user", "--password", "proxy-pass",
-    ]);
-    expect(buildProcessArgs({ ...settings, sni: "", endpointPort: null, listenPort: null, username: "", password: "" }, fullHelp, "/tmp/active.json")).toEqual([
-      "--config", "/tmp/active.json", "http-proxy", "--bind", "127.0.0.1", "--http2",
-    ]);
-    expect(buildProcessArgs({ ...settings, endpointAddress: "2606:4700:103::" }, fullHelp, "/tmp/active.json")).toContain("--ipv6");
-  });
+		expect(buildProcessArgs(settings, fullHelp, "/tmp/active.json")).toEqual([
+			"--config", "/tmp/active.json", "http-proxy", "--bind", "127.0.0.1",
+			"--port", "18080", "--connect-port", "8443", "--http2", "--sni-address", "warp.example",
+			"--username", "proxy-user", "--password", "proxy-pass"
+		]);
+		expect(buildProcessArgs({ ...settings, sni: "", endpointPort: null, listenPort: null, username: "", password: "" }, fullHelp, "/tmp/active.json")).toEqual([
+			"--config", "/tmp/active.json", "http-proxy", "--bind", "127.0.0.1", "--http2"
+		]);
+		expect(buildProcessArgs({ ...settings, endpointAddress: "2606:4700:103::" }, fullHelp, "/tmp/active.json")).toContain("--ipv6");
+	});
 
-  test("rejects unsupported modes and options without spawning Usque", () => {
-    const settings = { ...defaultConfig().usque, mode: "l4", transport: "h2" } satisfies StoredUsque;
-    expect(() => buildProcessArgs(settings, fullHelp, "/tmp/active.json")).toThrow(/usque\.l4Http2/);
-    expect(() => buildProcessArgs({ ...settings, mode: "standard", transport: "h2" }, "--bind --port", "/tmp/a.json")).toThrow(
-      /usque\.unsupportedOption/,
-    );
-    expect(() => buildProcessArgs(defaultConfig().usque, "--bind --listen-port", "/tmp/a.json")).toThrow(/usque\.unsupportedMode/);
-  });
+	test("rejects unsupported modes and options without spawning Usque", () => {
+		const settings = { ...defaultConfig().usque, mode: "l4", transport: "h2" } satisfies StoredUsque;
+
+		expect(() =>
+			buildProcessArgs(settings, fullHelp, "/tmp/active.json")).toThrow(/usque\.l4Http2/);
+		expect(() =>
+			buildProcessArgs({ ...settings, mode: "standard", transport: "h2" }, "--bind --port", "/tmp/a.json")).toThrow(
+			/usque\.unsupportedOption/
+		);
+		expect(() =>
+			buildProcessArgs(defaultConfig().usque, "--bind --listen-port", "/tmp/a.json")).toThrow(/usque\.unsupportedMode/);
+	});
 });
 
 describe("Usque release archive", () => {
-  test("extracts a bounded ELF executable from stored and deflated ZIP entries", () => {
-    const contents = Buffer.from("\u007fELF-fake-usque");
-    expect(extractUsqueBinary(storedOrDeflatedZip("usque", contents, 0), "usque").equals(contents)).toBe(true);
-    expect(extractUsqueBinary(storedOrDeflatedZip("usque", contents, 8), "usque").equals(contents)).toBe(true);
-    expect(() => extractUsqueBinary(storedOrDeflatedZip("not-usque", contents, 0), "usque")).toThrow(
-      /binary missing/,
-    );
-  });
+	test("extracts a bounded ELF executable from stored and deflated ZIP entries", () => {
+		const contents = Buffer.from("\u007fELF-fake-usque");
+
+		expect(extractUsqueBinary(storedOrDeflatedZip("usque", contents, 0), "usque").equals(contents)).toBe(true);
+		expect(extractUsqueBinary(storedOrDeflatedZip("usque", contents, 8), "usque").equals(contents)).toBe(true);
+		expect(() =>
+			extractUsqueBinary(storedOrDeflatedZip("not-usque", contents, 0), "usque")).toThrow(
+			/binary missing/
+		);
+	});
 });

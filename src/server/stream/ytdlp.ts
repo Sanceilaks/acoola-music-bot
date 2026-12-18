@@ -8,344 +8,402 @@ import { getYtDlpExecutable } from "../paths";
 import { createCookieFile } from "./cookies";
 
 const PROXY_ENV = [
-  "http_proxy",
-  "https_proxy",
-  "all_proxy",
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "ALL_PROXY",
-  "no_proxy",
-  "NO_PROXY",
+	"http_proxy",
+	"https_proxy",
+	"all_proxy",
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"ALL_PROXY",
+	"no_proxy",
+	"NO_PROXY"
 ] as const;
 
 const childEnv = (): NodeJS.ProcessEnv => {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+	const env: NodeJS.ProcessEnv = { ...process.env };
 
-  for (const name of PROXY_ENV) delete env[name];
+	for (const name of PROXY_ENV)
+		delete env[name];
 
-  return env;
+	return env;
 };
 
-const ytDlpArgs = (mediaUrl: string, proxy: EffectiveProxy): string[] => [
-  "--no-playlist",
-  "--no-warnings",
-  "--proxy",
-  proxy.kind === "direct" ? "" : proxy.endpoint,
-  "-f",
-  "bestaudio/best",
-  "-o",
-  "-",
-  mediaUrl,
-];
+const ytDlpArgs = (mediaUrl: string, proxy: EffectiveProxy): string[] =>
+	[
+		"--no-playlist",
+		"--no-warnings",
+		"--proxy",
+		proxy.kind === "direct" ? "" : proxy.endpoint,
+		"-f",
+		"bestaudio/best",
+		"-o",
+		"-",
+		mediaUrl
+	];
 
-const resolveYtDlpArgs = (mediaUrl: string, proxy: EffectiveProxy, cookiePath?: string): string[] => [
-  "--no-playlist",
-  "--no-warnings",
-  "--proxy",
-  proxy.kind === "direct" ? "" : proxy.endpoint,
-  ...(cookiePath ? ["--cookies", cookiePath] : []),
-  "-f",
-  "bestaudio/best",
-  "--dump-single-json",
-  "--",
-  mediaUrl,
-];
+const resolveYtDlpArgs = (mediaUrl: string, proxy: EffectiveProxy, cookiePath?: string): string[] =>
+	[
+		"--no-playlist",
+		"--no-warnings",
+		"--proxy",
+		proxy.kind === "direct" ? "" : proxy.endpoint,
+		...(cookiePath ? ["--cookies", cookiePath] : []),
+		"-f",
+		"bestaudio/best",
+		"--dump-single-json",
+		"--",
+		mediaUrl
+	];
 
 const killGroup = (child: ChildProcess): void => {
-  const pid = child.pid;
+	const { pid } = child;
 
-  if (!pid) return;
+	if (!pid)
+		return;
 
-  try {
-    process.kill(-pid, "SIGTERM");
-  } catch {
-    try {
-      child.kill("SIGTERM");
-    } catch {}
-  }
+	try {
+		process.kill(-pid, "SIGTERM");
+	} catch {
+		try {
+			child.kill("SIGTERM");
+		} catch {
+			// The process may already have exited.
+		}
+	}
 
-  setTimeout(() => {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {}
-  }, 700);
+	setTimeout(() => {
+		try {
+			process.kill(-pid, "SIGKILL");
+		} catch {
+			// The process may already have exited.
+		}
+	}, 700);
 };
 
 const collectText = async (stream: NodeJS.ReadableStream | null, maxBytes: number): Promise<string> => {
-  if (!stream) return "";
+	if (!stream)
+		return "";
 
-  let output = "";
+	let output = "";
 
-  for await (const chunk of stream) {
-    output += Buffer.from(chunk as Buffer).toString("utf8");
-    if (output.length > maxBytes) {
-      output = output.slice(0, maxBytes);
-      break;
-    }
-  }
+	for await (const chunk of stream) {
+		output += Buffer.from(chunk as Buffer).toString("utf8");
 
-  return output;
+		if (output.length > maxBytes) {
+			output = output.slice(0, maxBytes);
+			break;
+		}
+	}
+
+	return output;
 };
 
 type YtDlpFormat = {
-  url?: string;
-  protocol?: string;
-  ext?: string;
-  abr?: number;
-  tbr?: number;
-  quality?: number;
-  vcodec?: string | null;
-  http_headers?: Record<string, unknown>;
+	url?: string;
+	protocol?: string;
+	ext?: string;
+	abr?: number;
+	tbr?: number;
+	quality?: number;
+	vcodec?: string | null;
+	http_headers?: Record<string, unknown>;
 };
 
 type YtDlpInfo = YtDlpFormat & {
-  formats?: YtDlpFormat[];
-  requested_formats?: YtDlpFormat[];
+	formats?: YtDlpFormat[];
+	requested_formats?: YtDlpFormat[];
 };
 
-const bitrateOf = (format: YtDlpFormat): number => format.abr ?? format.tbr ?? format.quality ?? 0;
+const bitrateOf = (format: YtDlpFormat): number =>
+	format.abr ?? format.tbr ?? format.quality ?? 0;
 
 const pickYtDlpFormat = (info: YtDlpInfo): YtDlpFormat | null => {
-  const requested = (info.requested_formats ?? []).filter((format) => format.url);
-  const formats = (info.formats ?? []).filter((format) =>
-    format.url && (!format.vcodec || format.vcodec === "none" || format.vcodec === "0"),
-  );
-  const pool = requested.length > 0
-    ? requested
-    : formats.length > 0
-      ? formats
-      : [info];
+	const requested = (info.requested_formats ?? []).filter((format) =>
+		format.url);
 
-  return [...pool].sort((left, right) => bitrateOf(right) - bitrateOf(left))[0] ?? null;
+	const formats = (info.formats ?? []).filter((format) =>
+		format.url && (!format.vcodec || format.vcodec === "none" || format.vcodec === "0")
+	);
+
+	const pool = requested.length > 0
+		? requested
+		: formats.length > 0
+			? formats
+			: [info];
+
+	return [...pool].sort((left, right) =>
+		bitrateOf(right) - bitrateOf(left))[0] ?? null;
 };
 
 const resolveYtDlpAudio = async (
-  mediaUrl: string,
-  proxy: EffectiveProxy,
-  signal: AbortSignal,
-  deadline?: AbortSignal,
-  cookies = "",
+	mediaUrl: string,
+	proxy: EffectiveProxy,
+	signal: AbortSignal,
+	deadline?: AbortSignal,
+	cookies = ""
 ): Promise<{
-  url: string;
-  protocol: "http" | "hls" | "unknown";
-  format: string | null;
-  headers: Record<string, string>;
+	url: string;
+	protocol: "http" | "hls" | "unknown";
+	format: string | null;
+	headers: Record<string, string>;
 }> => {
-  const cookieFile = await createCookieFile(cookies);
-  const child = spawn(getYtDlpExecutable(), resolveYtDlpArgs(mediaUrl, proxy, cookieFile?.path), {
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: childEnv(),
-  });
-  const cancel = (): void => killGroup(child);
-  const abort = (): void => cancel();
-  const timer = setTimeout(() => cancel(), 20_000);
-  const onDeadline = (): void => cancel();
+	const cookieFile = await createCookieFile(cookies);
 
-  signal.addEventListener("abort", abort, { once: true });
-  deadline?.addEventListener("abort", onDeadline, { once: true });
+	const child = spawn(getYtDlpExecutable(), resolveYtDlpArgs(mediaUrl, proxy, cookieFile?.path), {
+		detached: true,
+		stdio: ["ignore", "pipe", "pipe"],
+		env: childEnv()
+	});
 
-  try {
-    const [output, stderr, code] = await Promise.all([
-      collectText(child.stdout, 4 * 1024 * 1024),
-      collectText(child.stderr, 8 * 1024),
-      new Promise<number | null>((resolve) => child.once("exit", resolve)),
-    ]);
+	const cancel = (): void =>
+		killGroup(child);
 
-    if (signal.aborted) throw isDeadline(signal) ? deadlineError(signal) : userError("stream.cancelled");
-    if (deadline?.aborted && !signal.aborted) throw deadlineError(deadline);
-    if (code !== 0 || !output) {
-      throw userError("stream.invalid", {
-        detail: redactSecrets(`yt-dlp exit ${code ?? "signal"}: ${stderr}`).slice(0, 400),
-      });
-    }
+	const abort = (): void =>
+		cancel();
 
-    let info: YtDlpInfo;
+	const timer = setTimeout(() =>
+		cancel(), 20_000);
 
-    try {
-      info = JSON.parse(output) as YtDlpInfo;
-    } catch {
-      throw userError("stream.invalid", { detail: "yt-dlp metadata was truncated" });
-    }
+	const onDeadline = (): void =>
+		cancel();
 
-    const format = pickYtDlpFormat(info);
-    if (!format?.url?.trim()) throw userError("audio.noUrl");
+	signal.addEventListener("abort", abort, { once: true });
+	deadline?.addEventListener("abort", onDeadline, { once: true });
 
-    const url = format.url.trim();
-    const protocol = /m3u8/i.test(format.protocol ?? "") || /\.m3u8(?:[?#]|$)/i.test(url)
-      ? "hls"
-      : /^(?:https?|http)$/.test(format.protocol ?? "")
-        ? "http"
-        : "unknown";
-    const headers = Object.fromEntries(
-      Object.entries(format.http_headers ?? {}).flatMap(([name, value]) =>
-        typeof name === "string" && typeof value === "string" ? [[name, value] as const] : [],
-      ),
-    );
+	try {
+		const [output, stderr, code] = await Promise.all([
+			collectText(child.stdout, 4 * 1024 * 1024),
+			collectText(child.stderr, 8 * 1024),
+			new Promise<number | null>((resolve) =>
+				child.once("exit", resolve))
+		]);
 
-    return { url, protocol, format: format.ext ?? null, headers };
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", abort);
-    deadline?.removeEventListener("abort", onDeadline);
-    if (cookieFile) void cookieFile.remove();
-  }
+		if (signal.aborted)
+			throw isDeadline(signal) ? deadlineError(signal) : userError("stream.cancelled");
+
+		if (deadline?.aborted && !signal.aborted)
+			throw deadlineError(deadline);
+
+		if (code !== 0 || !output)
+			throw userError("stream.invalid", {
+				detail: redactSecrets(`yt-dlp exit ${code ?? "signal"}: ${stderr}`).slice(0, 400)
+			});
+
+		let info: YtDlpInfo;
+
+		try {
+			info = JSON.parse(output) as YtDlpInfo;
+		} catch {
+			throw userError("stream.invalid", { detail: "yt-dlp metadata was truncated" });
+		}
+
+		const format = pickYtDlpFormat(info);
+
+		if (!format?.url?.trim())
+			throw userError("audio.noUrl");
+
+		const url = format.url.trim();
+
+		const protocol = /m3u8/i.test(format.protocol ?? "") || /\.m3u8(?:[?#]|$)/i.test(url)
+			? "hls"
+			: /^(?:https?|http)$/.test(format.protocol ?? "")
+				? "http"
+				: "unknown";
+
+		const headers = Object.fromEntries(
+			Object.entries(format.http_headers ?? {}).flatMap(([name, value]) =>
+				typeof name === "string" && typeof value === "string" ? [[name, value] as const] : []
+			)
+		);
+
+		return { url, protocol, format: format.ext ?? null, headers };
+	} finally {
+		clearTimeout(timer);
+		signal.removeEventListener("abort", abort);
+		deadline?.removeEventListener("abort", onDeadline);
+
+		if (cookieFile)
+			void cookieFile.remove();
+	}
 };
 
 const deadlineError = (signal: AbortSignal): Error => {
-  const detail = signal.reason instanceof Error ? signal.reason.message : "";
+	const detail = signal.reason instanceof Error ? signal.reason.message : "";
 
-  return userError("stream.timeout", detail ? { detail } : {});
+	return userError("stream.timeout", detail ? { detail } : {});
 };
 
 const openYtDlp = async (
-  mediaUrl: string,
-  proxy: EffectiveProxy,
-  signal: AbortSignal,
-  deadline?: AbortSignal,
-  cookies = "",
+	mediaUrl: string,
+	proxy: EffectiveProxy,
+	signal: AbortSignal,
+	deadline?: AbortSignal,
+	cookies = ""
 ): Promise<ProbedBody> => {
-  const cookieFile = await createCookieFile(cookies);
-  const bin = getYtDlpExecutable();
-  const args = ytDlpArgs(mediaUrl, proxy);
-  if (cookieFile) args.splice(args.length - 1, 0, "--cookies", cookieFile.path);
-  const child = spawn(bin, args, {
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: childEnv(),
-  });
-  if (cookieFile) child.once("close", () => { void cookieFile.remove(); });
+	const cookieFile = await createCookieFile(cookies);
+	const bin = getYtDlpExecutable();
+	const args = ytDlpArgs(mediaUrl, proxy);
 
-  let stderr = "";
+	if (cookieFile)
+		args.splice(args.length - 1, 0, "--cookies", cookieFile.path);
 
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr = `${stderr}${chunk.toString()}`.slice(-400);
-  });
+	const child = spawn(bin, args, {
+		detached: true,
+		stdio: ["ignore", "pipe", "pipe"],
+		env: childEnv()
+	});
 
-  const cancel = (): void => {
-    killGroup(child);
-  };
+	if (cookieFile)
+		child.once("close", () => {
+			void cookieFile.remove();
+		});
 
-  const deadlineError = (): Error => {
-    const detail = redactSecrets(stderr).trim();
+	let stderr = "";
 
-    return userError("stream.timeout", {
-      detail: (detail ? `yt-dlp: ${detail}` : "yt-dlp produced no output before the start deadline").slice(0, 400),
-    });
-  };
+	child.stderr?.on("data", (chunk: Buffer) => {
+		stderr = `${stderr}${chunk.toString()}`.slice(-400);
+	});
 
-  const onAbort = (): void => cancel();
+	const cancel = (): void => {
+		killGroup(child);
+	};
 
-  if (signal.aborted) {
-    cancel();
-    throw isDeadline(signal) ? deadlineError() : userError("stream.cancelled");
-  }
+	const deadlineError = (): Error => {
+		const detail = redactSecrets(stderr).trim();
 
-  signal.addEventListener("abort", onAbort, { once: true });
+		return userError("stream.timeout", {
+			detail: (detail ? `yt-dlp: ${detail}` : "yt-dlp produced no output before the start deadline").slice(0, 400)
+		});
+	};
 
-  let settled = false;
+	const onAbort = (): void =>
+		cancel();
 
-  const onDeadline = (): void => {
-    if (!settled) cancel();
-  };
+	if (signal.aborted) {
+		cancel();
 
-  if (deadline?.aborted) {
-    cancel();
-    throw deadlineError();
-  }
+		throw isDeadline(signal) ? deadlineError() : userError("stream.cancelled");
+	}
 
-  deadline?.addEventListener("abort", onDeadline, { once: true });
+	signal.addEventListener("abort", onAbort, { once: true });
 
-  const failed = new Promise<never>((_, reject) => {
-    child.once("error", (error: unknown) => {
-      if (!settled) reject(userError("stream.ytdlpMissing", { detail: technicalDetail(error) }));
-    });
-    child.once("exit", (code) => {
-      if (settled) return;
+	let settled = false;
 
-      if (signal.aborted) {
-        reject(isDeadline(signal) ? deadlineError() : userError("stream.cancelled"));
+	const onDeadline = (): void => {
+		if (!settled)
+			cancel();
+	};
 
-        return;
-      }
+	if (deadline?.aborted) {
+		cancel();
 
-      if (deadline?.aborted) {
-        reject(deadlineError());
+		throw deadlineError();
+	}
 
-        return;
-      }
+	deadline?.addEventListener("abort", onDeadline, { once: true });
 
-      if (code !== 0 && code !== null) {
-        reject(userError("stream.invalid", { detail: redactSecrets(`yt-dlp exit ${code}: ${stderr}`).slice(0, 400) }));
-      }
-    });
-  });
+	const failed = new Promise<never>((_, reject) => {
+		child.once("error", (error: unknown) => {
+			if (!settled)
+				reject(userError("stream.ytdlpMissing", { detail: technicalDetail(error) }));
+		});
+		child.once("exit", (code) => {
+			if (settled)
+				return;
 
-  if (!child.stdout) {
-    cancel();
-    throw userError("stream.ytdlpMissing");
-  }
+			if (signal.aborted) {
+				reject(isDeadline(signal) ? deadlineError() : userError("stream.cancelled"));
 
-  let closed = false;
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const finish = (): void => {
-        if (closed) return;
+				return;
+			}
 
-        closed = true;
+			if (deadline?.aborted) {
+				reject(deadlineError());
 
-        try {
-          controller.close();
-        } catch {}
-      };
+				return;
+			}
 
-      child.stdout.on("data", (chunk: Buffer) => {
-        if (closed) return;
+			if (code !== 0 && code !== null)
+				reject(userError("stream.invalid", { detail: redactSecrets(`yt-dlp exit ${code}: ${stderr}`).slice(0, 400) }));
+		});
+	});
 
-        try {
-          controller.enqueue(new Uint8Array(chunk));
-        } catch {
-          closed = true;
-        }
-      });
-      child.stdout.on("end", finish);
-      child.stdout.on("error", () => {
-        if (closed) return;
+	if (!child.stdout) {
+		cancel();
 
-        closed = true;
+		throw userError("stream.ytdlpMissing");
+	}
 
-        try {
-          controller.error(userError("stream.invalid"));
-        } catch {}
-      });
-    },
-    cancel() {
-      closed = true;
-      cancel();
-    },
-  });
+	let closed = false;
 
-  try {
-    const result = await Promise.race([
-      probeAudio(stream, deadline ? AbortSignal.any([signal, deadline]) : signal),
-      failed,
-    ]);
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			const finish = (): void => {
+				if (closed)
+					return;
 
-    settled = true;
-    deadline?.removeEventListener("abort", onDeadline);
+				closed = true;
 
-    return result;
-  } catch (error) {
-    settled = true;
-    deadline?.removeEventListener("abort", onDeadline);
-    signal.removeEventListener("abort", onAbort);
-    cancel();
+				try {
+					controller.close();
+				} catch {
+					// The stream may already be closed or cancelled.
+				}
+			};
 
-    if (deadline?.aborted && !signal.aborted) throw deadlineError();
-    if (isDeadline(signal)) throw deadlineError();
+			child.stdout.on("data", (chunk: Buffer) => {
+				if (closed)
+					return;
 
-    throw error;
-  }
+				try {
+					controller.enqueue(new Uint8Array(chunk));
+				} catch {
+					closed = true;
+				}
+			});
+			child.stdout.on("end", finish);
+			child.stdout.on("error", () => {
+				if (closed)
+					return;
+
+				closed = true;
+
+				try {
+					controller.error(userError("stream.invalid"));
+				} catch {
+					// The stream may already be closed or cancelled.
+				}
+			});
+		},
+		cancel() {
+			closed = true;
+			cancel();
+		}
+	});
+
+	try {
+		const result = await Promise.race([
+			probeAudio(stream, deadline ? AbortSignal.any([signal, deadline]) : signal),
+			failed
+		]);
+
+		settled = true;
+		deadline?.removeEventListener("abort", onDeadline);
+
+		return result;
+	} catch (error) {
+		settled = true;
+		deadline?.removeEventListener("abort", onDeadline);
+		signal.removeEventListener("abort", onAbort);
+		cancel();
+
+		if (deadline?.aborted && !signal.aborted)
+			throw deadlineError();
+
+		if (isDeadline(signal))
+			throw deadlineError();
+
+		throw error;
+	}
 };
 
 export { childEnv, openYtDlp, resolveYtDlpAudio, ytDlpArgs };

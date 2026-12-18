@@ -2,7 +2,7 @@
 
 ## Toolchain
 
-- Bun, ESM (`"type": "module"`), TypeScript. `tsconfig.json` is the type source of truth. There is no ESLint config and no lint script; do not add one unless asked.
+- Bun, ESM (`"type": "module"`), TypeScript. `tsconfig.json` is the type source of truth. ESLint uses `eslint.config.js` with TypeScript, React (including Hooks), and stylistic rules. Run `bun run lint` to check or `bun run lint:fix` to apply fixes. Generated build assets and output directories are ignored.
 - `bun install` installs npm dependencies. `@sharkord/*` is not published for this SDK. `bun test` does not import it. `bun run build` does; link the packages as described in `README.md` before building or typechecking.
 - Do not add a dependency, runtime, or framework unless the task requires it. Do not introduce custom Python code.
 - `build.ts` writes `src/client/assets/credit-assets.ts`, `src/server/intro-asset.ts`, and `src/server/logo-url.ts`. They are gitignored. Do not commit them.
@@ -46,6 +46,7 @@ Do not change any README unless the task explicitly requires that change. Think 
 ## Verification
 
 - Plugin tests: `bun test`. They do not open Sharkord or stream audio.
+- ESLint: `bun run lint`. Use tabs, double quotes, semicolons, and no trailing commas as configured in `eslint.config.js`.
 - Plugin build: `bun run build`, after the `@sharkord/*` links in `README.md`.
 - Typecheck after TypeScript changes: `bunx tsc --noEmit`, with those same links.
 - Run the checks that cover the edit. Name any check you did not run, and do not report it as passed.

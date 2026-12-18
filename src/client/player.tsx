@@ -8,368 +8,403 @@ import { usePluginT } from "./i18n";
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon, SkipIcon, StopIcon } from "./icons";
 import { Queue } from "./queue";
 import { providerForLink } from "./link-provider";
-import { UserPreferences } from "./user-settings";
 import { useUserName } from "./store";
 import { panelStyle } from "./styles";
 import { PROVIDERS, accentVars, isProviderId, providerById } from "./providers";
 import { formatDuration, usePlayer } from "./use-player";
 
-
 type PlayerPanelProps = {
-  controller: ReturnType<typeof usePlayer>;
+	controller: ReturnType<typeof usePlayer>;
 };
 
 const PlayerPanel = ({ controller }: PlayerPanelProps) => {
-  const t = usePluginT();
-  const { data: userData } = useUserData<TSharkord>();
-  const hideCredit = userData.hideCredit === true;
-  const {
-    can,
-    elapsedSeconds,
-    error,
-    isBusy,
-    isAdding,
-    jumpTo,
-    pause,
-    play,
-    player,
-    remove,
-    seek,
-    skip,
-    source,
-    stop,
-  } = controller;
-  const [query, setQuery] = useState("");
-  const [failedArtworkUrl, setFailedArtworkUrl] = useState<string | null>(null);
-  const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
-  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
+	const t = usePluginT();
+	const { data: userData } = useUserData<TSharkord>();
+	const hideCredit = userData.hideCredit === true;
 
-  const addedBy = useUserName(player.currentInvokerUserId);
-  const isPlaying = player.streamActive;
-  const isLoading = player.streamStarting;
-  const canStopNow = can.stop && (isPlaying || isLoading || player.queue.length > 0);
-  const selected = providerById(source);
-  const playing = providerById(player.currentProvider);
-  const canSubmit = query.trim() !== "" && !isBusy && can.play && controller.availability[source];
-  const duration = player.currentTrackDurationSeconds;
-  const canSeek =
-    isPlaying && !isBusy && can.seek && player.currentSeekable && duration !== null && duration > 0;
-  const shownElapsed = scrubSeconds ?? pendingSeek ?? elapsedSeconds;
-  const shownProgress =
-    shownElapsed !== null && duration !== null && duration > 0
-      ? Math.min(100, (shownElapsed / duration) * 100)
-      : 0;
+	const {
+		can,
+		elapsedSeconds,
+		error,
+		isBusy,
+		isAdding,
+		jumpTo,
+		pause,
+		play,
+		player,
+		remove,
+		seek,
+		skip,
+		source,
+		stop
+	} = controller;
 
-  useEffect(() => {
-    setPendingSeek(null);
-  }, [player.playbackStartedAtEpochMs, player.currentSong]);
+	const [query, setQuery] = useState("");
+	const [failedArtworkUrl, setFailedArtworkUrl] = useState<string | null>(null);
+	const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
 
-  useEffect(() => {
-    if (error) setPendingSeek(null);
-  }, [error]);
+	const [pendingSeek, setPendingSeek] = useState<number | null>(null);
 
-  const secondsFromBar = (event: PointerEvent<HTMLDivElement>): number => {
-    if (duration === null || duration <= 0) return 0;
+	const addedBy = useUserName(player.currentInvokerUserId);
+	const isPlaying = player.streamActive;
+	const isLoading = player.streamStarting;
+	const canStopNow = can.stop && (isPlaying || isLoading || player.queue.length > 0);
+	const selected = providerById(source);
+	const playing = providerById(player.currentProvider);
+	const canSubmit = query.trim() !== "" && !isBusy && can.play && controller.availability[source];
+	const duration = player.currentTrackDurationSeconds;
 
-    const rect = event.currentTarget.getBoundingClientRect();
-    const raw = rect.width <= 0 ? 0 : (event.clientX - rect.left) / rect.width;
-    const ratio = Math.min(1, Math.max(0, raw));
+	const canSeek
+		= isPlaying && !isBusy && can.seek && player.currentSeekable && duration !== null && duration > 0;
 
-    return ratio * duration;
-  };
+	const shownElapsed = scrubSeconds ?? pendingSeek ?? elapsedSeconds;
 
-  const submit = () => {
-    if (!canSubmit) return;
+	const shownProgress
+		= shownElapsed !== null && duration !== null && duration > 0
+			? Math.min(100, (shownElapsed / duration) * 100)
+			: 0;
 
-    play(query.trim());
-    setQuery("");
-  };
+	useEffect(() => {
+		setPendingSeek(null);
+	}, [player.playbackStartedAtEpochMs, player.currentSong]);
 
-  const changeQuery = (next: string) => {
-    setQuery(next);
+	useEffect(() => {
+		if (error)
+			setPendingSeek(null);
+	}, [error]);
 
-    const provider = providerForLink(next);
+	const secondsFromBar = (event: PointerEvent<HTMLDivElement>): number => {
+		if (duration === null || duration <= 0)
+			return 0;
 
-    if (provider && controller.availability[provider]) controller.setSource(provider);
-  };
+		const rect = event.currentTarget.getBoundingClientRect();
+		const raw = rect.width <= 0 ? 0 : (event.clientX - rect.left) / rect.width;
+		const ratio = Math.min(1, Math.max(0, raw));
 
-  const parsedError = error ? parseUserText(error) : null;
-  const errorText = parsedError
-    ? t(parsedError.key, parsedError.params ?? {})
-    : error || null;
-  const trackLabel = player.currentLabelKey
-    ? t(player.currentLabelKey)
-    : (player.currentSong ?? t("player.unknownTrack"));
-  const title = isPlaying
-    ? trackLabel
-    : isLoading
-      ? t("player.starting")
-      : t("player.silence");
+		return ratio * duration;
+	};
 
-  return (
-    <div className="acoola-panel" style={accentVars(source, player.currentProvider)}>
-      <div className="acoola-providers" role="tablist" aria-label={t("player.providerLabel")}>
-        <span className="acoola-provider-glide" aria-hidden="true" />
-        {PROVIDERS.map((provider) => {
-          const enabled = controller.availability[provider.id];
+	const submit = () => {
+		if (!canSubmit)
+			return;
 
-          return (
-            <button
-              key={provider.id}
-              type="button"
-              role="tab"
-              className="acoola-provider"
-              aria-label={t(provider.labelKey)}
-              aria-selected={source === provider.id}
-              aria-disabled={!enabled}
-              disabled={!enabled}
-              onClick={() => controller.setSource(provider.id)}
-            >
-              <span className="acoola-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="acoola-search">
-        <div className="acoola-search-field">
-          <SearchIcon />
-          <input
-            className="acoola-search-input"
-            value={query}
-            placeholder={t(selected.searchKey)}
-            aria-label={t("player.searchLabel")}
-            disabled={!can.play}
-            onChange={(event) => changeQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
+		play(query.trim());
+		setQuery("");
+	};
 
-              event.preventDefault();
-              submit();
-            }}
-          />
-        </div>
+	const changeQuery = (next: string) => {
+		setQuery(next);
 
-        <button
-          type="button"
-          className="acoola-add"
-          disabled={!canSubmit}
-          aria-busy={isAdding}
-          onClick={submit}
-        >
-          {isAdding ? <span className="acoola-spinner" aria-hidden="true" /> : null}
-          {isAdding ? t("player.adding") : isPlaying || isLoading ? t("player.queue") : t("player.play")}
-        </button>
-      </div>
+		const provider = providerForLink(next);
 
-      <div className="acoola-hero">
-        <div className="acoola-art">
-          {player.currentThumbnailUrl && player.currentThumbnailUrl !== failedArtworkUrl ? (
-            <img src={player.currentThumbnailUrl} alt="" onError={() => setFailedArtworkUrl(player.currentThumbnailUrl)} />
-          ) : (
-            <span className="acoola-art-fallback">
-              <NoteIcon size={34} />
-            </span>
-          )}
-        </div>
+		if (provider && controller.availability[provider])
+			controller.setSource(provider);
+	};
 
-        <div>
-          <div
-            className={isPlaying ? "acoola-eyebrow" : "acoola-eyebrow acoola-eyebrow-idle"}
-          >
-            {player.paused
-              ? t("player.paused")
-              : isPlaying
-                ? t("player.playingFrom", { provider: t(playing.labelKey) })
-                : t("player.silence")}
-          </div>
-          <div className="acoola-title">
-            {title}
-            {isPlaying && player.currentPreview ? (
-              <span className="acoola-preview"> {t("player.preview")}</span>
-            ) : null}
-          </div>
-          <div className="acoola-sub">
-            {!can.play
-              ? t("player.noPermission")
-              : isPlaying && addedBy
-                ? t("player.addedBy", { name: addedBy })
-                : t("player.hint")}
-          </div>
-        </div>
-      </div>
+	const parsedError = error ? parseUserText(error) : null;
 
-      <div className="acoola-progress">
-        <div
-          className="acoola-bar-hit"
-          data-disabled={canSeek ? "false" : "true"}
-          role="slider"
-          aria-label={t("player.seek")}
-          aria-valuemin={0}
-          aria-valuemax={duration ?? 0}
-          aria-valuenow={shownElapsed ?? 0}
-          onPointerDown={(event) => {
-            if (!canSeek) return;
+	const errorText = parsedError
+		? t(parsedError.key, parsedError.params ?? {})
+		: error || null;
 
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setScrubSeconds(secondsFromBar(event));
-          }}
-          onPointerMove={(event) => {
-            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+	const trackLabel = player.currentLabelKey
+		? t(player.currentLabelKey)
+		: (player.currentSong ?? t("player.unknownTrack"));
 
-            setScrubSeconds(secondsFromBar(event));
-          }}
-          onPointerUp={(event) => {
-            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+	const title = isPlaying
+		? trackLabel
+		: isLoading
+			? t("player.starting")
+			: t("player.silence");
 
-            const seconds = secondsFromBar(event);
+	return (
+		<div className="acoola-panel" style={accentVars(source, player.currentProvider)}>
+			<div className="acoola-providers" role="tablist" aria-label={t("player.providerLabel")}>
+				<span className="acoola-provider-glide" aria-hidden="true" />
+				{PROVIDERS.map((provider) => {
+					const enabled = controller.availability[provider.id];
 
-            setScrubSeconds(null);
-            setPendingSeek(seconds);
-            seek(seconds);
-          }}
-        >
-          <div className="acoola-bar">
-            <div
-              className={
-                scrubSeconds === null ? "acoola-bar-fill" : "acoola-bar-fill acoola-bar-fill-scrub"
-              }
-              style={{ width: `${shownProgress}%` }}
-            />
-          </div>
-        </div>
-        <div className="acoola-times">
-          <span>{formatDuration(shownElapsed)}</span>
-          <span>{formatDuration(duration)}</span>
-        </div>
-      </div>
+					return (
+						<button
+							key={provider.id}
+							type="button"
+							role="tab"
+							className="acoola-provider"
+							aria-label={t(provider.labelKey)}
+							aria-selected={source === provider.id}
+							aria-disabled={!enabled}
+							disabled={!enabled}
+							onClick={() =>
+								controller.setSource(provider.id)}
+						>
+							<span className="acoola-provider-label" title={t(provider.labelKey)}>{t(provider.shortLabelKey)}</span>
+						</button>
+					);
+				})}
+			</div>
+			<div className="acoola-search">
+				<div className="acoola-search-field">
+					<SearchIcon />
+					<input
+						className="acoola-search-input"
+						value={query}
+						placeholder={t(selected.searchKey)}
+						aria-label={t("player.searchLabel")}
+						disabled={!can.play}
+						onChange={(event) =>
+							changeQuery(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key !== "Enter")
+								return;
 
-      <div className="acoola-controls">
-        <div className="acoola-transport">
-          <Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
-            <span className="acoola-tip">
-              <button
-                type="button"
-                className="acoola-ctrl"
-                aria-label={canStopNow ? t("player.stop") : t("player.nothingToStop")}
-                disabled={isBusy || !canStopNow}
-                onClick={stop}
-              >
-                <StopIcon size={22} />
-              </button>
-            </span>
-          </Tooltip>
+							event.preventDefault();
+							submit();
+						}}
+					/>
+				</div>
 
-          <Tooltip content={player.paused ? t("player.resume") : t("player.pause")}>
-            <span className="acoola-tip">
-              <button
-                type="button"
-                className="acoola-ctrl acoola-ctrl-main"
-                aria-label={player.paused ? t("player.resume") : t("player.pause")}
-                disabled={isBusy || !isPlaying || !can.pause}
-                onClick={pause}
-              >
-                {player.paused ? <PlayIcon size={22} /> : <PauseIcon size={22} />}
-              </button>
-            </span>
-          </Tooltip>
+				<button
+					type="button"
+					className="acoola-add"
+					disabled={!canSubmit}
+					aria-busy={isAdding}
+					onClick={submit}
+				>
+					{isAdding ? <span className="acoola-spinner" aria-hidden="true" /> : null}
+					{isAdding ? t("player.adding") : isPlaying || isLoading ? t("player.queue") : t("player.play")}
+				</button>
+			</div>
 
-          <Tooltip content={t("player.next")}>
-            <span className="acoola-tip">
-              <button
-                type="button"
-                className="acoola-ctrl"
-                aria-label={t("player.next")}
-                disabled={
-                  isBusy || !can.skip || (!isPlaying && player.queue.length === 0)
-                }
-                onClick={skip}
-              >
-                <SkipIcon size={22} />
-              </button>
-            </span>
-          </Tooltip>
-        </div>
-      </div>
+			<div className="acoola-hero">
+				<div className="acoola-art">
+					{player.currentThumbnailUrl && player.currentThumbnailUrl !== failedArtworkUrl
+						? (
+							<img
+								src={player.currentThumbnailUrl}
+								alt=""
+								onError={() =>
+									setFailedArtworkUrl(player.currentThumbnailUrl)}
+							/>
+						)
+						: (
+							<span className="acoola-art-fallback">
+								<NoteIcon size={34} />
+							</span>
+						)}
+				</div>
 
-      {errorText ? <div className="acoola-note">{errorText}</div> : null}
+				<div>
+					<div
+						className={isPlaying ? "acoola-eyebrow" : "acoola-eyebrow acoola-eyebrow-idle"}
+					>
+						{player.paused
+							? t("player.paused")
+							: isPlaying
+								? t("player.playingFrom", { provider: t(playing.labelKey) })
+								: t("player.silence")}
+					</div>
+					<div className="acoola-title">
+						{title}
+						{isPlaying && player.currentPreview
+							? (
+								<span className="acoola-preview">
+									{" "}
+									{t("player.preview")}
+								</span>
+							)
+							: null}
+					</div>
+					<div className="acoola-sub">
+						{!can.play
+							? t("player.noPermission")
+							: isPlaying && addedBy
+								? t("player.addedBy", { name: addedBy })
+								: t("player.hint")}
+					</div>
+				</div>
+			</div>
 
-      {player.queue.length > 0 ? (
-        <Queue
-          queue={player.queue}
-          isBusy={isBusy}
-          canJump={can.jump}
-          canRemove={can.remove}
-          onJump={jumpTo}
-          onRemove={remove}
-        />
-      ) : (
-        <div className="acoola-empty">{t("player.emptyQueue")}</div>
-      )}
+			<div className="acoola-progress">
+				<div
+					className="acoola-bar-hit"
+					data-disabled={canSeek ? "false" : "true"}
+					role="slider"
+					aria-label={t("player.seek")}
+					aria-valuemin={0}
+					aria-valuemax={duration ?? 0}
+					aria-valuenow={shownElapsed ?? 0}
+					onPointerDown={(event) => {
+						if (!canSeek)
+							return;
 
-      {!hideCredit ? (
-        <div className="acoola-credit">
-          <div className="acoola-madeby">{t("player.madeBy")}</div>
-          <img className="acoola-god" src={godGifUrl} alt={t("credit.alt")} />
-        </div>
-      ) : null}
-    </div>
-  );
+						event.currentTarget.setPointerCapture(event.pointerId);
+						setScrubSeconds(secondsFromBar(event));
+					}}
+					onPointerMove={(event) => {
+						if (!event.currentTarget.hasPointerCapture(event.pointerId))
+							return;
+
+						setScrubSeconds(secondsFromBar(event));
+					}}
+					onPointerUp={(event) => {
+						if (!event.currentTarget.hasPointerCapture(event.pointerId))
+							return;
+
+						const seconds = secondsFromBar(event);
+
+						setScrubSeconds(null);
+						setPendingSeek(seconds);
+						seek(seconds);
+					}}
+				>
+					<div className="acoola-bar">
+						<div
+							className={
+								scrubSeconds === null ? "acoola-bar-fill" : "acoola-bar-fill acoola-bar-fill-scrub"
+							}
+							style={{ width: `${shownProgress}%` }}
+						/>
+					</div>
+				</div>
+				<div className="acoola-times">
+					<span>{formatDuration(shownElapsed)}</span>
+					<span>{formatDuration(duration)}</span>
+				</div>
+			</div>
+
+			<div className="acoola-controls">
+				<div className="acoola-transport">
+					<Tooltip content={canStopNow ? t("player.stop") : t("player.nothingToStop")}>
+						<span className="acoola-tip">
+							<button
+								type="button"
+								className="acoola-ctrl"
+								aria-label={canStopNow ? t("player.stop") : t("player.nothingToStop")}
+								disabled={isBusy || !canStopNow}
+								onClick={stop}
+							>
+								<StopIcon size={22} />
+							</button>
+						</span>
+					</Tooltip>
+
+					<Tooltip content={player.paused ? t("player.resume") : t("player.pause")}>
+						<span className="acoola-tip">
+							<button
+								type="button"
+								className="acoola-ctrl acoola-ctrl-main"
+								aria-label={player.paused ? t("player.resume") : t("player.pause")}
+								disabled={isBusy || !isPlaying || !can.pause}
+								onClick={pause}
+							>
+								{player.paused ? <PlayIcon size={22} /> : <PauseIcon size={22} />}
+							</button>
+						</span>
+					</Tooltip>
+
+					<Tooltip content={t("player.next")}>
+						<span className="acoola-tip">
+							<button
+								type="button"
+								className="acoola-ctrl"
+								aria-label={t("player.next")}
+								disabled={
+									isBusy || !can.skip || (!isPlaying && player.queue.length === 0)
+								}
+								onClick={skip}
+							>
+								<SkipIcon size={22} />
+							</button>
+						</span>
+					</Tooltip>
+				</div>
+			</div>
+
+			{errorText ? <div className="acoola-note">{errorText}</div> : null}
+
+			{player.queue.length > 0
+				? (
+					<Queue
+						queue={player.queue}
+						isBusy={isBusy}
+						canJump={can.jump}
+						canRemove={can.remove}
+						onJump={jumpTo}
+						onRemove={remove}
+					/>
+				)
+				: (
+					<div className="acoola-empty">{t("player.emptyQueue")}</div>
+				)}
+
+			{!hideCredit
+				? (
+					<div className="acoola-credit">
+						<div className="acoola-madeby">{t("player.madeBy")}</div>
+						<img className="acoola-god" src={godGifUrl} alt={t("credit.alt")} />
+					</div>
+				)
+				: null}
+		</div>
+	);
 };
 
 const Player = memo(() => {
-  const t = usePluginT();
-  const [open, setOpen] = useState(false);
-  const controller = usePlayer();
+	const t = usePluginT();
+	const [open, setOpen] = useState(false);
+	const controller = usePlayer();
 
-  const handleOpenChange = (next: boolean) => {
-    setOpen(next);
+	const handleOpenChange = (next: boolean) => {
+		setOpen(next);
 
-    const currentProvider = controller.player.currentProvider;
+		const { currentProvider } = controller.player;
 
-    if (next && isProviderId(currentProvider)) {
-      controller.setSource(currentProvider);
-    }
-  };
+		if (next && isProviderId(currentProvider))
+			controller.setSource(currentProvider);
+	};
 
-  if (controller.isDisconnected) return null;
+	if (controller.isDisconnected)
+		return null;
 
-  return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <Tooltip content={t("player.open")}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t("player.open")}
-            style={{ position: "relative", ...accentVars(controller.source, controller.player.currentProvider) }}
-          >
-            <span
-              className="acoola-toolbar-icon"
-              aria-hidden="true"
-              style={{ maskImage: `url("${musicNoteUrl}")`, WebkitMaskImage: `url("${musicNoteUrl}")` }}
-            />
-            {controller.player.streamActive ? (
-              <span className="acoola-dot">
-                <span className="acoola-sr">
-                  {t("player.playingFrom", {
-                    provider: t(providerById(controller.player.currentProvider).labelKey),
-                  })}
-                </span>
-              </span>
-            ) : null}
-          </Button>
-        </PopoverTrigger>
-      </Tooltip>
+	return (
+		<Popover open={open} onOpenChange={handleOpenChange}>
+			<Tooltip content={t("player.open")}>
+				<PopoverTrigger asChild>
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label={t("player.open")}
+						style={{ position: "relative", ...accentVars(controller.source, controller.player.currentProvider) }}
+					>
+						<span
+							className="acoola-toolbar-icon"
+							aria-hidden="true"
+							style={{ maskImage: `url("${musicNoteUrl}")`, WebkitMaskImage: `url("${musicNoteUrl}")` }}
+						/>
+						{controller.player.streamActive
+							? (
+								<span className="acoola-dot">
+									<span className="acoola-sr">
+										{t("player.playingFrom", {
+											provider: t(providerById(controller.player.currentProvider).labelKey)
+										})}
+									</span>
+								</span>
+							)
+							: null}
+					</Button>
+				</PopoverTrigger>
+			</Tooltip>
 
-      <PopoverContent
-        align="end"
-        className="acoola-popover"
-        style={{ ...panelStyle, ...accentVars(controller.source, controller.player.currentProvider) }}
-      >
-        <PlayerPanel controller={controller} />
-      </PopoverContent>
-    </Popover>
-  );
+			<PopoverContent
+				align="end"
+				className="acoola-popover"
+				style={{ ...panelStyle, ...accentVars(controller.source, controller.player.currentProvider) }}
+			>
+				<PlayerPanel controller={controller} />
+			</PopoverContent>
+		</Popover>
+	);
 });
 
 export { Player };

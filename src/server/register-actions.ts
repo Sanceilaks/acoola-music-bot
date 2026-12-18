@@ -9,238 +9,247 @@ import { resolveMusic } from "./sources/registry";
 import { buildActionResult, channelHasLivePlayback, requireVoiceChannelId } from "./channel-runtime";
 import type { PlaybackSettings, TMusicContext } from "./context";
 import {
-  consumeSkips,
-  formatClock,
-  queueOrStart,
-  retireLivePlayback,
-  seekMusicStream,
-  startMusicStream,
+	consumeSkips,
+	formatClock,
+	queueOrStart,
+	retireLivePlayback,
+	seekMusicStream,
+	startMusicStream
 } from "./playback";
 
 const registerPlayerActions = (
-  ctx: TMusicContext,
-  getPlaybackSettings: () => PlaybackSettings,
+	ctx: TMusicContext,
+	getPlaybackSettings: () => PlaybackSettings
 ): void => {
-  ctx.actions.register({
-    name: "getPlayerState",
-    description: "Reads what is playing in the selected voice channel",
-    // The client can observe a rejoin before the invoker's voice channel is updated.
-    executes: async (_invoker, payload) =>
-      getPlayerStateSnapshot(payload.channelId),
-  });
+	ctx.actions.register({
+		name: "getPlayerState",
+		description: "Reads what is playing in the selected voice channel",
+		// The client can observe a rejoin before the invoker's voice channel is updated.
+		executes: async (_invoker, payload) =>
+			getPlayerStateSnapshot(payload.channelId)
+	});
 
-  ctx.actions.register({
-    name: "playMusic",
-    description: translate("en", "action.playMusicDescription"),
-    requires: Permission.JOIN_VOICE_CHANNELS,
-    executes: async (invoker, payload) => {
-      await assertFfmpegReady();
+	ctx.actions.register({
+		name: "playMusic",
+		description: translate("en", "action.playMusicDescription"),
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			await assertFfmpegReady();
 
-      const channelId = requireVoiceChannelId(
-        invoker.currentVoiceChannelId,
-        "voice.play",
-      );
-      const options = getPlaybackSettings();
-      const loaded = await resolveMusic(payload.query, payload.source, options).catch((error: unknown) => {
-        ctx.logger.error("Music request failed", failureLine(error));
-        throw error;
-      });
-      const message = await withChannelLock(channelId, () =>
-        queueOrStart(ctx, channelId, loaded.tracks, invoker.userId, options),
-      );
+			const channelId = requireVoiceChannelId(
+				invoker.currentVoiceChannelId,
+				"voice.play"
+			);
 
-      return buildActionResult(ctx, message, channelId, loaded.title);
-    },
-  });
+			const options = getPlaybackSettings();
 
-  ctx.actions.register({
-    name: "removeQueueItem",
-    description: "Removes one track from the queue",
-    requires: Permission.JOIN_VOICE_CHANNELS,
-    executes: async (invoker, payload) => {
-      const channelId = requireVoiceChannelId(
-        invoker.currentVoiceChannelId,
-        "voice.queue",
-      );
-      const removedItem = await withChannelLock(channelId, () => {
-        const removed = removeQueueItem(channelId, payload.position);
-        const state = getExistingState(channelId);
+			const loaded = await resolveMusic(payload.query, payload.source, options).catch((error: unknown) => {
+				ctx.logger.error("Music request failed", failureLine(error));
 
-        if (state && state.queue.length === 0) state.playbackError = null;
+				throw error;
+			});
 
-        return removed;
-      });
+			const message = await withChannelLock(channelId, () =>
+				queueOrStart(ctx, channelId, loaded.tracks, invoker.userId, options)
+			);
 
-      if (!removedItem) throw userError("queue.missing");
+			return buildActionResult(ctx, message, channelId, loaded.title);
+		}
+	});
 
-      return buildActionResult(
-        ctx,
-        text("queue.removed", { label: removedItem.label }),
-        channelId,
-      );
-    },
-  });
+	ctx.actions.register({
+		name: "removeQueueItem",
+		description: "Removes one track from the queue",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			const channelId = requireVoiceChannelId(
+				invoker.currentVoiceChannelId,
+				"voice.queue"
+			);
 
-  ctx.actions.register({
-    name: "nextMusic",
-    description: "Skips to the next queued track",
-    requires: Permission.JOIN_VOICE_CHANNELS,
-    executes: async (invoker) => {
-      await assertFfmpegReady();
+			const removedItem = await withChannelLock(channelId, () => {
+				const removed = removeQueueItem(channelId, payload.position);
+				const state = getExistingState(channelId);
 
-      const channelId = requireVoiceChannelId(
-        invoker.currentVoiceChannelId,
-        "voice.skip",
-      );
-      const options = getPlaybackSettings();
+				if (state && state.queue.length === 0)
+					state.playbackError = null;
 
-      // Count the click before waiting. The lock holder applies every click
-      // that landed while it was busy, and starts one stream.
-      beginSkip(getState(channelId));
+				return removed;
+			});
 
-      const message = await withChannelLock(channelId, () =>
-        consumeSkips(ctx, channelId, options),
-      );
+			if (!removedItem)
+				throw userError("queue.missing");
 
-      return buildActionResult(ctx, message, channelId);
-    },
-  });
+			return buildActionResult(
+				ctx,
+				text("queue.removed", { label: removedItem.label }),
+				channelId
+			);
+		}
+	});
 
-  ctx.actions.register({
-    name: "jumpToQueueItem",
-    description: "Plays a queued track right away",
-    requires: Permission.JOIN_VOICE_CHANNELS,
-    executes: async (invoker, payload) => {
-      await assertFfmpegReady();
+	ctx.actions.register({
+		name: "nextMusic",
+		description: "Skips to the next queued track",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker) => {
+			await assertFfmpegReady();
 
-      const channelId = requireVoiceChannelId(
-        invoker.currentVoiceChannelId,
-        "voice.jump",
-      );
-      const options = getPlaybackSettings();
-      const message = await withChannelLock(channelId, async () => {
-        const state = getState(channelId);
-        const selectedItem = removeQueueItem(channelId, payload.position);
+			const channelId = requireVoiceChannelId(
+				invoker.currentVoiceChannelId,
+				"voice.skip"
+			);
 
-        if (!selectedItem) throw userError("queue.missing");
+			const options = getPlaybackSettings();
 
-        state.fastFails = 0;
+			// Count the click before waiting. The lock holder applies every click
+			// that landed while it was busy, and starts one stream.
+			beginSkip(getState(channelId));
 
-        if (channelHasLivePlayback(state)) {
-          retireLivePlayback(ctx, channelId);
-        }
+			const message = await withChannelLock(channelId, () =>
+				consumeSkips(ctx, channelId, options)
+			);
 
-        return startMusicStream(ctx, channelId, selectedItem, options);
-      });
+			return buildActionResult(ctx, message, channelId);
+		}
+	});
 
-      return buildActionResult(ctx, message, channelId);
-    },
-  });
+	ctx.actions.register({
+		name: "jumpToQueueItem",
+		description: "Plays a queued track right away",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			await assertFfmpegReady();
 
-  ctx.actions.register({
-    name: "seekMusic",
-    description: "Seeks the current track",
-    requires: Permission.JOIN_VOICE_CHANNELS,
-    executes: async (invoker, payload) => {
-      await assertFfmpegReady();
+			const channelId = requireVoiceChannelId(
+				invoker.currentVoiceChannelId,
+				"voice.jump"
+			);
 
-      const channelId = requireVoiceChannelId(
-        invoker.currentVoiceChannelId,
-        "voice.seek",
-      );
-      const options = getPlaybackSettings();
-      const seconds = await withChannelLock(channelId, async () => {
-        const state = getState(channelId);
+			const options = getPlaybackSettings();
 
-        if (!state.streamActive || state.streamStarting || !state.currentTrack) {
-          throw userError("seek.nothing");
-        }
+			const message = await withChannelLock(channelId, async () => {
+				const state = getState(channelId);
+				const selectedItem = removeQueueItem(channelId, payload.position);
 
-        if (!Number.isFinite(payload.seconds)) {
-          throw userError("seek.invalid");
-        }
+				if (!selectedItem)
+					throw userError("queue.missing");
 
-        const duration = state.currentTrack.durationSeconds;
-        let target = Math.max(0, payload.seconds);
+				state.fastFails = 0;
 
-        if (duration !== null && duration > 1) {
-          target = Math.min(target, duration - 0.25);
-        }
+				if (channelHasLivePlayback(state))
+					retireLivePlayback(ctx, channelId);
 
-        await seekMusicStream(ctx, channelId, target, options);
+				return startMusicStream(ctx, channelId, selectedItem, options);
+			});
 
-        return target;
-      });
+			return buildActionResult(ctx, message, channelId);
+		}
+	});
 
-      return buildActionResult(ctx, text("seek.done", { time: formatClock(seconds) }), channelId);
-    },
-  });
+	ctx.actions.register({
+		name: "seekMusic",
+		description: "Seeks the current track",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker, payload) => {
+			await assertFfmpegReady();
 
-  ctx.actions.register({
-    name: "pauseMusic",
-    description: "Pauses or resumes the current track",
-    requires: Permission.JOIN_VOICE_CHANNELS,
-    executes: async (invoker) => {
-      const channelId = requireVoiceChannelId(
-        invoker.currentVoiceChannelId,
-        "voice.pause",
-      );
-      const message = await withChannelLock(channelId, () => {
-        const state = getState(channelId);
+			const channelId = requireVoiceChannelId(
+				invoker.currentVoiceChannelId,
+				"voice.seek"
+			);
 
-        if (!state.streamActive || state.streamStarting || !state.ffmpegProcess) {
-          throw userError("pause.nothing");
-        }
+			const options = getPlaybackSettings();
 
-        if (state.paused) {
-          signalMusicStream(state.ffmpegProcess, "SIGCONT");
+			const seconds = await withChannelLock(channelId, async () => {
+				const state = getState(channelId);
 
-          if (state.playbackStartedAtEpochMs !== null && state.pausedAtEpochMs !== null) {
-            state.playbackStartedAtEpochMs += Date.now() - state.pausedAtEpochMs;
-          }
+				if (!state.streamActive || state.streamStarting || !state.currentTrack)
+					throw userError("seek.nothing");
 
-          state.paused = false;
-          state.pausedAtEpochMs = null;
+				if (!Number.isFinite(payload.seconds))
+					throw userError("seek.invalid");
 
-          return text("pause.resume");
-        }
+				const duration = state.currentTrack.durationSeconds;
+				let target = Math.max(0, payload.seconds);
 
-        signalMusicStream(state.ffmpegProcess, "SIGSTOP");
-        state.paused = true;
-        state.pausedAtEpochMs = Date.now();
+				if (duration !== null && duration > 1)
+					target = Math.min(target, duration - 0.25);
 
-        return text("pause.paused");
-      });
+				await seekMusicStream(ctx, channelId, target, options);
 
-      return buildActionResult(ctx, message, channelId);
-    },
-  });
+				return target;
+			});
 
-  ctx.actions.register({
-    name: "stopMusic",
-    description: "Stops playback and clears the channel queue",
-    requires: Permission.JOIN_VOICE_CHANNELS,
-    executes: async (invoker) => {
-      const channelId = requireVoiceChannelId(
-        invoker.currentVoiceChannelId,
-        "voice.stop",
-      );
+			return buildActionResult(ctx, text("seek.done", { time: formatClock(seconds) }), channelId);
+		}
+	});
 
-      await withChannelLock(channelId, () => {
-        const state = getExistingState(channelId);
+	ctx.actions.register({
+		name: "pauseMusic",
+		description: "Pauses or resumes the current track",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker) => {
+			const channelId = requireVoiceChannelId(
+				invoker.currentVoiceChannelId,
+				"voice.pause"
+			);
 
-        if (!state) return;
+			const message = await withChannelLock(channelId, () => {
+				const state = getState(channelId);
 
-        state.skipWaiters = 0;
-        state.queue = [];
-        state.fastFails = 0;
-        state.playbackError = null;
-        retireLivePlayback(ctx, channelId);
-      });
+				if (!state.streamActive || state.streamStarting || !state.ffmpegProcess)
+					throw userError("pause.nothing");
 
-      return buildActionResult(ctx, text("stop.done"), channelId);
-    },
-  });
+				if (state.paused) {
+					signalMusicStream(state.ffmpegProcess, "SIGCONT");
+
+					if (state.playbackStartedAtEpochMs !== null && state.pausedAtEpochMs !== null)
+						state.playbackStartedAtEpochMs += Date.now() - state.pausedAtEpochMs;
+
+					state.paused = false;
+					state.pausedAtEpochMs = null;
+
+					return text("pause.resume");
+				}
+
+				signalMusicStream(state.ffmpegProcess, "SIGSTOP");
+				state.paused = true;
+				state.pausedAtEpochMs = Date.now();
+
+				return text("pause.paused");
+			});
+
+			return buildActionResult(ctx, message, channelId);
+		}
+	});
+
+	ctx.actions.register({
+		name: "stopMusic",
+		description: "Stops playback and clears the channel queue",
+		requires: Permission.JOIN_VOICE_CHANNELS,
+		executes: async (invoker) => {
+			const channelId = requireVoiceChannelId(
+				invoker.currentVoiceChannelId,
+				"voice.stop"
+			);
+
+			await withChannelLock(channelId, () => {
+				const state = getExistingState(channelId);
+
+				if (!state)
+					return;
+
+				state.skipWaiters = 0;
+				state.queue = [];
+				state.fastFails = 0;
+				state.playbackError = null;
+				retireLivePlayback(ctx, channelId);
+			});
+
+			return buildActionResult(ctx, text("stop.done"), channelId);
+		}
+	});
 };
 
 export { registerPlayerActions };

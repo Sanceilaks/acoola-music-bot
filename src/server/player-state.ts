@@ -1,9 +1,9 @@
 import type {
-  AppData,
-  PlainTransport,
-  Producer,
-  Router,
-  TExternalStreamHandle,
+	AppData,
+	PlainTransport,
+	Producer,
+	Router,
+	TExternalStreamHandle
 } from "@sharkord/plugin-sdk";
 import type { PlayerQueueEntry, PlayerStateSnapshot, UserText } from "../contract";
 import type { TSpawnedStreamProcess } from "./ffmpeg";
@@ -13,217 +13,220 @@ import { artworkUrlForTrack } from "./artwork";
 import { getConfig } from "./config/runtime";
 
 type QueueItem = PlayableTrack & {
-  invokerUserId: number;
-  localFilePath?: string;
-  labelKey?: string;
-  preview?: boolean;
+	invokerUserId: number;
+	localFilePath?: string;
+	labelKey?: string;
+	preview?: boolean;
 };
 
 type ChannelStreamState = {
-  ffmpegProcess: TSpawnedStreamProcess | null;
-  audioProducer: Producer | null;
-  audioTransport: PlainTransport<AppData> | null;
-  router: Router<AppData> | null;
-  streamHandle: TExternalStreamHandle | null;
-  externalStreams: TExternalStreamHandle[];
-  routerCloseHandler: ((...args: unknown[]) => void) | null;
-  producerCloseHandler: ((...args: unknown[]) => void) | null;
-  currentTrack: QueueItem | null;
-  streamActive: boolean;
-  streamStarting: boolean;
-  paused: boolean;
-  pausedAtEpochMs: number | null;
-  cleaning: boolean;
-  skipWaiters: number;
-  playbackStartedAtEpochMs: number | null;
-  queue: QueueItem[];
-  endAction: "none" | "next" | "stop";
-  fastFails: number;
-  playbackError: UserText | null;
-  ffmpegEpoch: number;
-  preparedAudio: PreparedAudio | null;
-  audioSsrc: number | null;
-  rtpHost: string | null;
-  audioLocalPort: number | null;
+	ffmpegProcess: TSpawnedStreamProcess | null;
+	audioProducer: Producer | null;
+	audioTransport: PlainTransport<AppData> | null;
+	router: Router<AppData> | null;
+	streamHandle: TExternalStreamHandle | null;
+	externalStreams: TExternalStreamHandle[];
+	routerCloseHandler: ((...args: unknown[]) => void) | null;
+	producerCloseHandler: ((...args: unknown[]) => void) | null;
+	currentTrack: QueueItem | null;
+	streamActive: boolean;
+	streamStarting: boolean;
+	paused: boolean;
+	pausedAtEpochMs: number | null;
+	cleaning: boolean;
+	skipWaiters: number;
+	playbackStartedAtEpochMs: number | null;
+	queue: QueueItem[];
+	endAction: "none" | "next" | "stop";
+	fastFails: number;
+	playbackError: UserText | null;
+	ffmpegEpoch: number;
+	preparedAudio: PreparedAudio | null;
+	audioSsrc: number | null;
+	rtpHost: string | null;
+	audioLocalPort: number | null;
 };
 
 type PreparedAudio = {
-  url: string;
-  decryptionKey: string | null;
-  codec: string | null;
-  remove: (() => Promise<void>) | null;
-  body: AudioBody | null;
-  streamInput: AudioStreamInput | null;
-  fetchImpl: ProxyFetch | null;
-  reopen: ResolvedAudio["reopen"];
+	url: string;
+	decryptionKey: string | null;
+	codec: string | null;
+	remove: (() => Promise<void>) | null;
+	body: AudioBody | null;
+	streamInput: AudioStreamInput | null;
+	fetchImpl: ProxyFetch | null;
+	reopen: ResolvedAudio["reopen"];
 };
 
 const channelStreams = new Map<number, ChannelStreamState>();
 
-const createInitialState = (): ChannelStreamState => ({
-  ffmpegProcess: null,
-  audioProducer: null,
-  audioTransport: null,
-  router: null,
-  streamHandle: null,
-  externalStreams: [],
-  routerCloseHandler: null,
-  producerCloseHandler: null,
-  currentTrack: null,
-  streamActive: false,
-  streamStarting: false,
-  paused: false,
-  pausedAtEpochMs: null,
-  cleaning: false,
-  skipWaiters: 0,
-  playbackStartedAtEpochMs: null,
-  queue: [],
-  endAction: "none",
-  fastFails: 0,
-  playbackError: null,
-  ffmpegEpoch: 0,
-  preparedAudio: null,
-  audioSsrc: null,
-  rtpHost: null,
-  audioLocalPort: null,
-});
+const createInitialState = (): ChannelStreamState =>
+	({
+		ffmpegProcess: null,
+		audioProducer: null,
+		audioTransport: null,
+		router: null,
+		streamHandle: null,
+		externalStreams: [],
+		routerCloseHandler: null,
+		producerCloseHandler: null,
+		currentTrack: null,
+		streamActive: false,
+		streamStarting: false,
+		paused: false,
+		pausedAtEpochMs: null,
+		cleaning: false,
+		skipWaiters: 0,
+		playbackStartedAtEpochMs: null,
+		queue: [],
+		endAction: "none",
+		fastFails: 0,
+		playbackError: null,
+		ffmpegEpoch: 0,
+		preparedAudio: null,
+		audioSsrc: null,
+		rtpHost: null,
+		audioLocalPort: null
+	});
 
 const getState = (channelId: number): ChannelStreamState => {
-  let state = channelStreams.get(channelId);
+	let state = channelStreams.get(channelId);
 
-  if (!state) {
-    state = createInitialState();
-    channelStreams.set(channelId, state);
-  }
+	if (!state) {
+		state = createInitialState();
+		channelStreams.set(channelId, state);
+	}
 
-  return state;
+	return state;
 };
 
 const getExistingState = (channelId: number): ChannelStreamState | undefined =>
-  channelStreams.get(channelId);
+	channelStreams.get(channelId);
 
 const enqueueTrack = (
-  channelId: number,
-  track: PlayableTrack,
-  invokerUserId: number,
+	channelId: number,
+	track: PlayableTrack,
+	invokerUserId: number
 ): number => {
-  const state = getState(channelId);
+	const state = getState(channelId);
 
-  state.queue.push({ ...track, invokerUserId });
+	state.queue.push({ ...track, invokerUserId });
 
-  return state.queue.length;
+	return state.queue.length;
 };
 
 const takeNextFromQueue = (channelId: number): QueueItem | null => {
-  const state = getState(channelId);
+	const state = getState(channelId);
 
-  return state.queue.shift() ?? null;
+	return state.queue.shift() ?? null;
 };
 
 const removeQueueItem = (
-  channelId: number,
-  position: number,
+	channelId: number,
+	position: number
 ): QueueItem | null => {
-  const state = getState(channelId);
-  const queueIndex = position - 1;
+	const state = getState(channelId);
+	const queueIndex = position - 1;
 
-  if (
-    !Number.isInteger(position) ||
-    queueIndex < 0 ||
-    queueIndex >= state.queue.length
-  ) {
-    return null;
-  }
+	if (
+		!Number.isInteger(position)
+		|| queueIndex < 0
+		|| queueIndex >= state.queue.length
+	)
+		return null;
 
-  const [removedItem] = state.queue.splice(queueIndex, 1);
+	const [removedItem] = state.queue.splice(queueIndex, 1);
 
-  return removedItem ?? null;
+	return removedItem ?? null;
 };
 
 const takeExternalStreams = (
-  state: ChannelStreamState,
+	state: ChannelStreamState
 ): TExternalStreamHandle[] => {
-  const handles = state.externalStreams.splice(0, state.externalStreams.length);
+	const handles = state.externalStreams.splice(0, state.externalStreams.length);
 
-  if (state.streamHandle && !handles.includes(state.streamHandle)) {
-    handles.push(state.streamHandle);
-  }
+	if (state.streamHandle && !handles.includes(state.streamHandle))
+		handles.push(state.streamHandle);
 
-  state.streamHandle = null;
+	state.streamHandle = null;
 
-  return handles;
+	return handles;
 };
 
 const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
-  state.queue.map((item, index) => ({
-    position: index + 1,
-    label: item.label,
-    provider: item.sourceId,
-    invokerUserId: item.invokerUserId,
-  }));
+	state.queue.map((item, index) =>
+		({
+			position: index + 1,
+			label: item.label,
+			provider: item.sourceId,
+			invokerUserId: item.invokerUserId
+		}));
 
-const emptyPlayerStateSnapshot = (): PlayerStateSnapshot => ({
-    currentSong: null,
-    currentProvider: null,
-    currentLabelKey: null,
-  currentPreview: false,
-  currentInvokerUserId: null,
-  currentThumbnailUrl: null,
-  streamActive: false,
-  streamStarting: false,
-  paused: false,
-  pausedAtEpochMs: null,
-  playbackStartedAtEpochMs: null,
-  currentTrackDurationSeconds: null,
-  currentSeekable: false,
-  queue: [],
-  playbackError: null,
-});
+const emptyPlayerStateSnapshot = (): PlayerStateSnapshot =>
+	({
+		currentSong: null,
+		currentProvider: null,
+		currentLabelKey: null,
+		currentPreview: false,
+		currentInvokerUserId: null,
+		currentThumbnailUrl: null,
+		streamActive: false,
+		streamStarting: false,
+		paused: false,
+		pausedAtEpochMs: null,
+		playbackStartedAtEpochMs: null,
+		currentTrackDurationSeconds: null,
+		currentSeekable: false,
+		queue: [],
+		playbackError: null
+	});
 
 const getPlayerStateSnapshot = (
-  channelId?: number | null,
+	channelId?: number | null
 ): PlayerStateSnapshot => {
-  const state = channelId ? getExistingState(channelId) : undefined;
+	const state = channelId ? getExistingState(channelId) : undefined;
 
-  if (!state) return emptyPlayerStateSnapshot();
+	if (!state)
+		return emptyPlayerStateSnapshot();
 
-  return {
-    currentSong: state.currentTrack?.label ?? null,
-    currentProvider: state.currentTrack?.sourceId ?? null,
-    currentLabelKey: state.currentTrack?.labelKey ?? null,
-    currentPreview: state.currentTrack?.preview === true,
-    currentInvokerUserId: state.currentTrack?.invokerUserId ?? null,
-    currentThumbnailUrl: state.currentTrack
-      ? artworkUrlForTrack(getConfig(), state.currentTrack.sourceId, state.currentTrack.coverUrl)
-      : null,
-    streamActive: state.streamActive,
-    streamStarting: state.streamStarting,
-    paused: state.paused,
-    pausedAtEpochMs: state.pausedAtEpochMs,
-    playbackStartedAtEpochMs: state.playbackStartedAtEpochMs,
-    currentTrackDurationSeconds: state.currentTrack?.durationSeconds ?? null,
-    currentSeekable: !!state.preparedAudio && (!state.preparedAudio.body || !!state.preparedAudio.reopen),
-    queue: buildQueueEntries(state),
-    playbackError: state.streamActive ? null : state.playbackError,
-  };
+	return {
+		currentSong: state.currentTrack?.label ?? null,
+		currentProvider: state.currentTrack?.sourceId ?? null,
+		currentLabelKey: state.currentTrack?.labelKey ?? null,
+		currentPreview: state.currentTrack?.preview === true,
+		currentInvokerUserId: state.currentTrack?.invokerUserId ?? null,
+		currentThumbnailUrl: state.currentTrack
+			? artworkUrlForTrack(getConfig(), state.currentTrack.sourceId, state.currentTrack.coverUrl)
+			: null,
+		streamActive: state.streamActive,
+		streamStarting: state.streamStarting,
+		paused: state.paused,
+		pausedAtEpochMs: state.pausedAtEpochMs,
+		playbackStartedAtEpochMs: state.playbackStartedAtEpochMs,
+		currentTrackDurationSeconds: state.currentTrack?.durationSeconds ?? null,
+		currentSeekable: !!state.preparedAudio && (!state.preparedAudio.body || !!state.preparedAudio.reopen),
+		queue: buildQueueEntries(state),
+		playbackError: state.streamActive ? null : state.playbackError
+	};
 };
 
-const getChannelIds = (): number[] => Array.from(channelStreams.keys());
+const getChannelIds = (): number[] =>
+	Array.from(channelStreams.keys());
 
 const clearAllChannelStates = (): void => {
-  channelStreams.clear();
+	channelStreams.clear();
 };
 
 export {
-  clearAllChannelStates,
-  emptyPlayerStateSnapshot,
-  enqueueTrack,
-  getChannelIds,
-  getExistingState,
-  getPlayerStateSnapshot,
-  getState,
-  removeQueueItem,
-  takeExternalStreams,
-  takeNextFromQueue,
+	clearAllChannelStates,
+	emptyPlayerStateSnapshot,
+	enqueueTrack,
+	getChannelIds,
+	getExistingState,
+	getPlayerStateSnapshot,
+	getState,
+	removeQueueItem,
+	takeExternalStreams,
+	takeNextFromQueue
 };
 export type { ChannelStreamState, PreparedAudio, QueueItem };

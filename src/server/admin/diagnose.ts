@@ -1,12 +1,12 @@
 import { UnauthorizedError } from "ya-music-api-ts-lib";
 import { text, userError, userKey, type MessageParams, type UserText } from "../../i18n/text";
 import {
-  plansFor,
-  resolveMetadataProxy,
-  type EffectiveProxy,
-  type MusicProviderId,
-  type StoredConfig,
-  type StreamingPlan,
+	plansFor,
+	resolveMetadataProxy,
+	type EffectiveProxy,
+	type MusicProviderId,
+	type StoredConfig,
+	type StreamingPlan
 } from "../config/model";
 import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxiedFetch } from "../net/fetch";
@@ -23,498 +23,537 @@ const STREAM_SAMPLE_MS = 3_000;
 const EXIT_IP_URL = "https://api.ipify.org";
 
 type Found = {
-  count: number;
-  title: string;
-  mediaUrl: string | null;
-  trackId: string | null;
+	count: number;
+	title: string;
+	mediaUrl: string | null;
+	trackId: string | null;
 };
 
 type StepOutcome = {
-  ok: boolean;
-  lines: UserText[];
+	ok: boolean;
+	lines: UserText[];
 };
 
 type DiagnosticStepId = "disabled" | "connection" | "auth" | "api" | "match" | "stream";
 
 type DiagnosticCursor = {
-  mediaUrl: string | null;
-  trackId: string | null;
+	mediaUrl: string | null;
+	trackId: string | null;
 };
 
 type DiagnosticStep = {
-  ok: boolean;
-  title: UserText;
-  lines: UserText[];
+	ok: boolean;
+	title: UserText;
+	lines: UserText[];
 };
 
 type DiagnosticReport = {
-  ok: boolean;
-  steps: DiagnosticStep[];
+	ok: boolean;
+	steps: DiagnosticStep[];
 };
 
 type DiagnosticDeps = {
-  connection: (config: StoredConfig, provider: MusicProviderId) => Promise<StepOutcome>;
-  youtubeSearch: (config: StoredConfig) => Promise<Found>;
-  spotifyAuth: (config: StoredConfig) => Promise<void>;
-  spotifySearch: (config: StoredConfig) => Promise<Found>;
-  soundcloudSearch: (config: StoredConfig) => Promise<Found>;
-  yandexAuth: (config: StoredConfig) => Promise<void>;
-  yandexSearch: (config: StoredConfig) => Promise<Found>;
-  stream: (config: StoredConfig, provider: MusicProviderId, found: Found) => Promise<StepOutcome>;
+	connection: (config: StoredConfig, provider: MusicProviderId) => Promise<StepOutcome>;
+	youtubeSearch: (config: StoredConfig) => Promise<Found>;
+	spotifyAuth: (config: StoredConfig) => Promise<void>;
+	spotifySearch: (config: StoredConfig) => Promise<Found>;
+	soundcloudSearch: (config: StoredConfig) => Promise<Found>;
+	yandexAuth: (config: StoredConfig) => Promise<void>;
+	yandexSearch: (config: StoredConfig) => Promise<Found>;
+	stream: (config: StoredConfig, provider: MusicProviderId, found: Found) => Promise<StepOutcome>;
 };
 
 const statusOf = (error: unknown): number | null => {
-  if (!error || typeof error !== "object" || !("status" in error)) return null;
+	if (!error || typeof error !== "object" || !("status" in error))
+		return null;
 
-  return typeof error.status === "number" ? error.status : null;
+	return typeof error.status === "number" ? error.status : null;
 };
 
 const paramsOf = (error: unknown): MessageParams | undefined =>
-  error && typeof error === "object" && "userParams" in error
-    ? (error as { userParams?: MessageParams }).userParams
-    : undefined;
+	error && typeof error === "object" && "userParams" in error
+		? (error as { userParams?: MessageParams }).userParams
+		: undefined;
 
 const VAGUE_KEYS = new Set(["diag.failed", "spotify.failed", "upstream.failed", "youtube.failed"]);
 
 const detailLine = (error: unknown): UserText | null => {
-  const detail = technicalDetail(error);
+	const detail = technicalDetail(error);
 
-  return detail ? text("diag.detail", { detail }) : null;
+	return detail ? text("diag.detail", { detail }) : null;
 };
 
 const failureLines = (error: unknown, provider: MusicProviderId): UserText[] => {
-  const key = userKey(error);
-  const detail = detailLine(error);
-  const params = paramsOf(error);
+	const key = userKey(error);
+	const detail = detailLine(error);
+	const params = paramsOf(error);
 
-  if (key === "stream.allFailed") {
-    const reasons = String(params?.reasons ?? "")
-      .split(",")
-      .map((reason) => reason.trim())
-      .filter(Boolean);
-    const lines = reasons.length > 0 ? reasons.map((reason) => text(reason)) : [text("diag.failed")];
+	if (key === "stream.allFailed") {
+		const reasons = String(params?.reasons ?? "")
+			.split(",")
+			.map((reason) =>
+				reason.trim())
+			.filter(Boolean);
 
-    if (detail) lines.push(detail);
+		const lines = reasons.length > 0
+			? reasons.map((reason) =>
+				text(reason))
+			: [text("diag.failed")];
 
-    return lines;
-  }
+		if (detail)
+			lines.push(detail);
 
-  if (key && !VAGUE_KEYS.has(key)) {
-    return detail ? [text(key, params), detail] : [text(key, params)];
-  }
+		return lines;
+	}
 
-  if (error instanceof UnauthorizedError) {
-    return detail ? [text("auth.rejected"), detail] : [text("auth.rejected")];
-  }
+	if (key && !VAGUE_KEYS.has(key))
+		return detail ? [text(key, params), detail] : [text(key, params)];
 
-  const status = statusOf(error);
+	if (error instanceof UnauthorizedError)
+		return detail ? [text("auth.rejected"), detail] : [text("auth.rejected")];
 
-  if (provider === "spotify" && (status === 401 || status === 403)) {
-    return detail ? [text("spotify.forbidden"), detail] : [text("spotify.forbidden")];
-  }
+	const status = statusOf(error);
 
-  if (provider === "spotify" && status === 404) {
-    return detail ? [text("spotify.missing"), detail] : [text("spotify.missing")];
-  }
+	if (provider === "spotify" && (status === 401 || status === 403))
+		return detail ? [text("spotify.forbidden"), detail] : [text("spotify.forbidden")];
 
-  if (status) return detail ? [text("diag.http", { status }), detail] : [text("diag.http", { status })];
-  if (detail) return [detail];
-  if (key) return [text(key, params)];
+	if (provider === "spotify" && status === 404)
+		return detail ? [text("spotify.missing"), detail] : [text("spotify.missing")];
 
-  return [text("diag.failed")];
+	if (status)
+		return detail ? [text("diag.http", { status }), detail] : [text("diag.http", { status })];
+
+	if (detail)
+		return [detail];
+
+	if (key)
+		return [text(key, params)];
+
+	return [text("diag.failed")];
 };
 
 const routeLine = (proxy: EffectiveProxy): UserText =>
-  proxy.kind === "direct" ? text("diag.viaDirect") : text("diag.viaProxy", { name: proxy.name });
+	proxy.kind === "direct" ? text("diag.viaDirect") : text("diag.viaProxy", { name: proxy.name });
 
 const entryLine = (plan: StreamingPlan): UserText => {
-  const proxy = plan.proxy.kind === "proxy" ? plan.proxy.name : null;
+	const proxy = plan.proxy.kind === "proxy" ? plan.proxy.name : null;
 
-  if (plan.mode === "volna") {
-    const name = plan.streamer?.name || "Volna";
-    return proxy ? text("diag.entryVolnaProxy", { name, proxy }) : text("diag.entryVolnaDirect", { name });
-  }
+	if (plan.mode === "volna") {
+		const name = plan.streamer?.name || "Volna";
 
-  if (plan.mode === "ydls") {
-    const name = plan.streamer?.name || "YDLS";
+		return proxy ? text("diag.entryVolnaProxy", { name, proxy }) : text("diag.entryVolnaDirect", { name });
+	}
 
-    return proxy
-      ? text("diag.entryYdlsProxy", { name, proxy })
-      : text("diag.entryYdlsDirect", { name });
-  }
+	if (plan.mode === "ydls") {
+		const name = plan.streamer?.name || "YDLS";
 
-  if (plan.mode === "raw-link") {
-    return proxy
-      ? text("diag.entryRawProxy", { proxy })
-      : text("diag.entryRawDirect");
-  }
+		return proxy
+			? text("diag.entryYdlsProxy", { name, proxy })
+			: text("diag.entryYdlsDirect", { name });
+	}
 
-  return proxy ? text("diag.entryYtdlpProxy", { proxy }) : text("diag.entryYtdlpDirect");
+	if (plan.mode === "raw-link")
+		return proxy
+			? text("diag.entryRawProxy", { proxy })
+			: text("diag.entryRawDirect");
+
+	return proxy ? text("diag.entryYtdlpProxy", { proxy }) : text("diag.entryYtdlpDirect");
 };
 
 const describeFound = (proxy: EffectiveProxy, found: Found): StepOutcome => {
-  const lines = [routeLine(proxy)];
+	const lines = [routeLine(proxy)];
 
-  if (found.count <= 0) {
-    lines.push(text("diag.apiEmpty"));
+	if (found.count <= 0) {
+		lines.push(text("diag.apiEmpty"));
 
-    return { ok: false, lines };
-  }
+		return { ok: false, lines };
+	}
 
-  lines.push(text("diag.apiOk", { count: found.count, title: found.title || "—" }));
+	lines.push(text("diag.apiOk", { count: found.count, title: found.title || "—" }));
 
-  return { ok: true, lines };
+	return { ok: true, lines };
 };
 
 const readFor = async (stream: ReadableStream<Uint8Array>, ms: number): Promise<number> => {
-  const reader = stream.getReader();
-  const deadline = Date.now() + ms;
-  let bytes = 0;
+	const reader = stream.getReader();
+	const deadline = Date.now() + ms;
+	let bytes = 0;
 
-  try {
-    while (Date.now() < deadline) {
-      const remaining = Math.max(1, deadline - Date.now());
-      const result = await new Promise<
-        | { kind: "timeout" }
-        | { kind: "chunk"; chunk: Awaited<ReturnType<typeof reader.read>> }
-        | { kind: "error"; error: unknown }
-      >((resolve) => {
-        const timer = setTimeout(() => resolve({ kind: "timeout" }), remaining);
+	try {
+		while (Date.now() < deadline) {
+			const remaining = Math.max(1, deadline - Date.now());
 
-        reader.read().then(
-          (chunk) => {
-            clearTimeout(timer);
-            resolve({ kind: "chunk", chunk });
-          },
-          (error: unknown) => {
-            clearTimeout(timer);
-            resolve({ kind: "error", error });
-          },
-        );
-      });
+			const result = await new Promise<
+				| { kind: "timeout" }
+				| { kind: "chunk"; chunk: Awaited<ReturnType<typeof reader.read>> }
+				| { kind: "error"; error: unknown }
+			>((resolve) => {
+				const timer = setTimeout(() =>
+					resolve({ kind: "timeout" }), remaining);
 
-      if (result.kind === "timeout") break;
-      if (result.kind === "error") throw result.error;
-      if (result.chunk.done) break;
+				reader.read().then(
+					(chunk) => {
+						clearTimeout(timer);
+						resolve({ kind: "chunk", chunk });
+					},
+					(error: unknown) => {
+						clearTimeout(timer);
+						resolve({ kind: "error", error });
+					}
+				);
+			});
 
-      bytes += result.chunk.value.byteLength;
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
+			if (result.kind === "timeout")
+				break;
 
-  return bytes;
+			if (result.kind === "error")
+				throw result.error;
+
+			if (result.chunk.done)
+				break;
+
+			bytes += result.chunk.value.byteLength;
+		}
+	} finally {
+		await reader.cancel().catch(() =>
+			undefined);
+	}
+
+	return bytes;
 };
 
 const requireSpotifyCredentials = (config: StoredConfig): void => {
-  const provider = config.providers.spotify;
+	const provider = config.providers.spotify;
 
-  if (!provider.clientId.trim() || !provider.clientSecret.trim()) throw userError("spotify.credentials");
+	if (!provider.clientId.trim() || !provider.clientSecret.trim())
+		throw userError("spotify.credentials");
 };
 
-const liveDeps = (): DiagnosticDeps => ({
-  connection: async (config, provider) => {
-    const proxy = resolveMetadataProxy(config, provider);
-    const route = routeLine(proxy);
+const liveDeps = (): DiagnosticDeps =>
+	({
+		connection: async (config, provider) => {
+			const proxy = resolveMetadataProxy(config, provider);
+			const route = routeLine(proxy);
 
-    if (proxy.kind === "proxy" && proxy.protocol !== "http" && proxy.protocol !== "https") {
-      return { ok: false, lines: [route, text("admin.proxyTransport")] };
-    }
+			if (proxy.kind === "proxy" && proxy.protocol !== "http" && proxy.protocol !== "https")
+				return { ok: false, lines: [route, text("admin.proxyTransport")] };
 
-    try {
-      const response = await proxiedFetch(proxy, EXIT_IP_URL, { signal: AbortSignal.timeout(8_000) });
-      const body = (await response.text()).slice(0, 200);
-      const ip = parseExitIp(body.slice(0, 64));
+			try {
+				const response = await proxiedFetch(proxy, EXIT_IP_URL, { signal: AbortSignal.timeout(8_000) });
+				const body = (await response.text()).slice(0, 200);
+				const ip = parseExitIp(body.slice(0, 64));
 
-      if (!response.ok || !ip) {
-        const statusText = response.statusText.trim();
-        const detail = [!response.ok ? `HTTP ${response.status}${statusText ? ` ${statusText}` : ""}` : "exit ip", body]
-          .filter(Boolean)
-          .join(" ");
+				if (!response.ok || !ip) {
+					const statusText = response.statusText.trim();
 
-        return { ok: false, lines: [route, text("diag.detail", { detail: detail.slice(0, 400) })] };
-      }
+					const detail = [!response.ok ? `HTTP ${response.status}${statusText ? ` ${statusText}` : ""}` : "exit ip", body]
+						.filter(Boolean)
+						.join(" ");
 
-      return { ok: true, lines: [route, text("admin.testExitIp", { ip })] };
-    } catch (error) {
-      const detail = technicalDetail(error);
+					return { ok: false, lines: [route, text("diag.detail", { detail: detail.slice(0, 400) })] };
+				}
 
-      return {
-        ok: false,
-        lines: [route, detail ? text("diag.detail", { detail }) : text("diag.unreachable")],
-      };
-    }
-  },
-  youtubeSearch: async (config) => {
-    const songs = await searchSongItems(config, SAMPLE_QUERY);
-    const first = songs[0];
+				return { ok: true, lines: [route, text("admin.testExitIp", { ip })] };
+			} catch (error) {
+				const detail = technicalDetail(error);
 
-    return {
-      count: songs.length,
-      title: first?.recording.title ?? "",
-      mediaUrl: first ? `https://www.youtube.com/watch?v=${first.id}` : null,
-      trackId: first?.id ?? null,
-    };
-  },
-  spotifyAuth: async (config) => {
-    requireSpotifyCredentials(config);
+				return {
+					ok: false,
+					lines: [route, detail ? text("diag.detail", { detail }) : text("diag.unreachable")]
+				};
+			}
+		},
+		youtubeSearch: async (config) => {
+			const songs = await searchSongItems(config, SAMPLE_QUERY);
+			const [first] = songs;
 
-    const authenticated = await spotifyClient(config).authenticate();
+			return {
+				count: songs.length,
+				title: first?.recording.title ?? "",
+				mediaUrl: first ? `https://www.youtube.com/watch?v=${first.id}` : null,
+				trackId: first?.id ?? null
+			};
+		},
+		spotifyAuth: async (config) => {
+			requireSpotifyCredentials(config);
 
-    if (!authenticated.authenticated) throw userError("spotify.forbidden");
-  },
-  spotifySearch: async (config) => {
-    requireSpotifyCredentials(config);
+			const authenticated = await spotifyClient(config).authenticate();
 
-    const found = await spotifyClient(config).search(SAMPLE_QUERY, ["track"], undefined, 5);
-    const items = found.tracks.items.filter((item) => item.id);
-    const first = items[0];
+			if (!authenticated.authenticated)
+				throw userError("spotify.forbidden");
+		},
+		spotifySearch: async (config) => {
+			requireSpotifyCredentials(config);
 
-    return {
-      count: items.length,
-      title: first?.name ?? "",
-      mediaUrl: null,
-      trackId: first?.id ?? null,
-    };
-  },
-  soundcloudSearch: async (config) => {
-    const found = await soundcloudSource.resolve(SAMPLE_QUERY, { config, bitrate: config.bitrate });
-    const first = found.tracks[0];
+			const found = await spotifyClient(config).search(SAMPLE_QUERY, ["track"], undefined, 5);
 
-    return {
-      count: found.tracks.length,
-      title: first?.label ?? "",
-      mediaUrl: first?.canonicalUrl ?? null,
-      trackId: first?.trackId ?? null,
-    };
-  },
-  yandexAuth: async (config) => {
-    const token = config.providers.yandex.token.trim();
+			const items = found.tracks.items.filter((item) =>
+				item.id);
 
-    if (!token) throw userError("auth.missing");
+			const [first] = items;
 
-    await createClient(token, createFetch(resolveMetadataProxy(config, "yandex"))).account.status();
-  },
-  yandexSearch: async (config) => {
-    const token = config.providers.yandex.token.trim();
+			return {
+				count: items.length,
+				title: first?.name ?? "",
+				mediaUrl: null,
+				trackId: first?.id ?? null
+			};
+		},
+		soundcloudSearch: async (config) => {
+			const found = await soundcloudSource.resolve(SAMPLE_QUERY, { config, bitrate: config.bitrate });
+			const [first] = found.tracks;
 
-    if (!token) throw userError("auth.missing");
+			return {
+				count: found.tracks.length,
+				title: first?.label ?? "",
+				mediaUrl: first?.canonicalUrl ?? null,
+				trackId: first?.trackId ?? null
+			};
+		},
+		yandexAuth: async (config) => {
+			const token = config.providers.yandex.token.trim();
 
-    const fetchImpl = createFetch(resolveMetadataProxy(config, "yandex"));
-    const track = await searchTrack(createClient(token, fetchImpl), SAMPLE_QUERY);
+			if (!token)
+				throw userError("auth.missing");
 
-    return { count: 1, title: track.label, mediaUrl: null, trackId: track.trackId };
-  },
-  stream: async (config, provider, found) => {
-    if (!found.mediaUrl && !found.trackId) throw userError("diag.skippedNoMedia");
+			await createClient(token, createFetch(resolveMetadataProxy(config, "yandex"))).account.status();
+		},
+		yandexSearch: async (config) => {
+			const token = config.providers.yandex.token.trim();
 
-    const playable: PlayableTrack = blankTrack({
-      sourceId: provider,
-      trackId: found.trackId ?? "diagnostic",
-      label: found.title,
-      coverUrl: null,
-      durationSeconds: null,
-      source: "search",
-      canonicalUrl: found.mediaUrl,
-    });
-    const audio = await openTrackAudio(
-      playable,
-      { config, bitrate: config.bitrate },
-      AbortSignal.timeout(20_000),
-    );
+			if (!token)
+				throw userError("auth.missing");
 
-    try {
-      if (!audio.body && audio.streamInput) return { ok: true, lines: [text("diag.streamStopped")] };
+			const fetchImpl = createFetch(resolveMetadataProxy(config, "yandex"));
+			const track = await searchTrack(createClient(token, fetchImpl), SAMPLE_QUERY);
 
-      const bytes = audio.body ? await readFor(audio.body.stream, STREAM_SAMPLE_MS) : 0;
+			return { count: 1, title: track.label, mediaUrl: null, trackId: track.trackId };
+		},
+		stream: async (config, provider, found) => {
+			if (!found.mediaUrl && !found.trackId)
+				throw userError("diag.skippedNoMedia");
 
-      if (bytes <= 0) throw userError("diag.streamEmpty");
+			const playable: PlayableTrack = blankTrack({
+				sourceId: provider,
+				trackId: found.trackId ?? "diagnostic",
+				label: found.title,
+				coverUrl: null,
+				durationSeconds: null,
+				source: "search",
+				canonicalUrl: found.mediaUrl
+			});
 
-      return { ok: true, lines: [text("diag.streamStopped")] };
-    } finally {
-      audio.body?.cancel();
-      await audio.remove?.().catch(() => undefined);
-    }
-  },
-});
+			const audio = await openTrackAudio(
+				playable,
+				{ config, bitrate: config.bitrate },
+				AbortSignal.timeout(20_000)
+			);
+
+			try {
+				if (!audio.body && audio.streamInput)
+					return { ok: true, lines: [text("diag.streamStopped")] };
+
+				const bytes = audio.body ? await readFor(audio.body.stream, STREAM_SAMPLE_MS) : 0;
+
+				if (bytes <= 0)
+					throw userError("diag.streamEmpty");
+
+				return { ok: true, lines: [text("diag.streamStopped")] };
+			} finally {
+				audio.body?.cancel();
+				await audio.remove?.().catch(() =>
+					undefined);
+			}
+		}
+	});
 
 const STEP_TITLE: Record<DiagnosticStepId, string> = {
-  disabled: "diag.step.disabled",
-  connection: "diag.step.connection",
-  auth: "diag.step.auth",
-  api: "diag.step.api",
-  match: "diag.step.match",
-  stream: "diag.step.stream",
+	disabled: "diag.step.disabled",
+	connection: "diag.step.connection",
+	auth: "diag.step.auth",
+	api: "diag.step.api",
+	match: "diag.step.match",
+	stream: "diag.step.stream"
 };
 
 const diagnosticSteps = (provider: MusicProviderId, enabled: boolean): DiagnosticStepId[] => {
-  const steps: DiagnosticStepId[] = [];
+	const steps: DiagnosticStepId[] = [];
 
-  if (!enabled) steps.push("disabled");
+	if (!enabled)
+		steps.push("disabled");
 
-  steps.push("connection");
+	steps.push("connection");
 
-  if (provider === "spotify" || provider === "yandex") steps.push("auth");
+	if (provider === "spotify" || provider === "yandex")
+		steps.push("auth");
 
-  steps.push("api");
+	steps.push("api");
 
-  if (provider === "spotify") steps.push("match");
+	if (provider === "spotify")
+		steps.push("match");
 
-  steps.push("stream");
+	steps.push("stream");
 
-  return steps;
+	return steps;
 };
 
-const failedStep = (step: DiagnosticStepId, error: unknown, provider: MusicProviderId): DiagnosticStep => ({
-  ok: false,
-  title: text(STEP_TITLE[step]),
-  lines: failureLines(error, provider),
-});
+const failedStep = (step: DiagnosticStepId, error: unknown, provider: MusicProviderId): DiagnosticStep =>
+	({
+		ok: false,
+		title: text(STEP_TITLE[step]),
+		lines: failureLines(error, provider)
+	});
 
 const streamStep = async (
-  config: StoredConfig,
-  provider: MusicProviderId,
-  playable: Found,
-  deps: DiagnosticDeps,
+	config: StoredConfig,
+	provider: MusicProviderId,
+	playable: Found,
+	deps: DiagnosticDeps
 ): Promise<DiagnosticStep> => {
-  if (!playable.mediaUrl && !playable.trackId) {
-    return { ok: false, title: text("diag.step.stream"), lines: [text("diag.skippedNoMedia")] };
-  }
+	if (!playable.mediaUrl && !playable.trackId)
+		return { ok: false, title: text("diag.step.stream"), lines: [text("diag.skippedNoMedia")] };
 
-  const plans = plansFor(config, provider, playable.mediaUrl ?? "");
-  const described = plans.map(entryLine);
+	const plans = plansFor(config, provider, playable.mediaUrl ?? "");
+	const described = plans.map(entryLine);
 
-  if (plans.length === 0) {
-    return { ok: false, title: text("diag.step.stream"), lines: [text("stream.none")] };
-  }
+	if (plans.length === 0)
+		return { ok: false, title: text("diag.step.stream"), lines: [text("stream.none")] };
 
-  try {
-    const outcome = await deps.stream(config, provider, playable);
+	try {
+		const outcome = await deps.stream(config, provider, playable);
 
-    return { ok: outcome.ok, title: text("diag.step.stream"), lines: [...described, ...outcome.lines] };
-  } catch (error) {
-    return {
-      ok: false,
-      title: text("diag.step.stream"),
-      lines: [...described, ...failureLines(error, provider)],
-    };
-  }
+		return { ok: outcome.ok, title: text("diag.step.stream"), lines: [...described, ...outcome.lines] };
+	} catch (error) {
+		return {
+			ok: false,
+			title: text("diag.step.stream"),
+			lines: [...described, ...failureLines(error, provider)]
+		};
+	}
 };
 
 const runDiagnosticStep = async (
-  config: StoredConfig,
-  provider: MusicProviderId,
-  step: DiagnosticStepId,
-  cursor: DiagnosticCursor,
-  deps: DiagnosticDeps = liveDeps(),
+	config: StoredConfig,
+	provider: MusicProviderId,
+	step: DiagnosticStepId,
+	cursor: DiagnosticCursor,
+	deps: DiagnosticDeps = liveDeps()
 ): Promise<{ step: DiagnosticStep; mediaUrl: string | null; trackId: string | null }> => {
-  const finish = (diagnosticStep: DiagnosticStep, found?: Found | null) => ({
-    step: diagnosticStep,
-    mediaUrl: found?.mediaUrl ?? null,
-    trackId: found?.trackId ?? null,
-  });
+	const finish = (diagnosticStep: DiagnosticStep, found?: Found | null) =>
+		({
+			step: diagnosticStep,
+			mediaUrl: found?.mediaUrl ?? null,
+			trackId: found?.trackId ?? null
+		});
 
-  if (!diagnosticSteps(provider, config.providers[provider].enabled).includes(step)) {
-    return finish(failedStep(step, userError("diag.failed"), provider));
-  }
+	if (!diagnosticSteps(provider, config.providers[provider].enabled).includes(step))
+		return finish(failedStep(step, userError("diag.failed"), provider));
 
-  if (step === "disabled") {
-    return finish({ ok: false, title: text("diag.step.disabled"), lines: [text("diag.disabled")] });
-  }
+	if (step === "disabled")
+		return finish({ ok: false, title: text("diag.step.disabled"), lines: [text("diag.disabled")] });
 
-  if (step === "connection") {
-    try {
-      const connection = await deps.connection(config, provider);
+	if (step === "connection")
+		try {
+			const connection = await deps.connection(config, provider);
 
-      return finish({ ok: connection.ok, title: text("diag.step.connection"), lines: connection.lines });
-    } catch (error) {
-      return finish(failedStep(step, error, provider));
-    }
-  }
+			return finish({ ok: connection.ok, title: text("diag.step.connection"), lines: connection.lines });
+		} catch (error) {
+			return finish(failedStep(step, error, provider));
+		}
 
-  if (step === "auth") {
-    try {
-      if (provider === "spotify") await deps.spotifyAuth(config);
-      else if (provider === "yandex") await deps.yandexAuth(config);
+	if (step === "auth")
+		try {
+			if (provider === "spotify")
+				await deps.spotifyAuth(config);
+			else if (provider === "yandex")
+				await deps.yandexAuth(config);
 
-      return finish({
-        ok: true,
-        title: text("diag.step.auth"),
-        lines: [
-          routeLine(resolveMetadataProxy(config, provider)),
-          text(provider === "spotify" ? "diag.spotifyAuth" : "diag.yandexAuth"),
-        ],
-      });
-    } catch (error) {
-      return finish(failedStep(step, error, provider));
-    }
-  }
+			return finish({
+				ok: true,
+				title: text("diag.step.auth"),
+				lines: [
+					routeLine(resolveMetadataProxy(config, provider)),
+					text(provider === "spotify" ? "diag.spotifyAuth" : "diag.yandexAuth")
+				]
+			});
+		} catch (error) {
+			return finish(failedStep(step, error, provider));
+		}
 
-  if (step === "api" || step === "match") {
-    const routeProvider: MusicProviderId = step === "match" ? "youtube" : provider;
-    const keepSpotifyTrack = step === "match" && !!cursor.trackId &&
-      config.providers.spotify.streaming?.some((entry) => entry.mode === "volna");
+	if (step === "api" || step === "match") {
+		const routeProvider: MusicProviderId = step === "match" ? "youtube" : provider;
 
-    try {
-      const found =
-        step === "match" || provider === "youtube"
-          ? await deps.youtubeSearch(config)
-          : provider === "spotify"
-            ? await deps.spotifySearch(config)
-            : provider === "soundcloud"
-              ? await deps.soundcloudSearch(config)
-              : await deps.yandexSearch(config);
-      const outcome = describeFound(resolveMetadataProxy(config, routeProvider), found);
+		const keepSpotifyTrack = step === "match" && !!cursor.trackId
+			&& config.providers.spotify.streaming?.some((entry) =>
+				entry.mode === "volna");
 
-      return finish(
-        { ok: outcome.ok, title: text(STEP_TITLE[step]), lines: outcome.lines },
-        keepSpotifyTrack ? { ...found, ...cursor } : outcome.ok ? found : null,
-      );
-    } catch (error) {
-      return finish(failedStep(step, error, routeProvider));
-    }
-  }
+		try {
+			const found
+				= step === "match" || provider === "youtube"
+					? await deps.youtubeSearch(config)
+					: provider === "spotify"
+						? await deps.spotifySearch(config)
+						: provider === "soundcloud"
+							? await deps.soundcloudSearch(config)
+							: await deps.yandexSearch(config);
 
-  try {
-    return finish(
-      await streamStep(
-        config,
-        provider,
-        {
-          count: cursor.mediaUrl || cursor.trackId ? 1 : 0,
-          title: "",
-          mediaUrl: cursor.mediaUrl,
-          trackId: cursor.trackId,
-        },
-        deps,
-      ),
-    );
-  } catch (error) {
-    return finish(failedStep(step, error, provider));
-  }
+			const outcome = describeFound(resolveMetadataProxy(config, routeProvider), found);
+
+			return finish(
+				{ ok: outcome.ok, title: text(STEP_TITLE[step]), lines: outcome.lines },
+				keepSpotifyTrack ? { ...found, ...cursor } : outcome.ok ? found : null
+			);
+		} catch (error) {
+			return finish(failedStep(step, error, routeProvider));
+		}
+	}
+
+	try {
+		return finish(
+			await streamStep(
+				config,
+				provider,
+				{
+					count: cursor.mediaUrl || cursor.trackId ? 1 : 0,
+					title: "",
+					mediaUrl: cursor.mediaUrl,
+					trackId: cursor.trackId
+				},
+				deps
+			)
+		);
+	} catch (error) {
+		return finish(failedStep(step, error, provider));
+	}
 };
 
 const runDiagnostic = async (
-  config: StoredConfig,
-  provider: MusicProviderId,
-  deps: DiagnosticDeps = liveDeps(),
+	config: StoredConfig,
+	provider: MusicProviderId,
+	deps: DiagnosticDeps = liveDeps()
 ): Promise<DiagnosticReport> => {
-  const steps: DiagnosticStep[] = [];
-  let mediaUrl: string | null = null;
-  let trackId: string | null = null;
-  let apiOk = true;
+	const steps: DiagnosticStep[] = [];
+	let mediaUrl: string | null = null;
+	let trackId: string | null = null;
+	let apiOk = true;
 
-  for (const step of diagnosticSteps(provider, config.providers[provider].enabled)) {
-    const result = await runDiagnosticStep(config, provider, step, { mediaUrl, trackId }, deps);
+	for (const step of diagnosticSteps(provider, config.providers[provider].enabled)) {
+		const result = await runDiagnosticStep(config, provider, step, { mediaUrl, trackId }, deps);
 
-    steps.push(result.step);
+		steps.push(result.step);
 
-    if (step === "api") apiOk = result.step.ok;
-    if (result.mediaUrl && (step !== "match" || apiOk)) mediaUrl = result.mediaUrl;
-    if (result.trackId && (step !== "match" || apiOk)) trackId = result.trackId;
-  }
+		if (step === "api")
+			apiOk = result.step.ok;
 
-  return { ok: steps.every((item) => item.ok), steps };
+		if (result.mediaUrl && (step !== "match" || apiOk))
+			mediaUrl = result.mediaUrl;
+
+		if (result.trackId && (step !== "match" || apiOk))
+			trackId = result.trackId;
+	}
+
+	return { ok: steps.every((item) =>
+		item.ok), steps };
 };
 
 export { diagnosticSteps, runDiagnostic, runDiagnosticStep };

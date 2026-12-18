@@ -4,205 +4,248 @@ import type { MusicSourceId, PlayerActionResponse, PlayerStateSnapshot, Provider
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
-  currentSong: null,
-  currentProvider: null,
-  currentLabelKey: null,
-  currentPreview: false,
-  currentInvokerUserId: null,
-  currentThumbnailUrl: null,
-  streamActive: false,
-  streamStarting: false,
-  paused: false,
-  pausedAtEpochMs: null,
-  playbackStartedAtEpochMs: null,
-  currentTrackDurationSeconds: null,
-  currentSeekable: false,
-  queue: [],
-  playbackError: null,
+	currentSong: null,
+	currentProvider: null,
+	currentLabelKey: null,
+	currentPreview: false,
+	currentInvokerUserId: null,
+	currentThumbnailUrl: null,
+	streamActive: false,
+	streamStarting: false,
+	paused: false,
+	pausedAtEpochMs: null,
+	playbackStartedAtEpochMs: null,
+	currentTrackDurationSeconds: null,
+	currentSeekable: false,
+	queue: [],
+	playbackError: null
 };
 
 const getErrorMessage = (error: unknown): string =>
-  error instanceof Error && error.message
-    ? error.message
-    : JSON.stringify({ key: "error.generic" });
+	error instanceof Error && error.message
+		? error.message
+		: JSON.stringify({ key: "error.generic" });
 
 const formatDuration = (totalSeconds: number | null): string => {
-  if (totalSeconds === null || !Number.isFinite(totalSeconds)) return "--:--";
+	if (totalSeconds === null || !Number.isFinite(totalSeconds))
+		return "--:--";
 
-  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
-  const minutes = Math.floor(safeSeconds / 60);
-  const seconds = safeSeconds % 60;
+	const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+	const minutes = Math.floor(safeSeconds / 60);
+	const seconds = safeSeconds % 60;
 
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+	return `${minutes}:${String(seconds).padStart(2, "0")}`;
 };
 
 const useElapsedSeconds = (player: PlayerStateSnapshot): number | null => {
-  const startedAt = player.playbackStartedAtEpochMs;
-  const pausedAt = player.pausedAtEpochMs;
-  const isPlaying = player.streamActive && startedAt !== null;
-  const frozen = player.paused && pausedAt !== null && startedAt !== null;
-  const [now, setNow] = useState(() => Date.now());
+	const startedAt = player.playbackStartedAtEpochMs;
+	const pausedAt = player.pausedAtEpochMs;
+	const isPlaying = player.streamActive && startedAt !== null;
+	const frozen = player.paused && pausedAt !== null && startedAt !== null;
 
-  useEffect(() => {
-    if (!isPlaying || frozen) return;
+	const [now, setNow] = useState(() =>
+		Date.now());
 
-    setNow(Date.now());
+	useEffect(() => {
+		if (!isPlaying || frozen)
+			return;
 
-    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+		setNow(Date.now());
 
-    return () => window.clearInterval(interval);
-  }, [isPlaying, frozen, startedAt]);
+		const interval = window.setInterval(() =>
+			setNow(Date.now()), 1000);
 
-  if (!isPlaying || startedAt === null) return null;
+		return () =>
+			window.clearInterval(interval);
+	}, [isPlaying, frozen, startedAt]);
 
-  const elapsedMs =
-    frozen && pausedAt !== null ? pausedAt - startedAt : now - startedAt;
-  const elapsed = Math.max(0, Math.floor(elapsedMs / 1000));
+	if (!isPlaying || startedAt === null)
+		return null;
 
-  return player.currentTrackDurationSeconds === null
-    ? elapsed
-    : Math.min(elapsed, player.currentTrackDurationSeconds);
+	const elapsedMs
+		= frozen && pausedAt !== null ? pausedAt - startedAt : now - startedAt;
+
+	const elapsed = Math.max(0, Math.floor(elapsedMs / 1000));
+
+	return player.currentTrackDurationSeconds === null
+		? elapsed
+		: Math.min(elapsed, player.currentTrackDurationSeconds);
 };
 
 const usePlayer = () => {
-  const currentVoiceChannelId = useCurrentVoiceChannelId();
-  const can = {
-    play: useCanUseAction<TSharkord>("playMusic"),
-    skip: useCanUseAction<TSharkord>("nextMusic"),
-    stop: useCanUseAction<TSharkord>("stopMusic"),
-    pause: useCanUseAction<TSharkord>("pauseMusic"),
-    seek: useCanUseAction<TSharkord>("seekMusic"),
-    jump: useCanUseAction<TSharkord>("jumpToQueueItem"),
-    remove: useCanUseAction<TSharkord>("removeQueueItem"),
-  };
-  const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
-  const [error, setError] = useState("");
-  const queuedBefore = useRef(0);
-  const queueCleared = queuedBefore.current > 0 && player.queue.length === 0 && !player.playbackError;
+	const currentVoiceChannelId = useCurrentVoiceChannelId();
 
-  queuedBefore.current = player.queue.length;
-  const [isBusy, setIsBusy] = useState(false);
-  const [isAdding, setIsAdding] = useState(false);
-  const [availability, setAvailability] = useState<ProviderAvailability>({
-    youtube: true,
-    spotify: false,
-    soundcloud: true,
-    yandex: true,
-  });
-  const [source, setSource] = useState<MusicSourceId>("yandex");
-  const playerUpdates = useRef(0);
+	const can = {
+		play: useCanUseAction<TSharkord>("playMusic"),
+		skip: useCanUseAction<TSharkord>("nextMusic"),
+		stop: useCanUseAction<TSharkord>("stopMusic"),
+		pause: useCanUseAction<TSharkord>("pauseMusic"),
+		seek: useCanUseAction<TSharkord>("seekMusic"),
+		jump: useCanUseAction<TSharkord>("jumpToQueueItem"),
+		remove: useCanUseAction<TSharkord>("removeQueueItem")
+	};
 
-  usePush<TSharkord>(({ channelId, player: pushedPlayer }) => {
-    if (channelId !== currentVoiceChannelId || !pushedPlayer) return;
+	const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
+	const [error, setError] = useState("");
+	const queuedBeforeRef = useRef(0);
+	const queueCleared = queuedBeforeRef.current > 0 && player.queue.length === 0 && !player.playbackError;
 
-    playerUpdates.current += 1;
-    setPlayer(pushedPlayer);
-  });
+	queuedBeforeRef.current = player.queue.length;
 
-  useEffect(() => {
-    if (player.streamActive || queueCleared) setError("");
-  }, [player.streamActive, player.playbackStartedAtEpochMs, queueCleared]);
+	const [isBusy, setIsBusy] = useState(false);
+	const [isAdding, setIsAdding] = useState(false);
 
-  useEffect(() => {
-    setError("");
+	const [availability, setAvailability] = useState<ProviderAvailability>({
+		youtube: true,
+		spotify: false,
+		soundcloud: true,
+		yandex: true
+	});
 
-    if (!currentVoiceChannelId) {
-      playerUpdates.current += 1;
-      setPlayer(EMPTY_PLAYER_STATE);
+	const [source, setSource] = useState<MusicSourceId>("yandex");
+	const playerUpdatesRef = useRef(0);
 
-      return;
-    }
+	usePush<TSharkord>(({ channelId, player: pushedPlayer }) => {
+		if (channelId !== currentVoiceChannelId || !pushedPlayer)
+			return;
 
-    let cancelled = false;
+		playerUpdatesRef.current += 1;
+		setPlayer(pushedPlayer);
+	});
 
-    callAction("getProviderAvailability")
-      .then((next) => {
-        if (cancelled) return;
+	useEffect(() => {
+		if (player.streamActive || queueCleared)
+			setError("");
+	}, [player.streamActive, player.playbackStartedAtEpochMs, queueCleared]);
 
-        setAvailability(next);
-        setSource((current) => {
-          if (next[current]) return current;
-          if (next.yandex) return "yandex";
-          if (next.youtube) return "youtube";
-          if (next.spotify) return "spotify";
-          if (next.soundcloud) return "soundcloud";
+	useEffect(() => {
+		setError("");
 
-          return current;
-        });
-      })
-      .catch(() => {});
+		if (!currentVoiceChannelId) {
+			playerUpdatesRef.current += 1;
+			setPlayer(EMPTY_PLAYER_STATE);
 
-    const updatesAtRequest = playerUpdates.current;
+			return;
+		}
 
-    callAction("getPlayerState", { channelId: currentVoiceChannelId })
-      .then((state) => {
-        if (!cancelled && playerUpdates.current === updatesAtRequest) setPlayer(state);
-      })
-      .catch(() => {});
+		let cancelled = false;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [currentVoiceChannelId]);
+		callAction("getProviderAvailability")
+			.then((next) => {
+				if (cancelled)
+					return;
 
-  const run = useCallback(
-    async (
-      call: () => Promise<PlayerActionResponse>,
-      adding = false,
-    ) => {
-      setIsBusy(true);
-      if (adding) setIsAdding(true);
+				setAvailability(next);
+				setSource((current) => {
+					if (next[current])
+						return current;
 
-      try {
-        const response = await call();
+					if (next.yandex)
+						return "yandex";
 
-        playerUpdates.current += 1;
-        setPlayer(response.player);
-        setError("");
-      } catch (err) {
-        setError(getErrorMessage(err));
-      } finally {
-        setIsBusy(false);
-        if (adding) setIsAdding(false);
-      }
-    },
-    [],
-  );
+					if (next.youtube)
+						return "youtube";
 
-  const shownError =
-    player.streamActive || queueCleared
-      ? ""
-      : error || (player.playbackError ? JSON.stringify(player.playbackError) : "");
-  const elapsedSeconds = useElapsedSeconds(player);
-  const duration = player.currentTrackDurationSeconds;
-  const progressPercent =
-    elapsedSeconds !== null && duration !== null && duration > 0
-      ? Math.min(100, (elapsedSeconds / duration) * 100)
-      : 0;
+					if (next.spotify)
+						return "spotify";
 
-  return {
-    can,
-    elapsedSeconds,
-    error: shownError,
-    isBusy,
-    isAdding,
-    isDisconnected: !currentVoiceChannelId,
-    availability,
-    play: (query: string) =>
-      run(() => callAction("playMusic", { query, source }), true),
-    setSource,
-    source,
-    player,
-    progressPercent,
-    remove: (position: number) =>
-      run(() => callAction("removeQueueItem", { position })),
-    jumpTo: (position: number) =>
-      run(() => callAction("jumpToQueueItem", { position })),
-    skip: () => run(() => callAction("nextMusic")),
-    pause: () => run(() => callAction("pauseMusic")),
-    stop: () => run(() => callAction("stopMusic")),
-    seek: (seconds: number) => run(() => callAction("seekMusic", { seconds })),
-  };
+					if (next.soundcloud)
+						return "soundcloud";
+
+					return current;
+				});
+			})
+			.catch(() => {});
+
+		const updatesAtRequest = playerUpdatesRef.current;
+
+		callAction("getPlayerState", { channelId: currentVoiceChannelId })
+			.then((state) => {
+				if (!cancelled && playerUpdatesRef.current === updatesAtRequest)
+					setPlayer(state);
+			})
+			.catch(() => {});
+
+		return () => {
+			cancelled = true;
+		};
+	}, [currentVoiceChannelId]);
+
+	const run = useCallback(
+		async (
+			call: () => Promise<PlayerActionResponse>,
+			adding = false
+		) => {
+			setIsBusy(true);
+
+			if (adding)
+				setIsAdding(true);
+
+			try {
+				const response = await call();
+
+				playerUpdatesRef.current += 1;
+				setPlayer(response.player);
+				setError("");
+			} catch (err) {
+				setError(getErrorMessage(err));
+			} finally {
+				setIsBusy(false);
+
+				if (adding)
+					setIsAdding(false);
+			}
+		},
+		[]
+	);
+
+	const shownError
+		= player.streamActive || queueCleared
+			? ""
+			: error || (player.playbackError ? JSON.stringify(player.playbackError) : "");
+
+	const elapsedSeconds = useElapsedSeconds(player);
+	const duration = player.currentTrackDurationSeconds;
+
+	const progressPercent
+		= elapsedSeconds !== null && duration !== null && duration > 0
+			? Math.min(100, (elapsedSeconds / duration) * 100)
+			: 0;
+
+	return {
+		can,
+		elapsedSeconds,
+		error: shownError,
+		isBusy,
+		isAdding,
+		isDisconnected: !currentVoiceChannelId,
+		availability,
+		play: (query: string) =>
+			run(() =>
+				callAction("playMusic", { query, source }), true),
+		setSource,
+		source,
+		player,
+		progressPercent,
+		remove: (position: number) =>
+			run(() =>
+				callAction("removeQueueItem", { position })),
+		jumpTo: (position: number) =>
+			run(() =>
+				callAction("jumpToQueueItem", { position })),
+		skip: () =>
+			run(() =>
+				callAction("nextMusic")),
+		pause: () =>
+			run(() =>
+				callAction("pauseMusic")),
+		stop: () =>
+			run(() =>
+				callAction("stopMusic")),
+		seek: (seconds: number) =>
+			run(() =>
+				callAction("seekMusic", { seconds }))
+	};
 };
 
 export { formatDuration, usePlayer };

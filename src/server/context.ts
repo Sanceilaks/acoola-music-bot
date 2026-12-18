@@ -4,8 +4,8 @@ import type { PlaybackRuntime } from "./sources/types";
 
 type TMusicContext = PluginContext<TSharkord>;
 
-type TCleanupContext = Pick<TMusicContext, "logger"> &
-  Partial<Pick<TMusicContext, "push">>;
+type TCleanupContext = Pick<TMusicContext, "logger">
+	& Partial<Pick<TMusicContext, "push">>;
 
 type PlaybackSettings = PlaybackRuntime;
 

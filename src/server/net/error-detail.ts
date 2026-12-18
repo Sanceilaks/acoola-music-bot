@@ -6,57 +6,65 @@ const AUTH_HEADER = /\b(authorization|proxy-authorization)\s*:\s*(?:bearer\s+)?\
 const BEARER = /\b(bearer|oauth)\s+\S+/gi;
 
 const redactSecrets = (value: string): string =>
-  value
-    .replace(USERINFO, "$1")
-    .replace(AUTH_HEADER, "$1: [redacted]")
-    .replace(BEARER, "$1 [redacted]")
-    .replace(SECRET_PARAM, "$1[redacted]")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 400);
+	value
+		.replace(USERINFO, "$1")
+		.replace(AUTH_HEADER, "$1: [redacted]")
+		.replace(BEARER, "$1 [redacted]")
+		.replace(SECRET_PARAM, "$1[redacted]")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 400);
 
 const paramsOf = (error: unknown): MessageParams | undefined =>
-  error && typeof error === "object" && "userParams" in error
-    ? (error as { userParams?: MessageParams }).userParams
-    : undefined;
+	error && typeof error === "object" && "userParams" in error
+		? (error as { userParams?: MessageParams }).userParams
+		: undefined;
 
 const technicalDetail = (error: unknown, depth = 0): string => {
-  if (depth > 4 || error == null) return "";
-  if (typeof error === "string") return redactSecrets(error);
+	if (depth > 4 || error == null)
+		return "";
 
-  if (typeof error !== "object") return "";
+	if (typeof error === "string")
+		return redactSecrets(error);
 
-  const record = error as Record<string, unknown>;
-  const saved = paramsOf(error);
-  const savedDetail = [saved?.detail, saved?.details].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+	if (typeof error !== "object")
+		return "";
 
-  if (userKey(error)) return redactSecrets(savedDetail.join(" | "));
+	const record = error as Record<string, unknown>;
+	const saved = paramsOf(error);
 
-  const parts: string[] = [];
+	const savedDetail = [saved?.detail, saved?.details].filter((value): value is string =>
+		typeof value === "string" && value.trim().length > 0);
 
-  for (const name of ["code", "errno", "syscall"] as const) {
-    const value = record[name];
+	if (userKey(error))
+		return redactSecrets(savedDetail.join(" | "));
 
-    if (typeof value === "string" || typeof value === "number") parts.push(String(value));
-  }
+	const parts: string[] = [];
 
-  if (typeof record.address === "string") {
-    parts.push(typeof record.port === "number" ? `${record.address}:${record.port}` : record.address);
-  }
+	for (const name of ["code", "errno", "syscall"] as const) {
+		const value = record[name];
 
-  if (typeof record.status === "number") {
-    const statusText = typeof record.statusText === "string" ? record.statusText.trim() : "";
+		if (typeof value === "string" || typeof value === "number")
+			parts.push(String(value));
+	}
 
-    parts.push(statusText ? `HTTP ${record.status} ${statusText}` : `HTTP ${record.status}`);
-  }
+	if (typeof record.address === "string")
+		parts.push(typeof record.port === "number" ? `${record.address}:${record.port}` : record.address);
 
-  if (error instanceof Error && error.message.trim()) parts.push(redactSecrets(error.message));
+	if (typeof record.status === "number") {
+		const statusText = typeof record.statusText === "string" ? record.statusText.trim() : "";
 
-  const own = parts.filter(Boolean).join(" ");
-  const cause = technicalDetail(record.cause, depth + 1);
-  const combined = cause && cause !== own ? (own ? `${own} | ${cause}` : cause) : own;
+		parts.push(statusText ? `HTTP ${record.status} ${statusText}` : `HTTP ${record.status}`);
+	}
 
-  return redactSecrets(combined);
+	if (error instanceof Error && error.message.trim())
+		parts.push(redactSecrets(error.message));
+
+	const own = parts.filter(Boolean).join(" ");
+	const cause = technicalDetail(record.cause, depth + 1);
+	const combined = cause && cause !== own ? (own ? `${own} | ${cause}` : cause) : own;
+
+	return redactSecrets(combined);
 };
 
 export { redactSecrets, technicalDetail };

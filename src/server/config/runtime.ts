@@ -3,31 +3,34 @@ import { defaultConfig, normalizeConfig, type StoredConfig } from "./model";
 let current: StoredConfig = defaultConfig();
 let chain: Promise<void> = Promise.resolve();
 
-const getConfig = (): StoredConfig => current;
+const getConfig = (): StoredConfig =>
+	current;
 
 const replaceConfig = (config: StoredConfig): void => {
-  current = normalizeConfig(config);
+	current = normalizeConfig(config);
 };
 
 const updateConfig = async (
-  mutate: (config: StoredConfig) => StoredConfig,
-  persist: (config: StoredConfig) => Promise<void>,
+	mutate: (config: StoredConfig) => StoredConfig,
+	persist: (config: StoredConfig) => Promise<void>
 ): Promise<StoredConfig> => {
-  const run = chain.then(async () => {
-    const next = mutate(current);
+	const run = chain.then(async () => {
+		const next = mutate(current);
 
-    await persist(next);
-    current = next;
+		await persist(next);
+		current = next;
 
-    return next;
-  });
+		return next;
+	});
 
-  chain = run.then(
-    () => undefined,
-    () => undefined,
-  );
+	chain = run.then(
+		() =>
+			undefined,
+		() =>
+			undefined
+	);
 
-  return run;
+	return run;
 };
 
 export { getConfig, replaceConfig, updateConfig };

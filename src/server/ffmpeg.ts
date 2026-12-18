@@ -10,485 +10,535 @@ import { getFfmpegBinaryPath } from "./paths";
 import type { AudioBody, AudioStreamInput } from "./sources/types";
 
 type TSpawnedStreamProcess = {
-  ffmpeg: ReturnType<typeof Bun.spawn>;
-  stop: () => void;
+	ffmpeg: ReturnType<typeof Bun.spawn>;
+	stop: () => void;
 };
 
 type TMusicOptions = {
-  sourceUrl: string;
-  decryptionKey?: string | null;
-  codec?: string | null;
-  audioPayloadType: number;
-  audioSsrc: number;
-  rtpHost: string;
-  audioRtpPort: number;
-  localRtpPort: number;
-  seekSeconds?: number;
-  bitrate?: string;
-  fetchImpl?: ProxyFetch;
-  body?: AudioBody | null;
-  streamInput?: AudioStreamInput | null;
-  log: (...messages: unknown[]) => void;
-  error: (...messages: unknown[]) => void;
-  debug: (...messages: unknown[]) => void;
-  onEnd?: () => void;
+	sourceUrl: string;
+	decryptionKey?: string | null;
+	codec?: string | null;
+	audioPayloadType: number;
+	audioSsrc: number;
+	rtpHost: string;
+	audioRtpPort: number;
+	localRtpPort: number;
+	seekSeconds?: number;
+	bitrate?: string;
+	fetchImpl?: ProxyFetch;
+	body?: AudioBody | null;
+	streamInput?: AudioStreamInput | null;
+	log: (...messages: unknown[]) => void;
+	error: (...messages: unknown[]) => void;
+	debug: (...messages: unknown[]) => void;
+	onEnd?: () => void;
 };
 
 const FORCE_KILL_TIMEOUT_MS = 1500;
 
 const readLines = async (
-  stream: ReadableStream<Uint8Array>,
-  onLine: (line: string) => void,
+	stream: ReadableStream<Uint8Array>,
+	onLine: (line: string) => void
 ): Promise<void> => {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let reads = 0;
+	const reader = stream.getReader();
+	const decoder = new TextDecoder();
+	let buffer = "";
+	let reads = 0;
 
-  const flush = (text: string) => {
-    const trimmedLine = text.trim();
+	const flush = (text: string) => {
+		const trimmedLine = text.trim();
 
-    if (trimmedLine) onLine(trimmedLine);
-  };
+		if (trimmedLine)
+			onLine(trimmedLine);
+	};
 
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
 
-      if (done) break;
+			if (done)
+				break;
 
-      buffer += decoder.decode(value, { stream: true });
+			buffer += decoder.decode(value, { stream: true });
 
-      const lines = buffer.split(/\r\n|[\n\r]/);
+			const lines = buffer.split(/\r\n|[\n\r]/);
 
-      buffer = lines.pop() ?? "";
+			buffer = lines.pop() ?? "";
 
-      for (const line of lines) flush(line);
+			for (const line of lines)
+				flush(line);
 
-      if (++reads % 25 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
+			if (++reads % 25 === 0)
+				await new Promise<void>((resolve) =>
+					setTimeout(resolve, 0));
+		}
 
-    flush(buffer);
-  } finally {
-    try {
-      reader.releaseLock();
-    } catch {}
-  }
+		flush(buffer);
+	} finally {
+		try {
+			reader.releaseLock();
+		} catch {
+			// Cancellation may already have released this reader.
+		}
+	}
 };
 
 const logFfmpegLine = (line: string, options: TMusicOptions): void => {
-  if (/\[(error|fatal|panic)\]/.test(line)) {
-    options.error("[FFmpeg]", line);
+	if (/\[(error|fatal|panic)\]/.test(line)) {
+		options.error("[FFmpeg]", line);
 
-    return;
-  }
+		return;
+	}
 
-  options.log("[FFmpeg]", line);
+	options.log("[FFmpeg]", line);
 };
 
 const pendingForcedKill = new WeakSet<object>();
 
 const terminateProcess = (process: ReturnType<typeof Bun.spawn> | null): void => {
-  if (!process) return;
+	if (!process)
+		return;
 
-  let exited = false;
+	let exited = false;
 
-  process.exited.finally(() => {
-    exited = true;
-  });
+	process.exited.finally(() => {
+		exited = true;
+	});
 
-  try {
-    process.kill("SIGCONT");
-  } catch {}
+	try {
+		process.kill("SIGCONT");
+	} catch {
+		// The process may already have exited.
+	}
 
-  try {
-    process.kill("SIGTERM");
-  } catch {}
+	try {
+		process.kill("SIGTERM");
+	} catch {
+		// The process may already have exited.
+	}
 
-  if (pendingForcedKill.has(process as unknown as object)) return;
+	if (pendingForcedKill.has(process as unknown as object))
+		return;
 
-  pendingForcedKill.add(process as unknown as object);
+	pendingForcedKill.add(process as unknown as object);
 
-  setTimeout(() => {
-    pendingForcedKill.delete(process as unknown as object);
+	setTimeout(() => {
+		pendingForcedKill.delete(process as unknown as object);
 
-    if (exited) return;
+		if (exited)
+			return;
 
-    try {
-      process.kill("SIGKILL");
-    } catch {}
-  }, FORCE_KILL_TIMEOUT_MS);
+		try {
+			process.kill("SIGKILL");
+		} catch {
+			// The process may already have exited.
+		}
+	}, FORCE_KILL_TIMEOUT_MS);
 };
 
 const reserveUdpPort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const socket = createSocket("udp4");
+	new Promise((resolve, reject) => {
+		const socket = createSocket("udp4");
 
-    const fail = (error: Error): void => {
-      socket.close();
-      reject(error);
-    };
+		const fail = (error: Error): void => {
+			socket.close();
+			reject(error);
+		};
 
-    socket.once("error", fail);
-    socket.bind(0, () => {
-      const address = socket.address();
-      const port = typeof address === "object" ? address.port : 0;
+		socket.once("error", fail);
+		socket.bind(0, () => {
+			const address = socket.address();
+			const port = typeof address === "object" ? address.port : 0;
 
-      socket.close(() => {
-        if (port <= 0) {
-          reject(userError("ffmpeg.port"));
+			socket.close(() => {
+				if (port <= 0) {
+					reject(userError("ffmpeg.port"));
 
-          return;
-        }
+					return;
+				}
 
-        resolve(port);
-      });
-    });
-  });
+				resolve(port);
+			});
+		});
+	});
 
 // comedia locks the PlainTransport to the first packet's source port.
 // Every ffmpeg for that transport has to send from this same port.
 const buildRtpUrl = (host: string, port: number, localPort: number): string =>
-  `rtp://${host}:${port}?pkt_size=1200&localrtpport=${localPort}`;
+	`rtp://${host}:${port}?pkt_size=1200&localrtpport=${localPort}`;
 
 const normalizeBitrate = (bitrate: string | undefined): string => {
-  const trimmed = bitrate?.trim() ?? "";
+	const trimmed = bitrate?.trim() ?? "";
 
-  if (/^\d+(?:\.\d+)?k$/i.test(trimmed)) return trimmed.toLowerCase();
-  if (/^\d+$/.test(trimmed)) return trimmed;
+	if (/^\d+(?:\.\d+)?k$/i.test(trimmed))
+		return trimmed.toLowerCase();
 
-  return "128k";
+	if (/^\d+$/.test(trimmed))
+		return trimmed;
+
+	return "128k";
 };
 
 const opusAverageBitrate = (bitrate: string | undefined): number => {
-  const normalized = normalizeBitrate(bitrate);
-  const kilobits = Number.parseFloat(normalized);
+	const normalized = normalizeBitrate(bitrate);
+	const kilobits = Number.parseFloat(normalized);
 
-  return Number.isFinite(kilobits) ? Math.round(kilobits * 1000) : 128000;
+	return Number.isFinite(kilobits) ? Math.round(kilobits * 1000) : 128000;
 };
 
-const opusRtpCodecParameters = (bitrate: string | undefined) => ({
-  stereo: 1,
-  "sprop-stereo": 1,
-  maxplaybackrate: 48000,
-  maxaveragebitrate: opusAverageBitrate(bitrate),
-});
+const opusRtpCodecParameters = (bitrate: string | undefined) =>
+	({
+		"stereo": 1,
+		"sprop-stereo": 1,
+		"maxplaybackrate": 48000,
+		"maxaveragebitrate": opusAverageBitrate(bitrate)
+	});
 
 const writeChunk = async (
-  stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number> },
-  chunk: Uint8Array,
+	stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number> },
+	chunk: Uint8Array
 ): Promise<void> => {
-  if (chunk.length === 0) return;
+	if (chunk.length === 0)
+		return;
 
-  await stdin.write(chunk);
-  await stdin.flush();
+	await stdin.write(chunk);
+	await stdin.flush();
 };
 
 const rawHeaders = (headers: Record<string, string> | undefined): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(headers ?? {}).filter(([name, value]) =>
-      /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) &&
-      !["host", "content-length", "connection", "transfer-encoding", "keep-alive", "upgrade"].includes(name.toLowerCase()) &&
-      !/[\r\n]/.test(value) &&
-      value.length <= 4096,
-    ),
-  );
+	Object.fromEntries(
+		Object.entries(headers ?? {}).filter(([name, value]) =>
+			/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)
+			&& !["host", "content-length", "connection", "transfer-encoding", "keep-alive", "upgrade"].includes(name.toLowerCase())
+			&& !/[\r\n]/.test(value)
+			&& value.length <= 4096
+		)
+	);
 
 const proxyEnvironment = (proxy: EffectiveProxy): NodeJS.ProcessEnv => {
-  const environment: NodeJS.ProcessEnv = { ...process.env };
-  const names = ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "no_proxy", "NO_PROXY"];
+	const environment: NodeJS.ProcessEnv = { ...process.env };
+	const names = ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "no_proxy", "NO_PROXY"];
 
-  for (const name of names) delete environment[name];
-  if (proxy.kind !== "proxy") return environment;
+	for (const name of names)
+		delete environment[name];
 
-  for (const name of ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) {
-    environment[name] = proxy.endpoint;
-  }
+	if (proxy.kind !== "proxy")
+		return environment;
 
-  return environment;
+	for (const name of ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"])
+		environment[name] = proxy.endpoint;
+
+	return environment;
 };
 
 const pumpDecryptedAudio = async (
-  url: string,
-  key: string,
-  stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number>; end: () => number | Promise<number> },
-  signal: AbortSignal,
-  fetchImpl: ProxyFetch,
+	url: string,
+	key: string,
+	stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number>; end: () => number | Promise<number> },
+	signal: AbortSignal,
+	fetchImpl: ProxyFetch
 ): Promise<void> => {
-  assertYandexFileUrl(url);
+	assertYandexFileUrl(url);
 
-  const response = await fetchImpl(url, {
-    signal,
-    headers: { Accept: "*/*" },
-  });
+	const response = await fetchImpl(url, {
+		signal,
+		headers: { Accept: "*/*" }
+	});
 
-  assertYandexFileUrl(response.url || url);
+	assertYandexFileUrl(response.url || url);
 
-  if (!response.ok || !response.body) {
-    throw userError("audio.downloadHttp", { status: response.status });
-  }
+	if (!response.ok || !response.body)
+		throw userError("audio.downloadHttp", { status: response.status });
 
-  const decipher = createTrackDecipher(key);
-  const reader = response.body.getReader();
+	const decipher = createTrackDecipher(key);
+	const reader = response.body.getReader();
 
-  try {
-    while (!signal.aborted) {
-      const { done, value } = await reader.read();
+	try {
+		while (!signal.aborted) {
+			const { done, value } = await reader.read();
 
-      if (done) break;
+			if (done)
+				break;
 
-      await writeChunk(stdin, decipher.update(value));
-    }
+			await writeChunk(stdin, decipher.update(value));
+		}
 
-    if (signal.aborted) return;
+		if (signal.aborted)
+			return;
 
-    await writeChunk(stdin, decipher.final());
-    await stdin.end();
-  } finally {
-    try {
-      reader.releaseLock();
-    } catch {}
-  }
+		await writeChunk(stdin, decipher.final());
+		await stdin.end();
+	} finally {
+		try {
+			reader.releaseLock();
+		} catch {
+			// Cancellation may already have released this reader.
+		}
+	}
 };
 
 const pumpPlainAudio = async (
-  source: AudioBody | { url: string; fetchImpl: ProxyFetch },
-  stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number>; end: () => number | Promise<number> },
-  signal: AbortSignal,
+	source: AudioBody | { url: string; fetchImpl: ProxyFetch },
+	stdin: { write: (chunk: Uint8Array) => number | Promise<number>; flush: () => number | Promise<number>; end: () => number | Promise<number> },
+	signal: AbortSignal
 ): Promise<void> => {
-  let cancel = (): void => {};
-  let stream: ReadableStream<Uint8Array>;
+	let cancel = (): void => {};
 
-  if ("stream" in source) {
-    stream = source.stream;
-    cancel = source.cancel;
-  } else {
-    assertYandexFileUrl(source.url);
+	let stream: ReadableStream<Uint8Array>;
 
-    const response = await source.fetchImpl(source.url, {
-      signal,
-      headers: { Accept: "*/*" },
-    });
+	if ("stream" in source) {
+		stream = source.stream;
+		cancel = source.cancel;
+	} else {
+		assertYandexFileUrl(source.url);
 
-    assertYandexFileUrl(response.url || source.url);
+		const response = await source.fetchImpl(source.url, {
+			signal,
+			headers: { Accept: "*/*" }
+		});
 
-    if (!response.ok || !response.body) {
-      throw userError("audio.downloadHttp", { status: response.status });
-    }
+		assertYandexFileUrl(response.url || source.url);
 
-    stream = response.body;
-  }
+		if (!response.ok || !response.body)
+			throw userError("audio.downloadHttp", { status: response.status });
 
-  const reader = stream.getReader();
+		stream = response.body;
+	}
 
-  try {
-    while (!signal.aborted) {
-      const { done, value } = await reader.read();
+	const reader = stream.getReader();
 
-      if (done) break;
-      if (value) await writeChunk(stdin, value);
-    }
+	try {
+		while (!signal.aborted) {
+			const { done, value } = await reader.read();
 
-    if (!signal.aborted) await stdin.end();
-  } finally {
-    try {
-      reader.releaseLock();
-    } catch {}
+			if (done)
+				break;
 
-    if (signal.aborted) cancel();
-  }
+			if (value)
+				await writeChunk(stdin, value);
+		}
+
+		if (!signal.aborted)
+			await stdin.end();
+	} finally {
+		try {
+			reader.releaseLock();
+		} catch {
+			// Cancellation may already have released this reader.
+		}
+
+		if (signal.aborted)
+			cancel();
+	}
 };
 
 const materializeDecryptedFile = async (
-  url: string,
-  key: string,
-  signal: AbortSignal,
-  fetchImpl: ProxyFetch,
+	url: string,
+	key: string,
+	signal: AbortSignal,
+	fetchImpl: ProxyFetch
 ): Promise<{ filePath: string; remove: () => Promise<void> }> => {
-  const directory = await mkdtemp(path.join(tmpdir(), "yandex-music-"));
-  const remove = (): Promise<void> => rm(directory, { recursive: true, force: true });
+	const directory = await mkdtemp(path.join(tmpdir(), "yandex-music-"));
 
-  try {
-    const plain = decryptTrack(await downloadTrackBytes(url, signal, fetchImpl), key);
-    const filePath = path.join(directory, "audio.m4a");
+	const remove = (): Promise<void> =>
+		rm(directory, { recursive: true, force: true });
 
-    await writeFile(filePath, plain);
+	try {
+		const plain = decryptTrack(await downloadTrackBytes(url, signal, fetchImpl), key);
+		const filePath = path.join(directory, "audio.m4a");
 
-    return { filePath, remove };
-  } catch (error) {
-    await remove();
-    throw error;
-  }
+		await writeFile(filePath, plain);
+
+		return { filePath, remove };
+	} catch (error) {
+		await remove();
+
+		throw error;
+	}
 };
 
 const spawnMusicStream = async (
-  options: TMusicOptions,
+	options: TMusicOptions
 ): Promise<TSpawnedStreamProcess> => {
-  const ffmpegPath = getFfmpegBinaryPath();
-  const fetchImpl = options.fetchImpl ?? directFetch;
-  const audioBitrate = normalizeBitrate(options.bitrate);
-  const decryptionKey = options.decryptionKey?.trim() ?? "";
-  const decrypting = decryptionKey.length > 0;
-  const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
-  const seeking = seekSeconds >= 0.05;
-  const pipedBody = options.body ?? null;
-  const rawHls = options.streamInput?.kind === "hls";
-  const containerNeedsFile =
-    decrypting && !pipedBody && (/mp4/i.test(options.codec ?? "") || seeking);
-  const abort = new AbortController();
-  let removed = false;
-  let removeFile = async (): Promise<void> => {};
-  const stop = (): void => {
-    abort.abort();
-    options.body?.cancel();
+	const ffmpegPath = getFfmpegBinaryPath();
+	const fetchImpl = options.fetchImpl ?? directFetch;
+	const audioBitrate = normalizeBitrate(options.bitrate);
+	const decryptionKey = options.decryptionKey?.trim() ?? "";
+	const decrypting = decryptionKey.length > 0;
+	const seekSeconds = Math.max(0, options.seekSeconds ?? 0);
+	const seeking = seekSeconds >= 0.05;
+	const pipedBody = options.body ?? null;
+	const rawHls = options.streamInput?.kind === "hls";
 
-    if (removed) return;
+	const containerNeedsFile
+		= decrypting && !pipedBody && (/mp4/i.test(options.codec ?? "") || seeking);
 
-    removed = true;
-    void removeFile();
-  };
+	const abort = new AbortController();
+	let removed = false;
 
-  if (audioBitrate === "128k" && options.bitrate && options.bitrate.trim() !== "128k") {
-    options.log("Invalid bitrate setting, using default 128k:", options.bitrate);
-  }
+	let removeFile = async (): Promise<void> => {};
 
-  let input = options.sourceUrl;
-  let stdinMode: "ignore" | "pipe" = "ignore";
+	const stop = (): void => {
+		abort.abort();
+		options.body?.cancel();
 
-  if (decrypting && containerNeedsFile) {
-    const file = await materializeDecryptedFile(options.sourceUrl, decryptionKey, abort.signal, fetchImpl);
+		if (removed)
+			return;
 
-    input = file.filePath;
-    removeFile = file.remove;
-    options.debug("Decrypted encraw audio to a temp file", options.codec ?? "");
-  } else if (!rawHls && (decrypting || pipedBody || options.sourceUrl.startsWith("https://"))) {
-    input = "pipe:0";
-    stdinMode = "pipe";
-    options.debug("Streaming audio into FFmpeg", options.codec ?? "");
-  }
+		removed = true;
+		void removeFile();
+	};
 
-  const fileInput = !input.startsWith("pipe:");
-  const hlsHeaders = rawHls ? rawHeaders(options.streamInput?.headers) : {};
-  const headerText = Object.entries(hlsHeaders).map(([name, value]) => `${name}: ${value}\r\n`).join("");
-  const ffmpegArgs = [
-    "-hide_banner",
-    "-nostats",
-    "-loglevel",
-    "level+warning",
-    ...(fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
-    ...(rawHls && headerText ? ["-headers", headerText] : []),
-    "-re",
-    "-readrate_initial_burst",
-    "0",
-    "-i",
-    input,
-    ...(!fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
-    "-vn",
-    "-c:a",
-    "libopus",
-    "-ar",
-    "48000",
-    "-ac",
-    "2",
-    "-mapping_family",
-    "0",
-    "-vbr",
-    "on",
-    "-b:a",
-    audioBitrate,
-    "-application",
-    "audio",
-    "-payload_type",
-    String(options.audioPayloadType),
-    "-ssrc",
-    String(options.audioSsrc),
-    "-f",
-    "rtp",
-    buildRtpUrl(options.rtpHost, options.audioRtpPort, options.localRtpPort),
-  ];
+	if (audioBitrate === "128k" && options.bitrate && options.bitrate.trim() !== "128k")
+		options.log("Invalid bitrate setting, using default 128k:", options.bitrate);
 
-  options.debug("Starting music stream with FFmpeg");
+	let input = options.sourceUrl;
+	let stdinMode: "ignore" | "pipe" = "ignore";
 
-  let ffmpegProcess: ReturnType<typeof Bun.spawn>;
+	if (decrypting && containerNeedsFile) {
+		const file = await materializeDecryptedFile(options.sourceUrl, decryptionKey, abort.signal, fetchImpl);
 
-  try {
-    ffmpegProcess = Bun.spawn({
-      cmd: [ffmpegPath, ...ffmpegArgs],
-      stdout: "ignore",
-      stderr: "pipe",
-      stdin: stdinMode,
-      env: rawHls ? proxyEnvironment(options.streamInput!.proxy) : undefined,
-    });
-  } catch (error) {
-    stop();
-    throw error;
-  }
+		input = file.filePath;
+		removeFile = file.remove;
+		options.debug("Decrypted encraw audio to a temp file", options.codec ?? "");
+	} else if (!rawHls && (decrypting || pipedBody || options.sourceUrl.startsWith("https://"))) {
+		input = "pipe:0";
+		stdinMode = "pipe";
+		options.debug("Streaming audio into FFmpeg", options.codec ?? "");
+	}
 
-  if (ffmpegProcess.stderr && typeof ffmpegProcess.stderr !== "number") {
-    readLines(ffmpegProcess.stderr, (line) => logFfmpegLine(line, options)).catch(
-      (error: unknown) => options.error("[FFmpeg stderr error]", error),
-    );
-  }
+	const fileInput = !input.startsWith("pipe:");
+	const hlsHeaders = rawHls ? rawHeaders(options.streamInput?.headers) : {};
 
-  if (stdinMode === "pipe") {
-    const stdin = ffmpegProcess.stdin;
+	const headerText = Object.entries(hlsHeaders).map(([name, value]) =>
+		`${name}: ${value}\r\n`).join("");
 
-    if (!stdin || typeof stdin === "number") {
-      stop();
-      terminateProcess(ffmpegProcess);
-      throw userError("ffmpeg.rejected");
-    }
+	const ffmpegArgs = [
+		"-hide_banner",
+		"-nostats",
+		"-loglevel",
+		"level+warning",
+		...(fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
+		...(rawHls && headerText ? ["-headers", headerText] : []),
+		"-re",
+		"-readrate_initial_burst",
+		"0",
+		"-i",
+		input,
+		...(!fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
+		"-vn",
+		"-c:a",
+		"libopus",
+		"-ar",
+		"48000",
+		"-ac",
+		"2",
+		"-mapping_family",
+		"0",
+		"-vbr",
+		"on",
+		"-b:a",
+		audioBitrate,
+		"-application",
+		"audio",
+		"-payload_type",
+		String(options.audioPayloadType),
+		"-ssrc",
+		String(options.audioSsrc),
+		"-f",
+		"rtp",
+		buildRtpUrl(options.rtpHost, options.audioRtpPort, options.localRtpPort)
+	];
 
-    const pump = decrypting
-      ? pumpDecryptedAudio(options.sourceUrl, decryptionKey, stdin, abort.signal, fetchImpl)
-      : pumpPlainAudio(
-          pipedBody ?? { url: options.sourceUrl, fetchImpl },
-          stdin,
-          abort.signal,
-        );
+	options.debug("Starting music stream with FFmpeg");
 
-    void pump.catch(
-      (error: unknown) => {
-        if (abort.signal.aborted) return;
+	let ffmpegProcess: ReturnType<typeof Bun.spawn>;
 
-        options.error("Could not decrypt the track", describeError(error));
+	try {
+		ffmpegProcess = Bun.spawn({
+			cmd: [ffmpegPath, ...ffmpegArgs],
+			stdout: "ignore",
+			stderr: "pipe",
+			stdin: stdinMode,
+			env: rawHls ? proxyEnvironment(options.streamInput!.proxy) : undefined
+		});
+	} catch (error) {
+		stop();
 
-        try {
-          void stdin.end();
-        } catch {}
+		throw error;
+	}
 
-        terminateProcess(ffmpegProcess);
-      },
-    );
-  }
+	if (ffmpegProcess.stderr && typeof ffmpegProcess.stderr !== "number")
+		readLines(ffmpegProcess.stderr, (line) =>
+			logFfmpegLine(line, options)).catch(
+			(error: unknown) =>
+				options.error("[FFmpeg stderr error]", error)
+		);
 
-  ffmpegProcess.exited.then((exitCode) => {
-    stop();
+	if (stdinMode === "pipe") {
+		const { stdin } = ffmpegProcess;
 
-    if (exitCode !== 0) {
-      options.error(`[FFmpeg] exited with code ${exitCode}`);
-    }
+		if (!stdin || typeof stdin === "number") {
+			stop();
+			terminateProcess(ffmpegProcess);
 
-    options.onEnd?.();
-  });
+			throw userError("ffmpeg.rejected");
+		}
 
-  return { ffmpeg: ffmpegProcess, stop };
+		const pump = decrypting
+			? pumpDecryptedAudio(options.sourceUrl, decryptionKey, stdin, abort.signal, fetchImpl)
+			: pumpPlainAudio(
+				pipedBody ?? { url: options.sourceUrl, fetchImpl },
+				stdin,
+				abort.signal
+			);
+
+		void pump.catch(
+			(error: unknown) => {
+				if (abort.signal.aborted)
+					return;
+
+				options.error("Could not decrypt the track", describeError(error));
+
+				try {
+					void stdin.end();
+				} catch {
+					// FFmpeg may already have closed its input.
+				}
+
+				terminateProcess(ffmpegProcess);
+			}
+		);
+	}
+
+	ffmpegProcess.exited.then((exitCode) => {
+		stop();
+
+		if (exitCode !== 0)
+			options.error(`[FFmpeg] exited with code ${exitCode}`);
+
+		options.onEnd?.();
+	});
+
+	return { ffmpeg: ffmpegProcess, stop };
 };
 
 const killMusicStream = (process: TSpawnedStreamProcess | null): void => {
-  if (!process) return;
+	if (!process)
+		return;
 
-  process.stop();
-  terminateProcess(process.ffmpeg);
+	process.stop();
+	terminateProcess(process.ffmpeg);
 };
 
 const signalMusicStream = (
-  process: TSpawnedStreamProcess | null,
-  signal: "SIGSTOP" | "SIGCONT",
+	process: TSpawnedStreamProcess | null,
+	signal: "SIGSTOP" | "SIGCONT"
 ): void => {
-  if (!process) throw userError("pause.nothing");
+	if (!process)
+		throw userError("pause.nothing");
 
-  process.ffmpeg.kill(signal);
+	process.ffmpeg.kill(signal);
 };
 
 export { buildRtpUrl, killMusicStream, opusRtpCodecParameters, reserveUdpPort, signalMusicStream, spawnMusicStream };

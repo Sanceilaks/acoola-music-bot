@@ -8,37 +8,36 @@ let ffmpegReady = false;
 let ffmpegInitError: Error | null = null;
 
 const prepareFfmpeg = (logger: TFfmpegLogger): void => {
-  ffmpegReady = false;
-  ffmpegInitError = null;
+	ffmpegReady = false;
+	ffmpegInitError = null;
 
-  ensureFfmpeg(logger)
-    .then(() => {
-      ffmpegReady = true;
-      logger.log("ffmpeg is ready");
-    })
-    .catch((error: unknown) => {
-      ffmpegInitError = error instanceof Error ? error : new Error(String(error));
-      logger.error("Failed to prepare ffmpeg", ffmpegInitError.message);
-    });
+	ensureFfmpeg(logger)
+		.then(() => {
+			ffmpegReady = true;
+			logger.log("ffmpeg is ready");
+		})
+		.catch((error: unknown) => {
+			ffmpegInitError = error instanceof Error ? error : new Error(String(error));
+			logger.error("Failed to prepare ffmpeg", ffmpegInitError.message);
+		});
 };
 
 const assertFfmpegReady = async (): Promise<void> => {
-  if (ffmpegInitError) {
-    throw userError("ffmpeg.failed", { detail: ffmpegInitError.message });
-  }
+	if (ffmpegInitError)
+		throw userError("ffmpeg.failed", { detail: ffmpegInitError.message });
 
-  if (ffmpegReady || (await ffmpegIsPresent())) {
-    ffmpegReady = true;
+	if (ffmpegReady || (await ffmpegIsPresent())) {
+		ffmpegReady = true;
 
-    return;
-  }
+		return;
+	}
 
-  throw userError("ffmpeg.downloading");
+	throw userError("ffmpeg.downloading");
 };
 
 const noteFfmpegDownloadFinished = async (): Promise<void> => {
-  ffmpegInitError = null;
-  ffmpegReady = await ffmpegIsPresent();
+	ffmpegInitError = null;
+	ffmpegReady = await ffmpegIsPresent();
 };
 
 export { assertFfmpegReady, noteFfmpegDownloadFinished, prepareFfmpeg };

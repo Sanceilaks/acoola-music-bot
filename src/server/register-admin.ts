@@ -1,20 +1,20 @@
 import { Permission } from "@sharkord/plugin-sdk";
 import { text, userError } from "../i18n/text";
 import {
-  availability,
-  addWarpProxy,
-  deleteProxy,
-  deleteStreamer,
-  effectiveProxy,
-  publicConfig,
-  requireAdmin,
-  removeWarpProxy,
-  saveGeneral,
-  saveProvider,
-  saveUsque,
-  upsertProxy,
-  upsertStreamer,
-  type StoredConfig,
+	availability,
+	addWarpProxy,
+	deleteProxy,
+	deleteStreamer,
+	effectiveProxy,
+	publicConfig,
+	requireAdmin,
+	removeWarpProxy,
+	saveGeneral,
+	saveProvider,
+	saveUsque,
+	upsertProxy,
+	upsertStreamer,
+	type StoredConfig
 } from "./config/model";
 import { getConfig, updateConfig } from "./config/runtime";
 import type { TMusicContext } from "./context";
@@ -28,249 +28,292 @@ import { reconfigureUsque, registerUsque, testUsqueConnection, unregisterUsque, 
 
 const STORAGE_KEY = "config";
 
-const persist = (ctx: TMusicContext) => async (config: StoredConfig): Promise<void> => {
-  await ctx.storage.set(STORAGE_KEY, config);
-};
+const persist = (ctx: TMusicContext) =>
+	async (config: StoredConfig): Promise<void> => {
+		await ctx.storage.set(STORAGE_KEY, config);
+	};
 
 const asAdmin = async (ctx: TMusicContext, userId: number): Promise<void> => {
-  requireAdmin(await ctx.permissions.userCan(userId, Permission.MANAGE_PLUGINS));
+	requireAdmin(await ctx.permissions.userCan(userId, Permission.MANAGE_PLUGINS));
 };
 
-const saved = (config: StoredConfig) => ({ config: publicConfig(config) });
+const saved = (config: StoredConfig) =>
+	({ config: publicConfig(config) });
 
 const refreshArtworkForChannels = (ctx: TMusicContext, config: StoredConfig): void => {
-  for (const channelId of getChannelIds()) {
-    const state = getExistingState(channelId);
-    if (!state?.currentTrack) continue;
+	for (const channelId of getChannelIds()) {
+		const state = getExistingState(channelId);
 
-    const bannerUrl = artworkUrlForTrack(config, state.currentTrack.sourceId, state.currentTrack.coverUrl);
-    if (state.streamHandle) {
-      try {
-        state.streamHandle.update({ bannerUrl: bannerUrl ?? "" });
-      } catch {
-        ctx.logger.error("Failed to refresh the external stream artwork");
-      }
-    }
-    ctx.push?.toAll({ channelId, player: getPlayerStateSnapshot(channelId) });
-  }
+		if (!state?.currentTrack)
+			continue;
+
+		const bannerUrl = artworkUrlForTrack(config, state.currentTrack.sourceId, state.currentTrack.coverUrl);
+
+		if (state.streamHandle)
+			try {
+				state.streamHandle.update({ bannerUrl: bannerUrl ?? "" });
+			} catch {
+				ctx.logger.error("Failed to refresh the external stream artwork");
+			}
+
+		ctx.push?.toAll({ channelId, player: getPlayerStateSnapshot(channelId) });
+	}
 };
 
 const registerAdminActions = (ctx: TMusicContext): void => {
-  ctx.actions.register({
-    name: "getProviderAvailability",
-    description: "Lists which music providers can accept a request",
-    executes: async () => availability(getConfig()),
-  });
+	ctx.actions.register({
+		name: "getProviderAvailability",
+		description: "Lists which music providers can accept a request",
+		executes: async () =>
+			availability(getConfig())
+	});
 
-  ctx.actions.register({
-    name: "getAdminConfig",
-    description: "Reads plugin configuration without secrets",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker) => {
-      await asAdmin(ctx, invoker.userId);
+	ctx.actions.register({
+		name: "getAdminConfig",
+		description: "Reads plugin configuration without secrets",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker) => {
+			await asAdmin(ctx, invoker.userId);
 
-      return publicConfig(getConfig());
-    },
-  });
+			return publicConfig(getConfig());
+		}
+	});
 
-  ctx.actions.register({
-    name: "getUsqueStatus",
-    description: "Reads the installed Usque and WARP connection status",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker) => {
-      await asAdmin(ctx, invoker.userId);
-      return usqueStatus();
-    },
-  });
+	ctx.actions.register({
+		name: "getUsqueStatus",
+		description: "Reads the installed Usque and WARP connection status",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker) => {
+			await asAdmin(ctx, invoker.userId);
 
-  ctx.actions.register({
-    name: "saveUsque",
-    description: "Saves Usque settings and restarts its local proxy",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
-      const config = await updateConfig((current) => saveUsque(current, payload), persist(ctx));
-      await reconfigureUsque();
-      return saved(config);
-    },
-  });
+			return usqueStatus();
+		}
+	});
 
-  ctx.actions.register({
-    name: "testUsque",
-    description: "Checks the WARP tunnel through the configured local proxy",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker) => {
-      await asAdmin(ctx, invoker.userId);
-      return testUsqueConnection();
-    },
-  });
+	ctx.actions.register({
+		name: "saveUsque",
+		description: "Saves Usque settings and restarts its local proxy",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
 
-  ctx.actions.register({
-    name: "addWarpProxy",
-    description: "Creates or synchronizes the WARP proxy entry",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker) => {
-      await asAdmin(ctx, invoker.userId);
-      const status = await usqueStatus();
-      if (!status.installed) throw userError("usque.notInstalled");
-      if (!status.registered) throw userError("usque.notRegistered");
-      return saved(await updateConfig(addWarpProxy, persist(ctx)));
-    },
-  });
+			const config = await updateConfig((current) =>
+				saveUsque(current, payload), persist(ctx));
 
-  ctx.actions.register({
-    name: "registerUsque",
-    description: "Registers a WARP device and stores its private credentials locally",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker) => {
-      await asAdmin(ctx, invoker.userId);
-      await registerUsque();
-      return { message: text("usque.registered"), status: await usqueStatus() };
-    },
-  });
+			await reconfigureUsque();
 
-  ctx.actions.register({
-    name: "unregisterUsque",
-    description: "Removes local WARP credentials without revoking the remote device",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker) => {
-      await asAdmin(ctx, invoker.userId);
-      await unregisterUsque();
-      return { message: text("usque.localUnregistered"), status: await usqueStatus() };
-    },
-  });
+			return saved(config);
+		}
+	});
 
-  ctx.actions.register({
-    name: "uninstallUsque",
-    description: "Stops Usque and removes its binary after checking WARP proxy references",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
-      if (payload.confirm !== true) throw userError("usque.confirmRequired");
-      const config = await updateConfig(removeWarpProxy, persist(ctx));
-      await uninstallUsque();
-      return { message: text("usque.uninstalled"), status: await usqueStatus(), config: publicConfig(config) };
-    },
-  });
+	ctx.actions.register({
+		name: "testUsque",
+		description: "Checks the WARP tunnel through the configured local proxy",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker) => {
+			await asAdmin(ctx, invoker.userId);
 
-  ctx.actions.register({
-    name: "saveGeneral",
-    description: "Saves bitrate, global proxy, and optional yt-dlp cookies",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+			return testUsqueConnection();
+		}
+	});
 
-      const config = await updateConfig((current) => saveGeneral(current, payload), persist(ctx));
-      refreshArtworkForChannels(ctx, config);
-      return saved(config);
-    },
-  });
+	ctx.actions.register({
+		name: "addWarpProxy",
+		description: "Creates or synchronizes the WARP proxy entry",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker) => {
+			await asAdmin(ctx, invoker.userId);
 
-  ctx.actions.register({
-    name: "saveProxy",
-    description: "Creates or updates a forward proxy",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+			const status = await usqueStatus();
 
-      const config = await updateConfig((current) => upsertProxy(current, payload), persist(ctx));
-      refreshArtworkForChannels(ctx, config);
-      return saved(config);
-    },
-  });
+			if (!status.installed)
+				throw userError("usque.notInstalled");
 
-  ctx.actions.register({
-    name: "deleteProxy",
-    description: "Deletes a proxy that nothing references",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+			if (!status.registered)
+				throw userError("usque.notRegistered");
 
-      return saved(await updateConfig((config) => deleteProxy(config, payload.id), persist(ctx)));
-    },
-  });
+			return saved(await updateConfig(addWarpProxy, persist(ctx)));
+		}
+	});
 
-  ctx.actions.register({
-    name: "testProxy",
-    description: "Checks that a proxy can reach the public web",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+	ctx.actions.register({
+		name: "registerUsque",
+		description: "Registers a WARP device and stores its private credentials locally",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker) => {
+			await asAdmin(ctx, invoker.userId);
+			await registerUsque();
 
-      const proxy = getConfig().proxies.find((item) => item.id === payload.id);
+			return { message: text("usque.registered"), status: await usqueStatus() };
+		}
+	});
 
-      if (!proxy) return { ok: false, message: text("admin.proxyMissing") };
+	ctx.actions.register({
+		name: "unregisterUsque",
+		description: "Removes local WARP credentials without revoking the remote device",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker) => {
+			await asAdmin(ctx, invoker.userId);
+			await unregisterUsque();
 
-      const effective = effectiveProxy(proxy);
+			return { message: text("usque.localUnregistered"), status: await usqueStatus() };
+		}
+	});
 
-      return exitIpCheck((input, init) => proxiedFetch(effective, input, init), effective);
-    },
-  });
+	ctx.actions.register({
+		name: "uninstallUsque",
+		description: "Stops Usque and removes its binary after checking WARP proxy references",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
 
-  ctx.actions.register({
-    name: "saveStreamer",
-    description: "Creates or updates a streaming server",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+			if (payload.confirm !== true)
+				throw userError("usque.confirmRequired");
 
-      return saved(await updateConfig((config) => upsertStreamer(config, payload), persist(ctx)));
-    },
-  });
+			const config = await updateConfig(removeWarpProxy, persist(ctx));
 
-  ctx.actions.register({
-    name: "deleteStreamer",
-    description: "Deletes a streaming server that nothing references",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+			await uninstallUsque();
 
-      return saved(
-        await updateConfig((config) => deleteStreamer(config, payload.id), persist(ctx)),
-      );
-    },
-  });
+			return { message: text("usque.uninstalled"), status: await usqueStatus(), config: publicConfig(config) };
+		}
+	});
 
-  ctx.actions.register({
-    name: "testStreamer",
-    description: "Checks that a streaming server answers",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+	ctx.actions.register({
+		name: "saveGeneral",
+		description: "Saves bitrate, global proxy, and optional yt-dlp cookies",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
 
-      const streamer = getConfig().streamers.find((item) => item.id === payload.id);
+			const config = await updateConfig((current) =>
+				saveGeneral(current, payload), persist(ctx));
 
-      if (!streamer) return { ok: false, message: text("admin.streamerMissing"), checks: [] };
-      return checkStreamerConnection(getConfig(), streamer);
-    },
-  });
+			refreshArtworkForChannels(ctx, config);
 
-  ctx.actions.register({
-    name: "runDiagnostic",
-    description: "Runs the saved-settings diagnostic for one music provider",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+			return saved(config);
+		}
+	});
 
-      return runDiagnosticStep(getConfig(), payload.provider, payload.step, {
-        mediaUrl: payload.mediaUrl ?? null,
-        trackId: payload.trackId ?? null,
-      });
-    },
-  });
+	ctx.actions.register({
+		name: "saveProxy",
+		description: "Creates or updates a forward proxy",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
 
-  ctx.actions.register({
-    name: "saveSource",
-    description: "Saves one music provider",
-    requires: Permission.MANAGE_PLUGINS,
-    executes: async (invoker, payload) => {
-      await asAdmin(ctx, invoker.userId);
+			const config = await updateConfig((current) =>
+				upsertProxy(current, payload), persist(ctx));
 
-      const config = await updateConfig((current) => saveProvider(current, payload), persist(ctx));
-      refreshArtworkForChannels(ctx, config);
-      return saved(config);
-    },
-  });
+			refreshArtworkForChannels(ctx, config);
+
+			return saved(config);
+		}
+	});
+
+	ctx.actions.register({
+		name: "deleteProxy",
+		description: "Deletes a proxy that nothing references",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
+
+			return saved(await updateConfig((config) =>
+				deleteProxy(config, payload.id), persist(ctx)));
+		}
+	});
+
+	ctx.actions.register({
+		name: "testProxy",
+		description: "Checks that a proxy can reach the public web",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
+
+			const proxy = getConfig().proxies.find((item) =>
+				item.id === payload.id);
+
+			if (!proxy)
+				return { ok: false, message: text("admin.proxyMissing") };
+
+			const effective = effectiveProxy(proxy);
+
+			return exitIpCheck((input, init) =>
+				proxiedFetch(effective, input, init), effective);
+		}
+	});
+
+	ctx.actions.register({
+		name: "saveStreamer",
+		description: "Creates or updates a streaming server",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
+
+			return saved(await updateConfig((config) =>
+				upsertStreamer(config, payload), persist(ctx)));
+		}
+	});
+
+	ctx.actions.register({
+		name: "deleteStreamer",
+		description: "Deletes a streaming server that nothing references",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
+
+			return saved(
+				await updateConfig((config) =>
+					deleteStreamer(config, payload.id), persist(ctx))
+			);
+		}
+	});
+
+	ctx.actions.register({
+		name: "testStreamer",
+		description: "Checks that a streaming server answers",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
+
+			const streamer = getConfig().streamers.find((item) =>
+				item.id === payload.id);
+
+			if (!streamer)
+				return { ok: false, message: text("admin.streamerMissing"), checks: [] };
+
+			return checkStreamerConnection(getConfig(), streamer);
+		}
+	});
+
+	ctx.actions.register({
+		name: "runDiagnostic",
+		description: "Runs the saved-settings diagnostic for one music provider",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
+
+			return runDiagnosticStep(getConfig(), payload.provider, payload.step, {
+				mediaUrl: payload.mediaUrl ?? null,
+				trackId: payload.trackId ?? null
+			});
+		}
+	});
+
+	ctx.actions.register({
+		name: "saveSource",
+		description: "Saves one music provider",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			await asAdmin(ctx, invoker.userId);
+
+			const config = await updateConfig((current) =>
+				saveProvider(current, payload), persist(ctx));
+
+			refreshArtworkForChannels(ctx, config);
+
+			return saved(config);
+		}
+	});
 };
 
 export { STORAGE_KEY, registerAdminActions };

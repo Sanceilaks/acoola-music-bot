@@ -7,40 +7,43 @@ import { registerPlayerActions } from "../src/server/register-actions";
 import { blankTrack } from "../src/server/sources/types";
 
 describe("player state after a voice rejoin", () => {
-  test("reads the selected channel while the server invoker still has no channel", async () => {
-    const channelId = 92341;
-    const state = getState(channelId);
-    const track = blankTrack({
-      sourceId: "soundcloud",
-      trackId: "293",
-      label: "Forss — Flickermood",
-      coverUrl: null,
-      durationSeconds: 214,
-      source: "link",
-    });
+	test("reads the selected channel while the server invoker still has no channel", async () => {
+		const channelId = 92341;
+		const state = getState(channelId);
 
-    state.currentTrack = { ...track, invokerUserId: 7 };
-    state.queue = [{ ...track, invokerUserId: 7 }];
-    state.streamActive = true;
+		const track = blankTrack({
+			sourceId: "soundcloud",
+			trackId: "293",
+			label: "Forss — Flickermood",
+			coverUrl: null,
+			durationSeconds: 214,
+			source: "link"
+		});
 
-    let read: ((invoker: { currentVoiceChannelId?: number }, payload: { channelId: number }) => Promise<PlayerStateSnapshot>) | undefined;
-    const ctx = {
-      actions: {
-        register(action: { name: string; executes: unknown }) {
-          if (action.name === "getPlayerState") {
-            read = action.executes as typeof read;
-          }
-        },
-      },
-    } as unknown as TMusicContext;
+		state.currentTrack = { ...track, invokerUserId: 7 };
+		state.queue = [{ ...track, invokerUserId: 7 }];
+		state.streamActive = true;
 
-    registerPlayerActions(ctx, () => ({ config: defaultConfig(), bitrate: "128k" }));
+		let read: ((invoker: { currentVoiceChannelId?: number }, payload: { channelId: number }) => Promise<PlayerStateSnapshot>) | undefined;
 
-    expect(read).toBeDefined();
-    const snapshot = await read!({ currentVoiceChannelId: undefined }, { channelId });
+		const ctx = {
+			actions: {
+				register(action: { name: string; executes: unknown }) {
+					if (action.name === "getPlayerState")
+						read = action.executes as typeof read;
+				}
+			}
+		} as unknown as TMusicContext;
 
-    expect(snapshot.streamActive).toBe(true);
-    expect(snapshot.currentProvider).toBe("soundcloud");
-    expect(snapshot.queue).toMatchObject([{ label: "Forss — Flickermood" }]);
-  });
+		registerPlayerActions(ctx, () =>
+			({ config: defaultConfig(), bitrate: "128k" }));
+
+		expect(read).toBeDefined();
+
+		const snapshot = await read!({ currentVoiceChannelId: undefined }, { channelId });
+
+		expect(snapshot.streamActive).toBe(true);
+		expect(snapshot.currentProvider).toBe("soundcloud");
+		expect(snapshot.queue).toMatchObject([{ label: "Forss — Flickermood" }]);
+	});
 });

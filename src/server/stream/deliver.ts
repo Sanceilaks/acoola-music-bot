@@ -11,116 +11,164 @@ import { openYtDlp } from "./ytdlp";
 const START_TIMEOUT_MS = 20_000;
 
 type AudioOptions = {
-  resolveRaw?: RawLinkResolver;
-  matchLegacyUrl?: (signal: AbortSignal) => Promise<string>;
+	resolveRaw?: RawLinkResolver;
+	matchLegacyUrl?: (signal: AbortSignal) => Promise<string>;
 };
 
 const waitForMatch = async (match: Promise<string>, signal: AbortSignal): Promise<string> => {
-  signal.throwIfAborted();
-  let stop: () => void = () => {};
-  const aborted = new Promise<never>((_, reject) => {
-    stop = () => reject(signal.reason);
-    signal.addEventListener("abort", stop, { once: true });
-  });
-  try {
-    return await Promise.race([match, aborted]);
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
+	signal.throwIfAborted();
+
+	let stop: () => void = () => {};
+
+	const aborted = new Promise<never>((_, reject) => {
+		stop = () =>
+			reject(signal.reason);
+		signal.addEventListener("abort", stop, { once: true });
+	});
+
+	try {
+		return await Promise.race([match, aborted]);
+	} finally {
+		signal.removeEventListener("abort", stop);
+	}
 };
 
 const openProviderAudio = async (
-  config: StoredConfig,
-  provider: MusicProviderId,
-  mediaUrl: string,
-  signal: AbortSignal,
-  log?: StreamLog,
-  options: AudioOptions = {},
-  seek = false,
+	config: StoredConfig,
+	provider: MusicProviderId,
+	mediaUrl: string,
+	signal: AbortSignal,
+	log?: StreamLog,
+	options: AudioOptions = {},
+	seek = false
 ): Promise<ResolvedAudio> => {
-  const plans = plansFor(config, provider, mediaUrl).filter((plan) => !seek || plan.mode !== "volna");
+	const plans = plansFor(config, provider, mediaUrl).filter((plan) =>
+		!seek || plan.mode !== "volna");
 
-  if (plans.length === 0) throw userError("stream.none");
+	if (plans.length === 0)
+		throw userError("stream.none");
 
-  const labels = new Map(plans.map((plan) => [plan.id, streamingOptionLabel({
-    mode: plan.mode,
-    proxy: plan.proxy,
-    streamerName: plan.streamer?.name,
-  })]));
-  const matchAbort = new AbortController();
-  let match: Promise<string> | undefined;
-  const resolveLegacyUrl = (startup: AbortSignal): Promise<string> => {
-    if (!options.matchLegacyUrl) return Promise.resolve(mediaUrl);
-    match ??= options.matchLegacyUrl(AbortSignal.any([signal, matchAbort.signal]));
-    return waitForMatch(match, startup);
-  };
+	const labels = new Map(plans.map((plan) =>
+		[plan.id, streamingOptionLabel({
+			mode: plan.mode,
+			proxy: plan.proxy,
+			streamerName: plan.streamer?.name
+		})]));
 
-  const winner = await firstAudio(
-    plans.map((plan) => ({
-      id: plan.id,
-      start: async (child) => {
-        const timeout = AbortSignal.timeout(START_TIMEOUT_MS);
-        const startup = AbortSignal.any([child, timeout]);
-        const opened = await (async () => {
-          switch (plan.mode) {
-            case "volna": {
-              if (!plan.streamer) throw userError("admin.streamerMissing");
-              const token = provider === "yandex" ? config.providers.yandex.token.trim() : undefined;
-              return openVolna(plan.streamer, plan.proxy, mediaUrl, child, timeout, token);
-            }
-            case "raw-link":
-              if (!options.resolveRaw) throw userError("stream.none");
-              return openRawLinkPlan(plan.proxy, options.resolveRaw, startup, child);
-            case "ydls": {
-              if (!plan.streamer) throw userError("admin.streamerMissing");
-              const url = await resolveLegacyUrl(startup);
-              return openYdls(plan.streamer.baseUrl, plan.streamer.headers, url, plan.proxy, child, timeout);
-            }
-            case "yt-dlp": {
-              const url = await resolveLegacyUrl(startup);
-              return openYtDlp(url, plan.proxy, child, timeout, config.ytDlpCookies);
-            }
-          }
-        })().catch((error: unknown) => {
-          if (timeout.aborted && !child.aborted) throw userError("stream.timeout");
-          if (child.aborted) throw userError("stream.cancelled");
-          throw error;
-        });
+	const matchAbort = new AbortController();
+	let match: Promise<string> | undefined;
 
-        if (timeout.aborted && !child.aborted) {
-          if ("url" in opened) void opened.remove?.();
-          else opened.cancel();
-          throw userError("stream.timeout", { detail: "audio was ready only after the start deadline" });
-        }
+	const resolveLegacyUrl = (startup: AbortSignal): Promise<string> => {
+		if (!options.matchLegacyUrl)
+			return Promise.resolve(mediaUrl);
 
-        return {
-          id: plan.id,
-          stream: "stream" in opened ? opened.stream : new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } }),
-          cancel: "url" in opened ? () => { void opened.remove?.(); } : opened.cancel,
-          codec: "codec" in opened ? opened.codec : plan.mode === "volna" ? null : "m4a",
-          audio: "url" in opened ? opened : undefined,
-        };
-      },
-    })),
-    signal,
-    {
-      failed: (id, error) => {
-        log?.error(`Streaming option failed: ${labels.get(id) ?? id}`, failureLine(error));
-      },
-    },
-  ).finally(() => matchAbort.abort());
+		match ??= options.matchLegacyUrl(AbortSignal.any([signal, matchAbort.signal]));
 
-  const winnerMode = plans.find((plan) => plan.id === winner.id)?.mode;
-  return winner.audio ?? {
-    url: "pipe:0",
-    preview: false,
-    decryptionKey: null,
-    codec: winner.codec,
-    route: labels.get(winner.id) ?? winner.id,
-    remove: async () => winner.cancel(),
-    body: { stream: winner.stream, cancel: winner.cancel },
-    reopen: winnerMode === "volna" ? null : (next) => openProviderAudio(config, provider, mediaUrl, next, log, options, true),
-  };
+		return waitForMatch(match, startup);
+	};
+
+	const winner = await firstAudio(
+		plans.map((plan) =>
+			({
+				id: plan.id,
+				start: async (child) => {
+					const timeout = AbortSignal.timeout(START_TIMEOUT_MS);
+					const startup = AbortSignal.any([child, timeout]);
+
+					const opened = await (async () => {
+						switch (plan.mode) {
+							case "volna": {
+								if (!plan.streamer)
+									throw userError("admin.streamerMissing");
+
+								const token = provider === "yandex" ? config.providers.yandex.token.trim() : undefined;
+
+								return openVolna(plan.streamer, plan.proxy, mediaUrl, child, timeout, token);
+							}
+
+							case "raw-link":
+								if (!options.resolveRaw)
+									throw userError("stream.none");
+
+								return openRawLinkPlan(plan.proxy, options.resolveRaw, startup, child);
+
+							case "ydls": {
+								if (!plan.streamer)
+									throw userError("admin.streamerMissing");
+
+								const url = await resolveLegacyUrl(startup);
+
+								return openYdls(plan.streamer.baseUrl, plan.streamer.headers, url, plan.proxy, child, timeout);
+							}
+
+							case "yt-dlp": {
+								const url = await resolveLegacyUrl(startup);
+
+								return openYtDlp(url, plan.proxy, child, timeout, config.ytDlpCookies);
+							}
+						}
+					})().catch((error: unknown) => {
+						if (timeout.aborted && !child.aborted)
+							throw userError("stream.timeout");
+
+						if (child.aborted)
+							throw userError("stream.cancelled");
+
+						throw error;
+					});
+
+					if (timeout.aborted && !child.aborted) {
+						if ("url" in opened)
+							void opened.remove?.();
+						else
+							opened.cancel();
+
+						throw userError("stream.timeout", { detail: "audio was ready only after the start deadline" });
+					}
+
+					return {
+						id: plan.id,
+						stream: "stream" in opened
+							? opened.stream
+							: new ReadableStream<Uint8Array>({ start(controller) {
+								controller.close();
+							} }),
+						cancel: "url" in opened
+							? () => {
+								void opened.remove?.();
+							}
+							: opened.cancel,
+						codec: "codec" in opened ? opened.codec : plan.mode === "volna" ? null : "m4a",
+						audio: "url" in opened ? opened : undefined
+					};
+				}
+			})),
+		signal,
+		{
+			failed: (id, error) => {
+				log?.error(`Streaming option failed: ${labels.get(id) ?? id}`, failureLine(error));
+			}
+		}
+	).finally(() =>
+		matchAbort.abort());
+
+	const winnerMode = plans.find((plan) =>
+		plan.id === winner.id)?.mode;
+
+	return winner.audio ?? {
+		url: "pipe:0",
+		preview: false,
+		decryptionKey: null,
+		codec: winner.codec,
+		route: labels.get(winner.id) ?? winner.id,
+		remove: async () =>
+			winner.cancel(),
+		body: { stream: winner.stream, cancel: winner.cancel },
+		reopen: winnerMode === "volna"
+			? null
+			: (next) =>
+				openProviderAudio(config, provider, mediaUrl, next, log, options, true)
+	};
 };
 
 export { openProviderAudio };
