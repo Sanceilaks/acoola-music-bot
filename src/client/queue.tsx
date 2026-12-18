@@ -50,7 +50,7 @@ const QueueRow = ({
 				<div className="acoola-row-label">{item.label}</div>
 				{addedBy
 					? (
-						<div className="acoola-row-meta">{t("player.addedBy", { name: addedBy })}</div>
+						<div className="acoola-row-meta">{t("queue.addedBy", { name: addedBy })}</div>
 					)
 					: null}
 			</div>

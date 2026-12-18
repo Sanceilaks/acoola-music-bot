@@ -35,6 +35,7 @@
   "pause.nothing": "Nothing is playing to pause.",
   "pause.paused": "Paused.",
   "pause.resume": "Resumed.",
+  "queue.addedBy": "Added by {{name}}",
   "player.addedBy": "Started by {{name}}",
   "player.emptyQueue": "The queue is empty.",
   "player.hint": "Type a track above, or paste an album or playlist link.",
