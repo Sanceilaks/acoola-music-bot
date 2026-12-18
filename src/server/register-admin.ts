@@ -1,4 +1,5 @@
 import { Permission } from "@sharkord/plugin-sdk";
+import { OWNER_ROLE_ID } from "@sharkord/shared";
 import { text, userError } from "../i18n/text";
 import {
 	availability,
@@ -21,6 +22,7 @@ import type { TMusicContext } from "./context";
 import { exitIpCheck } from "./admin/checks";
 import { runDiagnosticStep } from "./admin/diagnose";
 import { checkStreamerConnection } from "./admin/streamer-checks";
+import { createBackups } from "./admin/backups";
 import { proxiedFetch } from "./net/fetch";
 import { artworkUrlForTrack } from "./artwork";
 import { getChannelIds, getExistingState } from "./player-state";
@@ -62,6 +64,52 @@ const refreshArtworkForChannels = (ctx: TMusicContext, config: StoredConfig): vo
 };
 
 const registerAdminActions = (ctx: TMusicContext): void => {
+	const isOwner = async (userId: number): Promise<boolean> =>
+		(await ctx.users.get(userId))?.roleIds.includes(OWNER_ROLE_ID) === true;
+
+	const backups = createBackups({
+		isOwner,
+		getConfig,
+		update: (mutate) =>
+			updateConfig(mutate, persist(ctx))
+	});
+
+	ctx.actions.register({
+		name: "getBackupAccess",
+		description: "Checks whether the caller owns the server",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker) =>
+			({ owner: await isOwner(invoker.userId) })
+	});
+	ctx.actions.register({
+		name: "exportSettings",
+		description: "Exports settings for the server owner",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) =>
+			backups.export(invoker.userId, payload.includeSecrets, payload.password)
+	});
+	ctx.actions.register({
+		name: "previewSettingsImport",
+		description: "Validates an import and prepares an owner-only preview",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) =>
+			backups.preview(invoker.userId, payload.data, payload.password)
+	});
+	ctx.actions.register({
+		name: "importSettings",
+		description: "Applies the settings import confirmed by the server owner",
+		requires: Permission.MANAGE_PLUGINS,
+		executes: async (invoker, payload) => {
+			const result = await backups.apply(invoker.userId, payload.id);
+
+			refreshArtworkForChannels(ctx, getConfig());
+			await reconfigureUsque().catch(() =>
+				ctx.logger.error("Failed to stop Usque after importing settings"));
+
+			return result;
+		}
+	});
+
 	ctx.actions.register({
 		name: "getProviderAvailability",
 		description: "Lists which music providers can accept a request",

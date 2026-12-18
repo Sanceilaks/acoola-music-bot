@@ -1,0 +1,3 @@
+const MAX_BACKUP_BYTES = 256 * 1024;
+
+export { MAX_BACKUP_BYTES };

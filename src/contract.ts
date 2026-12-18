@@ -150,6 +150,15 @@ type PublicConfig = {
 
 type AdminResult = { config: PublicConfig };
 
+type SettingsImportPreview = {
+	id: string;
+	createdAt: string;
+	pluginVersion: string;
+	includesSecrets: boolean;
+	proxies: number;
+	streamers: number;
+};
+
 type UsqueStatus = {
 	installed: boolean;
 	version: string | null;
@@ -172,6 +181,16 @@ type SearchResult = {
 
 type TSharkord = {
 	actions: {
+		getBackupAccess: { payload: void; response: { owner: boolean } };
+		exportSettings: {
+			payload: { includeSecrets: boolean; password?: string };
+			response: { data: string; filename: string };
+		};
+		previewSettingsImport: {
+			payload: { data: string; password?: string };
+			response: SettingsImportPreview;
+		};
+		importSettings: { payload: { id: string }; response: { applied: true } };
 		getPlayerState: {
 			payload: { channelId: number };
 			response: PlayerStateSnapshot;

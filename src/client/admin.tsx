@@ -5,7 +5,8 @@ import { parseUserText } from "../i18n/text";
 import { DEFAULT_SEARCH_RESULT_LIMIT, MAX_SEARCH_RESULT_LIMIT, isSearchResultLimit } from "../search";
 import { defaultStreamingProxy, type StreamerKind } from "../streaming";
 import { metadataSourceValues, selectMetadataSource, type GlobalMetadataSource } from "../metadata";
-import { usePluginT } from "./i18n";
+import { i18n, usePluginT } from "./i18n";
+import { BackupTab } from "./backups";
 import { callAction } from "./store";
 
 const messageOf = (error: unknown): string =>
@@ -1848,7 +1849,8 @@ const tabs = [
 	{ id: "proxies", label: "Proxies", component: ProxiesTab },
 	{ id: "streamers", label: "YDLS", component: YdlsTab },
 	{ id: "volna", label: "Volna", component: VolnaTab },
-	{ id: "diagnostic", label: "Diagnostic", component: DiagnosticTab }
+	{ id: "diagnostic", label: "Diagnostic", component: DiagnosticTab },
+	{ id: "backup", label: i18n.t("backup.tab"), component: BackupTab }
 ];
 
 export { tabs };
