@@ -5,6 +5,7 @@ import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
 	currentSong: null,
+	currentTrackUrl: null,
 	currentProvider: null,
 	currentLabelKey: null,
 	currentPreview: false,

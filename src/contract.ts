@@ -6,6 +6,7 @@ type MusicSourceId = MusicProviderId;
 type PlayerQueueEntry = {
 	position: number;
 	label: string;
+	url: string | null;
 	provider: MusicSourceId | "local";
 	invokerUserId: number;
 };
@@ -25,6 +26,7 @@ type DiagnosticStepId = "disabled" | "connection" | "auth" | "api" | "match" | "
 
 type PlayerStateSnapshot = {
 	currentSong: string | null;
+	currentTrackUrl: string | null;
 	currentProvider: MusicSourceId | "local" | null;
 	currentLabelKey: string | null;
 	currentPreview: boolean;

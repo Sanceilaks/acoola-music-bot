@@ -117,6 +117,8 @@ const CSS = `
   -webkit-box-orient: vertical; overflow: hidden;
 }
 .acoola-sub { margin-top: 3px; font-size: 12px; color: #b3b3b3; }
+.acoola-track-link { color: inherit; text-decoration: none; }
+.acoola-track-link:hover, .acoola-track-link:focus-visible { text-decoration: underline; }
 
 .acoola-progress { padding: 0 16px; }
 .acoola-bar-hit { padding: 8px 0; cursor: pointer; touch-action: none; }

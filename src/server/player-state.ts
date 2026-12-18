@@ -153,11 +153,32 @@ const takeExternalStreams = (
 	return handles;
 };
 
+const trackPageUrl = (track: QueueItem | null): string | null => {
+	if (!track || track.sourceId === "local")
+		return null;
+
+	const url = track.canonicalUrl ?? (track.sourceId === "yandex"
+		? `https://music.yandex.ru/track/${encodeURIComponent(track.trackId.split(":")[0]!)}`
+		: null);
+
+	if (!url)
+		return null;
+
+	try {
+		const parsed = new URL(url);
+
+		return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
+	} catch {
+		return null;
+	}
+};
+
 const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
 	state.queue.map((item, index) =>
 		({
 			position: index + 1,
 			label: item.label,
+			url: trackPageUrl(item),
 			provider: item.sourceId,
 			invokerUserId: item.invokerUserId
 		}));
@@ -165,6 +186,7 @@ const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
 const emptyPlayerStateSnapshot = (): PlayerStateSnapshot =>
 	({
 		currentSong: null,
+		currentTrackUrl: null,
 		currentProvider: null,
 		currentLabelKey: null,
 		currentPreview: false,
@@ -191,6 +213,7 @@ const getPlayerStateSnapshot = (
 
 	return {
 		currentSong: state.currentTrack?.label ?? null,
+		currentTrackUrl: trackPageUrl(state.currentTrack),
 		currentProvider: state.currentTrack?.sourceId ?? null,
 		currentLabelKey: state.currentTrack?.labelKey ?? null,
 		currentPreview: state.currentTrack?.preview === true,

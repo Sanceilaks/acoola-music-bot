@@ -47,7 +47,11 @@ const QueueRow = ({
 			</div>
 
 			<div>
-				<div className="acoola-row-label">{item.label}</div>
+				<div className="acoola-row-label">
+					{item.url
+						? <a className="acoola-track-link" href={item.url} target="_blank" rel="noopener noreferrer">{item.label}</a>
+						: item.label}
+				</div>
 				{addedBy
 					? (
 						<div className="acoola-row-meta">{t("queue.addedBy", { name: addedBy })}</div>

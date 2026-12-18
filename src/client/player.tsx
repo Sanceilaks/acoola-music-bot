@@ -204,7 +204,9 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 								: t("player.silence")}
 					</div>
 					<div className="acoola-title">
-						{title}
+						{isPlaying && player.currentTrackUrl
+							? <a className="acoola-track-link" href={player.currentTrackUrl} target="_blank" rel="noopener noreferrer">{title}</a>
+							: title}
 						{isPlaying && player.currentPreview
 							? (
 								<span className="acoola-preview">
