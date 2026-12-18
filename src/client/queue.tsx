@@ -1,7 +1,7 @@
 import type { PlayerQueueEntry } from "../contract";
 import { providerById } from "./providers";
 import { usePluginT } from "./i18n";
-import { CloseIcon, PlayIcon } from "./icons";
+import { CloseIcon, PlayIcon, ProviderIcon } from "./icons";
 import { useUserName } from "./store";
 
 type QueueRowProps = {
@@ -24,15 +24,26 @@ const QueueRow = ({
 	const t = usePluginT();
 	const addedBy = useUserName(item.invokerUserId);
 
+	const title = (
+		<>
+			{item.provider !== "local" && (
+				<span
+					className="acoola-row-provider"
+					style={{ color: providerById(item.provider).accent }}
+					role="img"
+					aria-label={t(providerById(item.provider).labelKey)}
+				>
+					<ProviderIcon provider={item.provider} />
+				</span>
+			)}
+			{item.label}
+		</>
+	);
+
 	return (
 		<li className="acoola-row">
 			<div className="acoola-row-lead">
 				<span className="acoola-row-num">{item.position}</span>
-				{item.provider !== "local"
-					? (
-						<span className="acoola-sr">{t(providerById(item.provider).labelKey)}</span>
-					)
-					: null}
 				<button
 					type="button"
 					className="acoola-ctrl acoola-row-play"
@@ -49,8 +60,8 @@ const QueueRow = ({
 			<div>
 				<div className="acoola-row-label">
 					{item.url
-						? <a className="acoola-track-link" href={item.url} target="_blank" rel="noopener noreferrer">{item.label}</a>
-						: item.label}
+						? <a className="acoola-track-link" href={item.url} target="_blank" rel="noopener noreferrer">{title}</a>
+						: title}
 				</div>
 				{addedBy
 					? (

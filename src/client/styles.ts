@@ -191,6 +191,7 @@ const CSS = `
   overflow: hidden;
 }
 .acoola-row-meta { margin-top: 2px; font-size: 11px; color: #a7a7a7; }
+.acoola-row-provider { display: inline-flex; vertical-align: text-bottom; margin-right: 6px; }
 .acoola-row-remove { opacity: 0; transition: opacity 0.15s ease, color 0.15s ease; }
 .acoola-row:hover .acoola-row-remove, .acoola-row:focus-within .acoola-row-remove { opacity: 1; }
 .acoola-row-remove:focus-visible { opacity: 1; }
