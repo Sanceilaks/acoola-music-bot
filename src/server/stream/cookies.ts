@@ -6,7 +6,7 @@ const createCookieFile = async (contents: string): Promise<{ path: string; remov
 	if (!contents)
 		return null;
 
-	const directory = await fs.mkdtemp(path.join(os.tmpdir(), "acoola-ytdlp-cookies-"));
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), "akoola-ytdlp-cookies-"));
 	const file = path.join(directory, "cookies.txt");
 
 	try {

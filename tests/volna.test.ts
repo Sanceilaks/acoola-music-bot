@@ -21,7 +21,7 @@ afterEach(() => {
 	globalThis.fetch = originalFetch;
 });
 
-const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/acoola") => {
+const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/akoola") => {
 	const config = upsertStreamer(defaultConfig(), {
 		name: "Gateway",
 		kind: "volna",
@@ -236,12 +236,12 @@ describe("Volna", () => {
 		const { tracks } = await resolveMusic(sourceUrl, "youtube", runtime);
 
 		expect(tracks[0]).toMatchObject({ sourceId: "spotify", trackId: "Spotify123", canonicalUrl: sourceUrl, label: "Artist — Title" });
-		expect(calls).toEqual(["/acoola/api/v1/metadata"]);
+		expect(calls).toEqual(["/akoola/api/v1/metadata"]);
 
 		const audio = await openTrackAudio(tracks[0]!, runtime);
 
 		expect(audio.reopen).toBeNull();
-		expect(calls).toEqual(["/acoola/api/v1/metadata", "/acoola/api/v1/stream"]);
+		expect(calls).toEqual(["/akoola/api/v1/metadata", "/akoola/api/v1/stream"]);
 		expect(await audio.body!.stream.getReader().read()).toMatchObject({ done: false, value: new TextEncoder().encode("ID3audio") });
 		await audio.remove?.();
 		expect(cancelled).toBe(true);
@@ -307,9 +307,9 @@ describe("Volna", () => {
 		expect(result.tracks[0]?.canonicalUrl).toBe(yandexUrl);
 		await expect(openTrackAudio(result.tracks[0]!, runtime)).rejects.toThrow(/stream\.allFailed/);
 		expect(seen).toEqual([
-			["/acoola/healthz", null, "manual"],
-			["/acoola/api/v1/metadata", "listener-secret", "manual"],
-			["/acoola/api/v1/stream", "listener-secret", "manual"]
+			["/akoola/healthz", null, "manual"],
+			["/akoola/api/v1/metadata", "listener-secret", "manual"],
+			["/akoola/api/v1/stream", "listener-secret", "manual"]
 		]);
 	});
 

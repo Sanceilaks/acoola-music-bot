@@ -38,7 +38,7 @@ const QueueRow = ({
 		<>
 			{item.provider !== "local" && (
 				<span
-					className="acoola-row-provider"
+					className="akoola-row-provider"
 					role="img"
 					aria-label={t(providerById(item.provider).labelKey)}
 				>
@@ -51,18 +51,18 @@ const QueueRow = ({
 
 	return (
 		<li
-			className="acoola-row"
+			className="akoola-row"
 			data-queue-id={item.id}
 			data-dragging={dragging}
 			data-drop-edge={dropEdge}
 			draggable={canMove && !isBusy}
 			tabIndex={canMove && !isBusy ? 0 : undefined}
 		>
-			<div className="acoola-row-lead">
-				<span className="acoola-row-num">{item.position}</span>
+			<div className="akoola-row-lead">
+				<span className="akoola-row-num">{item.position}</span>
 				<button
 					type="button"
-					className="acoola-ctrl acoola-row-play"
+					className="akoola-ctrl akoola-row-play"
 					title={t("queue.playNow", { label: item.label })}
 					aria-label={t("queue.playNow", { label: item.label })}
 					disabled={isBusy || !canJump}
@@ -74,23 +74,23 @@ const QueueRow = ({
 			</div>
 
 			<div>
-				<div className="acoola-row-label">
+				<div className="akoola-row-label">
 					{item.url
-						? <a className="acoola-track-link" href={item.url} target="_blank" rel="noopener noreferrer" draggable={false}>{title}</a>
+						? <a className="akoola-track-link" href={item.url} target="_blank" rel="noopener noreferrer" draggable={false}>{title}</a>
 						: title}
 				</div>
 				{addedBy
 					? (
-						<div className="acoola-row-meta">{t("queue.addedBy", { name: addedBy })}</div>
+						<div className="akoola-row-meta">{t("queue.addedBy", { name: addedBy })}</div>
 					)
 					: null}
 			</div>
 
-			<div className="acoola-row-actions">
+			<div className="akoola-row-actions">
 				{item.position > 1 && (
 					<button
 						type="button"
-						className="acoola-ctrl acoola-row-next"
+						className="akoola-ctrl akoola-row-next"
 						title={t("queue.playNext", { label: item.label })}
 						aria-label={t("queue.playNext", { label: item.label })}
 						disabled={isBusy || !canMove}
@@ -101,7 +101,7 @@ const QueueRow = ({
 				)}
 				<button
 					type="button"
-					className="acoola-ctrl acoola-row-remove"
+					className="akoola-ctrl akoola-row-remove"
 					title={t("queue.removeTitle")}
 					aria-label={t("queue.remove", { label: item.label })}
 					disabled={isBusy || !canRemove}
@@ -196,17 +196,17 @@ const Queue = ({
 	};
 
 	return (
-		<div className="acoola-section">
-			<div className="acoola-section-head">
-				<span className="acoola-section-title">{t("queue.next")}</span>
-				<span className="acoola-section-count">
+		<div className="akoola-section">
+			<div className="akoola-section-head">
+				<span className="akoola-section-title">{t("queue.next")}</span>
+				<span className="akoola-section-count">
 					{t("queue.count", { count: queue.length })}
 				</span>
 			</div>
 
 			<ol
 				ref={listRef}
-				className="acoola-list"
+				className="akoola-list"
 				aria-label={t("queue.reorderHint")}
 				onDragStart={(event) => {
 					const target = dropPosition(event);

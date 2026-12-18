@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "acoola-music-bot",
+      "name": "akoola-music-bot",
       "dependencies": {
         "@spotify/web-api-ts-sdk": "^1.2.0",
         "i18next": "^27.2.12",

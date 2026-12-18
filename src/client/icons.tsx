@@ -110,7 +110,7 @@ const ProviderIcon = ({ provider, size = 16, youtubeMusic = true }: IconProps & 
 
 	return (
 		<span
-			className="acoola-provider-icon"
+			className="akoola-provider-icon"
 			style={{ width: size, height: size, maskImage: `url("${url}")`, WebkitMaskImage: `url("${url}")` }}
 			aria-hidden="true"
 		/>

@@ -1,5 +1,5 @@
 {
-  "name": "acoola-music-bot",
+  "name": "akoola-music-bot",
   "version": "0.1.23",
   "module": "src/server/index.ts",
   "type": "module",

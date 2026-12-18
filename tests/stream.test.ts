@@ -12,7 +12,7 @@ const bytes = (text: string): Uint8Array =>
 	new TextEncoder().encode(text);
 
 test("local yt-dlp streaming receives a temporary cookie jar", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "acoola-stream-cookie-test-"));
+	const directory = await mkdtemp(join(tmpdir(), "akoola-stream-cookie-test-"));
 	const binary = join(directory, "yt-dlp");
 	const marker = join(directory, "cookie-path");
 	const previous = process.env.YT_DLP_BIN;
@@ -36,7 +36,7 @@ dd if=/dev/zero bs=1024 count=1 2>/dev/null
 	try {
 		const opened = await openYtDlp("https://example.test/track", { kind: "direct" }, new AbortController().signal, undefined, "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tFALSE\t0\tsession\tsecret\n");
 
-		expect(await readFile(marker, "utf8")).toContain("acoola-ytdlp-cookies-");
+		expect(await readFile(marker, "utf8")).toContain("akoola-ytdlp-cookies-");
 		opened.cancel();
 
 		const cookiePath = await readFile(marker, "utf8");
@@ -341,7 +341,7 @@ describe("stream deadline", () => {
 	});
 
 	test("a start deadline does not cut audio that already started", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "acoola-ytdlp-"));
+		const directory = await mkdtemp(join(tmpdir(), "akoola-ytdlp-"));
 		const file = join(directory, "yt-dlp");
 
 		await Bun.write(
@@ -450,7 +450,7 @@ describe("stream deadline", () => {
 	});
 
 	test("a yt-dlp deadline keeps stderr", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "acoola-ytdlp-"));
+		const directory = await mkdtemp(join(tmpdir(), "akoola-ytdlp-"));
 		const file = join(directory, "yt-dlp");
 
 		await Bun.write(file, "#!/bin/sh\necho 'ERROR: Sign in to confirm you are not a bot' >&2\nsleep 30\n");

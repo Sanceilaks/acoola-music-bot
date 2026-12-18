@@ -52,7 +52,7 @@ test("disabled artwork keeps CDN URLs and enabled artwork uses opaque IDs", () =
 
 	const route = artworkUrlForTrack(config, "spotify", source);
 
-	expect(route).toMatch(/^\/plugins\/acoola-music-bot\/artwork\/[a-f0-9]{48}$/);
+	expect(route).toMatch(/^\/plugins\/akoola-music-bot\/artwork\/[a-f0-9]{48}$/);
 	expect(route).not.toContain("scdn.co");
 	expect(artworkUrlForTrack(config, "spotify", source)).toBe(route);
 	expect(artworkUrlForTrack(config, "spotify", "https://127.0.0.1/private")).toBeNull();
@@ -93,7 +93,7 @@ test("concurrent requests share one bounded fetch and cached image", async () =>
 	expect(calls).toBe(1);
 	expect((await callRoute(route)).status).toBe(200);
 	expect(calls).toBe(1);
-	expect((await callRoute(`/plugins/acoola-music-bot/artwork/${"0".repeat(48)}`)).status).toBe(404);
+	expect((await callRoute(`/plugins/akoola-music-bot/artwork/${"0".repeat(48)}`)).status).toBe(404);
 	expect(calls).toBe(1);
 });
 
@@ -242,6 +242,6 @@ test("saving artwork settings refreshes an active thumbnail and stream banner", 
 	registerAdminActions(ctx);
 
 	await save!({ userId: 1 }, { bitrate: "128k", globalProxy: "direct", globalArtworkProxy: "direct" });
-	expect(banner).toMatch(/^\/plugins\/acoola-music-bot\/artwork\/[a-f0-9]{48}$/);
+	expect(banner).toMatch(/^\/plugins\/akoola-music-bot\/artwork\/[a-f0-9]{48}$/);
 	expect(snapshots[0]?.currentThumbnailUrl).toBe(banner);
 });

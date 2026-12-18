@@ -1,6 +1,6 @@
 {
-  "id": "acoola-music-bot",
-  "name": "Acoola Music Bot",
+  "id": "akoola-music-bot",
+  "name": "Akoola Music Bot",
   "author": "voidptr_t",
   "description": "Multi-source music playback for Sharkord voice channels.",
   "sdkVersion": 2,
