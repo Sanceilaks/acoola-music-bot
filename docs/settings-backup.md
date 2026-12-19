@@ -37,7 +37,7 @@ proxy type and listening port match. Other credentials must be entered again on
 the destination. An encrypted backup replaces secrets with those in the file,
 including empty values.
 
-Usque's proxy type, modes, transport, ports, SNI, endpoint and local proxy
+Usque's registration proxy selection, proxy type, modes, transport, ports, SNI, endpoint and local proxy
 credentials are settings and can be transferred. Usque is disabled after every
 import. Installed binaries and WARP registration files are not included: check
 the destination installation and registration before enabling Usque. Queues,

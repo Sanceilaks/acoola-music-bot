@@ -4,7 +4,7 @@ import path from "node:path";
 import { getDataDir, getUsqueBinaryPath } from "../paths";
 import { downloadUsque, isUsqueDownloading } from "../downloads";
 import { getConfig } from "../config/runtime";
-import { usqueProxyUrl, type StoredUsque } from "../config/model";
+import { resolveUsqueRegistrationProxy, usqueProxyUrl, type StoredConfig, type StoredUsque } from "../config/model";
 import { createFetch } from "../net/fetch";
 import type { TMusicContext } from "../context";
 import { text, userError, type UserText } from "../../i18n/text";
@@ -99,8 +99,26 @@ const readBoundedText = async (stream: ReadableStream<Uint8Array>, maxBytes: num
 	return output;
 };
 
-const cli = async (args: string[], timeoutMs = 15_000): Promise<{ code: number; output: string; stdout: string; stderr: string; timedOut: boolean; signal: string | null }> => {
-	const child = Bun.spawn([getUsqueBinaryPath(), ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+const registrationEnv = (config: StoredConfig, inherited: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
+	const env = { ...inherited };
+
+	// Go reads these variables once per process. Isolate the registration route
+	// from the host environment, including NO_PROXY bypasses.
+	for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"])
+		delete env[key];
+
+	const proxy = resolveUsqueRegistrationProxy(config);
+
+	if (proxy.kind === "proxy") {
+		env.HTTPS_PROXY = proxy.endpoint;
+		env.HTTP_PROXY = proxy.endpoint;
+	}
+
+	return env;
+};
+
+const cli = async (args: string[], timeoutMs = 15_000, env?: NodeJS.ProcessEnv): Promise<{ code: number; output: string; stdout: string; stderr: string; timedOut: boolean; signal: string | null }> => {
+	const child = Bun.spawn([getUsqueBinaryPath(), ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env });
 	let timedOut = false;
 
 	const timer = setTimeout(() => {
@@ -541,7 +559,7 @@ const registerUsque = async (log: Pick<TMusicContext["logger"], "error"> | null 
 		await fs.mkdir(path.dirname(registrationPath()), { recursive: true, mode: 0o700 });
 		stage = "running usque register (60 s timeout)";
 
-		const result = await cli(["--config", registrationPath(), "register", "--accept-tos"], 60_000);
+		const result = await cli(["--config", registrationPath(), "register", "--accept-tos"], 60_000, registrationEnv(getConfig()));
 		let registrationIssue = "none";
 
 		const registered = await registration((reason) => {
@@ -592,5 +610,5 @@ const unloadUsque = async (): Promise<void> => {
 	logger = null;
 };
 
-export { buildProcessArgs, initUsque, installUsque, isUsqueInstalling, reconfigureUsque, registerUsque, testUsqueConnection, unregisterUsque, uninstallUsque, unloadUsque, usqueStatus };
+export { buildProcessArgs, registrationEnv, initUsque, installUsque, isUsqueInstalling, reconfigureUsque, registerUsque, testUsqueConnection, unregisterUsque, uninstallUsque, unloadUsque, usqueStatus };
 export type { UsqueCheck, UsqueStatus };

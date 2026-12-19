@@ -115,6 +115,7 @@ type PublicConfig = {
 	ytDlpCookiesConfigured: boolean;
 	usque: {
 		enabled: boolean;
+		registrationProxy: string;
 		proxyType: "http" | "socks5";
 		mode: "standard" | "l4";
 		transport: "h3" | "h2";

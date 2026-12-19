@@ -24,6 +24,7 @@ const configured = (): StoredConfig => {
 	config.globalMetadataSource = ["volna"];
 	config.providers.youtube.streaming = [{ id: "route", mode: "volna", streamerId: "volna", proxy: "inherit-instance" }];
 	config.usque.username = "private-usque-user";
+	config.usque.registrationProxy = "proxy";
 	config.usque.password = "private-usque-password";
 	config.usque.proxyType = "socks5";
 	config.usque.mode = "l4";
@@ -99,6 +100,7 @@ describe("settings backup files", () => {
 		expect(backup.config.globalMetadataSource).toEqual(["volna"]);
 		expect(backup.config.providers.youtube.streaming).toEqual(config.providers.youtube.streaming);
 		expect(backup.config.usque).toMatchObject({ proxyType: "socks5", mode: "l4", transport: "h3", listenPort: 1081, username: "", password: "" });
+		expect(backup.config.usque.registrationProxy).toBe("proxy");
 		expect(config.providers.yandex.token).toBe("private-yandex-token");
 	});
 

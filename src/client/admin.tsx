@@ -1490,6 +1490,7 @@ const UsqueSection = () => {
 	const [endpointPort, setEndpointPort] = useState("");
 	const [listenPort, setListenPort] = useState("");
 	const [authEnabled, setAuthEnabled] = useState(false);
+	const [registrationProxy, setRegistrationProxy] = useState("direct");
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
 
@@ -1521,6 +1522,7 @@ const UsqueSection = () => {
 		setEndpointPort(value.endpointPort?.toString() ?? "");
 		setListenPort(value.listenPort?.toString() ?? "");
 		setAuthEnabled(value.authConfigured);
+		setRegistrationProxy(value.registrationProxy);
 	}, [config]);
 
 	if (!status || !config)
@@ -1730,6 +1732,16 @@ const UsqueSection = () => {
 					</div>
 				)
 				: null}
+			<Field label={t("usque.registrationProxy")} hint={t("usque.registrationProxyHint")}>
+				<ChoiceSelect
+					label={t("usque.registrationProxy")}
+					value={registrationProxy}
+					onChange={setRegistrationProxy}
+					options={proxyChoices(config, false, "any").filter((choice) =>
+						choice.id !== config.usque.proxyId).map((choice) =>
+						({ id: choice.id, label: choiceText(choice, t) }))}
+				/>
+			</Field>
 			<Button
 				type="button"
 				disabled={busy || status.downloading}
@@ -1738,7 +1750,7 @@ const UsqueSection = () => {
 						try {
 							const result = await run(() =>
 								callAction("saveUsque", {
-									enabled, proxyType, mode, transport, sni, endpointAddress,
+									enabled, registrationProxy, proxyType, mode, transport, sni, endpointAddress,
 									endpointPort: parsePort(endpointPort), listenPort: parsePort(listenPort),
 									username: authEnabled ? username : undefined,
 									password: authEnabled ? password : undefined,

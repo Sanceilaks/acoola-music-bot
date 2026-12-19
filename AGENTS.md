@@ -43,6 +43,8 @@ Do not change any README unless the task explicitly requires that change. Think 
 
 ## Scope
 
+- Usque Registration Proxy defaults to Direct and may select a saved HTTP/HTTPS/SOCKS5 proxy, excluding its own managed WARP proxy. Only the registration child process receives proxy environment variables; inherited proxy and bypass variables are cleared for this process. Never modify the host environment. Registration proxy references block proxy deletion and are included in settings backups.
+
 - Change only what the task requires. Do not refactor unrelated code, add a speculative abstraction, or keep a redundant compatibility layer.
 - Remove a superseded implementation once its replacement is in place. Do not keep the old one beside it. Preserve credentials, cookies, and other user data.
 - Do not deploy or edit other infrastructure unless the task says so. When it does, ship the validated build and delete the obsolete artifact. Replacing a bind-mounted wrapper must keep the same inode.

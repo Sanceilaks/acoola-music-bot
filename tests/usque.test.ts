@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { extractUsqueBinary } from "../src/server/usque/archive";
-import { buildProcessArgs, initUsque, registerUsque, unloadUsque } from "../src/server/usque/runtime";
+import { buildProcessArgs, registrationEnv, initUsque, registerUsque, unloadUsque } from "../src/server/usque/runtime";
 import type { TMusicContext } from "../src/server/context";
 import { getDataDir, setDataDir } from "../src/server/paths";
 import { getConfig, replaceConfig } from "../src/server/config/runtime";
@@ -14,6 +14,7 @@ import {
 	deleteProxy,
 	normalizeConfig,
 	publicConfig,
+	resolveUsqueRegistrationProxy,
 	saveUsque,
 	type StoredConfig,
 	type StoredUsque,
@@ -113,6 +114,103 @@ const enabledUsque = (config: StoredConfig): StoredUsque =>
 	});
 
 describe("Usque configuration", () => {
+	test.skipIf(process.platform === "win32")("registration passes its proxy to the child process without modifying the host environment", async () => {
+		const previousDir = getDataDir();
+		const previousConfig = getConfig();
+		const previousEnv = { ...process.env };
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "akoola-usque-registration-"));
+
+		try {
+			setDataDir(directory);
+			await fs.mkdir(path.join(directory, "bin"));
+			await fs.writeFile(path.join(directory, "bin", "usque"), `#!${process.execPath}
+const configPath = process.argv[process.argv.indexOf("--config") + 1];
+await Bun.write(configPath + ".env.json", JSON.stringify({ HTTP_PROXY: process.env.HTTP_PROXY, HTTPS_PROXY: process.env.HTTPS_PROXY, NO_PROXY: process.env.NO_PROXY }));
+await Bun.write(configPath, JSON.stringify({ private_key: "test", endpoint_pub_key: "test", id: "test", access_token: "test" }));
+`, { mode: 0o700 });
+
+			for (const protocol of ["direct", "http", "https", "socks5"]) {
+				const config = defaultConfig();
+
+				config.proxies = [{ id: "upstream", name: "Upstream", url: `${protocol === "direct" ? "http" : protocol}://proxy.example:8080`, username: "test-user", password: "test-password" }];
+				config.usque.registrationProxy = protocol === "direct" ? "direct" : "upstream";
+				replaceConfig(config);
+				await registerUsque();
+
+				const captured = JSON.parse(await fs.readFile(path.join(directory, "usque", "registration.json.env.json"), "utf8"));
+
+				expect(captured).toEqual(protocol === "direct"
+					? {}
+					: {
+						HTTP_PROXY: `${protocol}://test-user:test-password@proxy.example:8080${protocol === "socks5" ? "" : "/"}`,
+						HTTPS_PROXY: `${protocol}://test-user:test-password@proxy.example:8080${protocol === "socks5" ? "" : "/"}`
+					});
+				await fs.rm(path.join(directory, "usque", "registration.json"));
+			}
+
+			expect({ ...process.env }).toEqual(previousEnv);
+		} finally {
+			setDataDir(previousDir);
+			replaceConfig(previousConfig);
+			await fs.rm(directory, { recursive: true, force: true });
+		}
+	});
+
+	test("registration proxy persists, blocks deletion, and rejects missing and managed WARP proxies", () => {
+		const config = defaultConfig();
+
+		config.proxies = [{ id: "upstream", name: "Upstream", url: "socks5://proxy.example:1080", username: "user", password: "secret" }];
+
+		const saved = saveUsque(config, usqueInput(config, { registrationProxy: "upstream" }));
+
+		expect(normalizeConfig(saved).usque.registrationProxy).toBe("upstream");
+		expect(publicConfig(saved).usque.registrationProxy).toBe("upstream");
+		expect(resolveUsqueRegistrationProxy(saved)).toMatchObject({ kind: "proxy", protocol: "socks5" });
+		expect(() =>
+			deleteProxy(saved, "upstream")).toThrow(/admin.proxyInUse/);
+		expect(() =>
+			saveUsque(saved, usqueInput(saved, { registrationProxy: "missing" }))).toThrow(/admin.proxyMissing/);
+		expect(() =>
+			saveUsque(saved, usqueInput(saved, { registrationProxy: "inherit" }))).toThrow(/admin.proxyMissing/);
+
+		const warp = addWarpProxy(saved);
+
+		expect(() =>
+			saveUsque(warp, usqueInput(warp, { registrationProxy: warp.usque.proxyId! }))).toThrow(/usque.registrationProxySelf/);
+		expect(saveUsque(saved, usqueInput(saved)).usque.registrationProxy).toBe("upstream");
+		expect(resolveUsqueRegistrationProxy(saveUsque(saved, usqueInput(saved, { registrationProxy: "direct" })))).toEqual({ kind: "direct" });
+	});
+
+	test("registration proxy environment is isolated, includes credentials and overrides bypasses", () => {
+		const inherited = {
+			PATH: "/bin", HTTPS_PROXY: "http://wrong.example:8080", HTTP_PROXY: "http://wrong.example:8080",
+			http_proxy: "http://lower.example:8080", https_proxy: "http://lower.example:8080",
+			ALL_PROXY: "socks5://wrong.example:1080", all_proxy: "socks5://wrong.example:1080",
+			NO_PROXY: "*", no_proxy: "*"
+		};
+
+		const original = { ...inherited };
+		const config = defaultConfig();
+
+		expect(registrationEnv(config, inherited)).toEqual({ PATH: "/bin" });
+		expect(normalizeConfig({ version: 1, usque: {} }).usque.registrationProxy).toBe("direct");
+
+		for (const protocol of ["http", "https", "socks5"]) {
+			config.proxies = [{ id: "upstream", name: "Upstream", url: `${protocol}://proxy.example:8080`, username: "user@name", password: "p@ss:word" }];
+			config.usque.registrationProxy = "upstream";
+
+			const endpoint = `${protocol}://user%40name:p%40ss%3Aword@proxy.example:8080${protocol === "socks5" ? "" : "/"}`;
+
+			expect(registrationEnv(config, inherited)).toEqual({ PATH: "/bin", HTTP_PROXY: endpoint, HTTPS_PROXY: endpoint });
+		}
+
+		expect(inherited).toEqual(original);
+		expect(JSON.stringify(publicConfig(config))).not.toContain("p@ss:word");
+		config.usque.registrationProxy = "missing";
+		expect(() =>
+			registrationEnv(config, inherited)).toThrow(/admin.proxyMissing/);
+	});
+
 	test.skipIf(process.platform === "win32")("runtime process failures retain stderr and redact credentials", async () => {
 		const previousDir = getDataDir();
 		const previousConfig = getConfig();
@@ -224,6 +322,7 @@ await Bun.write(configPath, JSON.stringify({ id: "device" }));
 
 		expect(base.usque).toEqual({
 			enabled: false,
+			registrationProxy: "direct",
 			proxyType: "http",
 			mode: "standard",
 			transport: "h3",

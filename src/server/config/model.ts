@@ -18,6 +18,7 @@ type ArtworkProxyRef = "inherit" | "disabled" | "direct" | string;
 
 type StoredUsque = {
 	enabled: boolean;
+	registrationProxy: string;
 	proxyType: "http" | "socks5";
 	mode: "standard" | "l4";
 	transport: "h3" | "h2";
@@ -260,6 +261,7 @@ const emptyProvider = (): StoredProvider =>
 const defaultUsque = (): StoredUsque =>
 	({
 		enabled: false,
+		registrationProxy: "direct",
 		proxyType: "http",
 		mode: "standard",
 		transport: "h3",
@@ -283,6 +285,7 @@ const normalizeUsque = (value: unknown): StoredUsque => {
 
 	return {
 		enabled: value.enabled === true,
+		registrationProxy: typeof value.registrationProxy === "string" && value.registrationProxy.trim() ? value.registrationProxy.trim() : "direct",
 		proxyType: value.proxyType === "socks5" ? "socks5" : "http",
 		mode: value.mode === "l4" ? "l4" : "standard",
 		transport: value.transport === "h2" ? "h2" : "h3",
@@ -687,6 +690,18 @@ const resolveGlobal = (config: StoredConfig): EffectiveProxy =>
 		config.globalProxy === "direct" ? { kind: "direct" } : namedProxy(config, config.globalProxy)
 	);
 
+const resolveUsqueRegistrationProxy = (config: StoredConfig): EffectiveProxy => {
+	const ref = config.usque.registrationProxy;
+
+	if (ref === "direct")
+		return { kind: "direct" };
+
+	if (ref === config.usque.proxyId)
+		throw userError("usque.registrationProxySelf");
+
+	return namedProxy(config, ref);
+};
+
 const resolveChain = (config: StoredConfig, ref: ProxyRef, fallback: EffectiveProxy): EffectiveProxy => {
 	if (ref === "direct")
 		return { kind: "direct" };
@@ -854,6 +869,7 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 		ytDlpCookiesConfigured: config.ytDlpCookies.length > 0,
 		usque: {
 			enabled: config.usque.enabled,
+			registrationProxy: config.usque.registrationProxy,
 			proxyType: config.usque.proxyType,
 			mode: config.usque.mode,
 			transport: config.usque.transport,
@@ -935,6 +951,9 @@ const availability = (config: StoredConfig): Record<MusicProviderId, boolean> =>
 	});
 
 const proxyReferencedBy = (config: StoredConfig, id: string): boolean => {
+	if (config.usque.registrationProxy === id)
+		return true;
+
 	if (config.globalProxy === id || config.globalArtworkProxy === id || config.globalStreamingProxy === id)
 		return true;
 
@@ -989,6 +1008,8 @@ const assertSelectable = (config: StoredConfig, id: string, transport: "js" | "a
 };
 
 const assertProxyRefs = (config: StoredConfig): void => {
+	resolveUsqueRegistrationProxy(config);
+
 	if (Array.isArray(config.globalMetadataSource))
 		for (const id of config.globalMetadataSource)
 			findStreamer(config, id, "volna");
@@ -1129,7 +1150,8 @@ const upsertProxy = (config: StoredConfig, input: ProxyInput): StoredConfig => {
 	return next;
 };
 
-type UsqueInput = Omit<StoredUsque, "username" | "password" | "proxyId"> & {
+type UsqueInput = Omit<StoredUsque, "username" | "password" | "proxyId" | "registrationProxy"> & {
+	registrationProxy?: string;
 	username?: string;
 	password?: string;
 	clearAuth?: boolean;
@@ -1180,6 +1202,7 @@ const saveUsque = (config: StoredConfig, input: UsqueInput): StoredConfig => {
 
 	next.usque = {
 		enabled: input.enabled,
+		registrationProxy: input.registrationProxy ?? config.usque.registrationProxy,
 		proxyType: input.proxyType,
 		mode: input.mode,
 		transport: input.transport,
@@ -1191,6 +1214,8 @@ const saveUsque = (config: StoredConfig, input: UsqueInput): StoredConfig => {
 		password,
 		proxyId: config.usque.proxyId
 	};
+
+	resolveUsqueRegistrationProxy(next);
 
 	if (next.usque.proxyId)
 		next = upsertProxy(next, {
@@ -1584,6 +1609,7 @@ export {
 	resolveMetadataStreamerIds,
 	resolveArtworkProxy,
 	resolveInstanceProxy,
+	resolveUsqueRegistrationProxy,
 	saveGeneral,
 	saveProvider,
 	saveUsque,
