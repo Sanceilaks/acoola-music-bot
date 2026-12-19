@@ -69,7 +69,7 @@ const registerPlayerActions = (
 
 	actions.register({
 		name: "playSearchResult",
-		description: "Immediately plays the exact track selected in search results",
+		description: "Queues the exact track selected in search results, or starts playback when idle",
 		requires: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			await assertFfmpegReady();
@@ -81,22 +81,9 @@ const registerPlayerActions = (
 			if (track.sourceId === "local" || !options.config.providers[track.sourceId].enabled)
 				throw userError("source.disabled");
 
-			const message = await withChannelLock(channelId, async () => {
-				if (payload.queue === true)
-					return queueOrStart(ctx, channelId, [track], invoker.userId, options);
-
-				const state = getState(channelId);
-
-				state.fastFails = 0;
-				state.failedTracks.clear();
-
-				if (channelHasLivePlayback(state)) {
-					completeQueueTrack(channelId, state.currentTrack, "skipped");
-					retireLivePlayback(ctx, channelId);
-				}
-
-				return startMusicStream(ctx, channelId, { ...track, invokerUserId: invoker.userId }, options);
-			});
+			const message = await withChannelLock(channelId, () =>
+				queueOrStart(ctx, channelId, [track], invoker.userId, options)
+			);
 
 			return buildActionResult(ctx, message, channelId);
 		}

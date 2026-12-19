@@ -365,11 +365,11 @@ const usePlayer = () => {
 		searchResults,
 		searchSettings,
 		clearSearch,
-		playSearchResult: (id: string, queue = false) => {
+		playSearchResult: (id: string) => {
 			clearSearch();
 
 			return run(() =>
-				callAction("playSearchResult", { id, queue }), true, true);
+				callAction("playSearchResult", { id }), true, true);
 		},
 		play: (query: string) =>
 			run(() =>

@@ -327,7 +327,7 @@ type TSharkord = {
 			response: { enabled: boolean; live: boolean };
 		};
 		playSearchResult: {
-			payload: { id: string; queue?: boolean };
+			payload: { id: string };
 			response: PlayerActionResponse;
 		};
 		removeQueueItem: {

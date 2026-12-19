@@ -121,7 +121,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 		const first = live && !isLink ? searchResults[0] : undefined;
 
 		if (first)
-			void controller.playSearchResult(first.id, true);
+			void controller.playSearchResult(first.id);
 		else {
 			clearSearch();
 			void play(trimmed);
