@@ -14,6 +14,8 @@ Album support includes Spotify `/album/<id>` (also localized, embed, and URI for
 
 Text search, YouTube Music `/browse/…` album links, and other collections such as SoundCloud profiles still use the original provider. Search is not sent to Volna, even though its API offers search for some providers. Spotify still needs its client ID and secret for native search or when Provider Default is selected; public Spotify albums through Volna do not need those credentials.
 
+To import liked SoundCloud tracks, use the profile's `https://soundcloud.com/<profile>/likes` link with SoundCloud's effective **Metadata Source** set to **Provider Default**. The first 500 entries in the likes feed are considered per import. Liked sets and unplayable entries are skipped; playable tracks retain their order and repetitions. A bare profile link keeps its existing behavior. Volna support is tracked in [Volna #24](https://github.com/Sanceilaks/volna/issues/24).
+
 ## Yandex Music
 
 Set the OAuth token under **Sources → Yandex** and enable **Allow credential forwarding** on the Volna connection. This currently applies to the Yandex Music token and requires HTTPS or direct HTTP to a loopback address. Select the connection for Yandex metadata, streaming, or both. Akoola adds `X-Yandex-Music-Token` only on Yandex metadata and stream requests to that connection. Native Yandex requests continue to use `Authorization: OAuth …` at `https://api.music.yandex.net`.
