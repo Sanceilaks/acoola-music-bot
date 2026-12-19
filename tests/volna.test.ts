@@ -43,6 +43,110 @@ const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/a
 };
 
 describe("Volna", () => {
+	test("default streaming follows effective metadata servers dynamically for every provider", () => {
+		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "One", baseUrl: "https://one.example", trustYandex: true });
+
+		config = upsertStreamer(config, { kind: "volna", name: "Two", baseUrl: "https://two.example", trustYandex: true });
+
+		const [one, two] = config.streamers;
+
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [one!.id, two!.id] });
+
+		for (const provider of ["youtube", "spotify", "soundcloud", "yandex"] as const) {
+			const plans = plansFor(config, provider, "https://media.example/track");
+
+			const view = publicConfig(config).providers.find(({ id }) =>
+				id === provider)!;
+
+			expect(plans.map((plan) =>
+				({ mode: plan.mode, server: plan.streamer?.id, proxy: plan.proxy.kind }))).toEqual([
+				{ mode: "volna", server: one!.id, proxy: "direct" },
+				{ mode: "volna", server: two!.id, proxy: "direct" }
+			]);
+			expect(new Set(plans.map((plan) =>
+				plan.id)).size).toBe(2);
+			expect(view).toMatchObject({ defaultStreaming: true, streaming: null, defaultStreamingMode: "volna" });
+			expect(normalizeConfig(config).providers[provider].streaming).toBeNull();
+		}
+
+		config = saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit", metadataSource: "provider" });
+		config = saveProvider(config, { id: "spotify", enabled: true, proxy: "inherit", metadataSource: [one!.id] });
+		config = saveProvider(config, { id: "soundcloud", enabled: true, proxy: "inherit", streaming: [{ mode: "raw-link", proxy: "direct" }] });
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [two!.id] });
+		expect(plansFor(config, "youtube", "")[0]!.mode).toBe("yt-dlp");
+		expect(plansFor(config, "spotify", "").map((plan) =>
+			plan.streamer?.id)).toEqual([one!.id]);
+		expect(plansFor(config, "yandex", "").map((plan) =>
+			plan.streamer?.id)).toEqual([two!.id]);
+		expect(plansFor(config, "soundcloud", "")[0]!.mode).toBe("raw-link");
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: "provider" });
+		expect(plansFor(config, "yandex", "")[0]!.mode).toBe("raw-link");
+		config = saveProvider(config, { id: "soundcloud", enabled: true, proxy: "inherit", streaming: [] });
+		expect(plansFor(config, "soundcloud", "")).toEqual([]);
+	});
+
+	test("default Volna entries inherit each instance streaming route and enforce Yandex trust on that route", () => {
+		let config = upsertProxy(defaultConfig(), { name: "Audio", url: "http://proxy.example:8080" });
+
+		config = upsertStreamer(config, { kind: "volna", name: "Loopback", baseUrl: "http://127.0.0.1:8081", proxy: "inherit", trustYandex: true });
+
+		const proxy = config.proxies[0]!;
+		const server = config.streamers[0]!;
+
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [server.id], globalStreamingProxy: proxy.id });
+		expect(plansFor(config, "spotify", "")[0]!.proxy).toMatchObject({ kind: "proxy", id: proxy.id });
+		expect(() =>
+			saveProvider(config, { id: "yandex", enabled: true, proxy: "direct", token: "test-token" })).toThrow(/admin.volnaTrustRequired/);
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalStreamingProxy: "direct" });
+		expect(() =>
+			saveProvider(config, { id: "yandex", enabled: true, proxy: "direct", token: "test-token" })).not.toThrow();
+	});
+
+	test("races default metadata-selected Volna audio requests and cancels the loser", async () => {
+		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "Slow", baseUrl: "https://slow.example" });
+
+		config = upsertStreamer(config, { kind: "volna", name: "Fast", baseUrl: "https://fast.example" });
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) =>
+			id) });
+
+		const started = Promise.withResolvers<void>();
+		const calls: string[] = [];
+		let cancelled = false;
+
+		stubFetch(async (input, init) => {
+			const host = new URL(String(input)).hostname;
+
+			calls.push(host);
+
+			if (host === "slow.example") {
+				started.resolve();
+
+				return new Promise((_resolve, reject) => {
+					init!.signal!.addEventListener("abort", () => {
+						cancelled = true;
+						reject(init!.signal!.reason);
+					}, { once: true });
+				});
+			}
+
+			await started.promise;
+
+			return new Response("ID3playable-audio");
+		});
+
+		const track = mapVolnaMetadata({ id: "Spotify123", source: "spotify", title: "Track" }, "spotify", sourceUrl).tracks[0]!;
+		const audio = await openTrackAudio(track, { config, bitrate: config.bitrate });
+
+		try {
+			expect(calls).toEqual(["slow.example", "fast.example"]);
+			expect(audio.route).toContain("Volna Fast");
+			expect(cancelled).toBe(true);
+			expect(config.providers.spotify.streaming).toBeNull();
+		} finally {
+			await audio.remove?.();
+		}
+	});
+
 	test("races all selected metadata servers and cancels losers after the first valid result", async () => {
 		let config = defaultConfig();
 

@@ -26,6 +26,8 @@ Selected Volna metadata servers race track, supported album, and playlist reques
 
 ## Streaming entries
 
+Without a custom streaming list, a source uses all Volna servers from its effective Metadata Source selection, including inheritance from General. Each generated entry inherits its instance streaming proxy and participates in the existing audio race. The list is resolved dynamically and is not saved as a snapshot. Provider Default uses the native provider streaming default. Explicit streaming lists override the generated defaults.
+
 Volna and YDLS entries default to Inherit from instance. Local yt-dlp and Raw link entries default to Inherit from service. The selectors offer separate inheritance routes:
 
 - **Inherit from instance:** use the selected Volna/YDLS instance's Proxy. Its Inherit from General resolves to global Streaming Proxy. This option is unavailable for local modes.

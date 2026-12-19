@@ -825,7 +825,13 @@ const toPublicEffective = (proxy: EffectiveProxy): PublicEffective =>
 const toPublicArtworkEffective = (proxy: EffectiveProxy | null): PublicArtworkEffective =>
 	proxy ? toPublicEffective(proxy) : { kind: "disabled" };
 
-const defaultStreaming = (provider: MusicProviderId): StoredStreaming[] => {
+const defaultStreaming = (config: StoredConfig, provider: MusicProviderId): StoredStreaming[] => {
+	const servers = resolveMetadataStreamerIds(config, provider);
+
+	if (servers.length)
+		return servers.map((streamerId) =>
+			({ id: `default-volna-${streamerId}`, mode: "volna", proxy: defaultStreamingProxy("volna"), streamerId }));
+
 	const mode = defaultStreamingMode(provider);
 	const proxy = defaultStreamingProxy(mode);
 
@@ -833,7 +839,7 @@ const defaultStreaming = (provider: MusicProviderId): StoredStreaming[] => {
 };
 
 const streamingEntries = (config: StoredConfig, provider: MusicProviderId): StoredStreaming[] =>
-	config.providers[provider].streaming ?? defaultStreaming(provider);
+	config.providers[provider].streaming ?? defaultStreaming(config, provider);
 
 const usesDefaultStreaming = (provider: StoredProvider): boolean =>
 	provider.streaming === null;
@@ -936,7 +942,7 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 							effective: toPublicEffective(resolveEntryProxy(config, id, entry))
 						})),
 				streamingModes: [...streamingModes(id)],
-				defaultStreamingMode: defaultStreamingMode(id),
+				defaultStreamingMode: defaultStreaming(config, id)[0]!.mode,
 				defaultStreaming: usesDefaultStreaming(provider)
 			};
 		})
@@ -1067,7 +1073,7 @@ const assertProxyRefs = (config: StoredConfig): void => {
 			if (entry.mode === "ydls" || entry.mode === "volna") {
 				const streamer = findStreamer(config, entry.streamerId, entry.mode);
 
-				if (providerId === "yandex")
+				if (providerId === "yandex" && (provider.streaming !== null || provider.metadataSource !== "inherit" || (provider.enabled && provider.token.trim())))
 					assertVolnaTrust(streamer, resolveEntryProxy(config, providerId, entry));
 			}
 		}

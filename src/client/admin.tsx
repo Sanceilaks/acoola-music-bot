@@ -3,7 +3,7 @@ import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, S
 import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, StreamerCheckResult, UsqueStatus, UserText } from "../contract";
 import { parseUserText } from "../i18n/text";
 import { DEFAULT_SEARCH_RESULT_LIMIT, MAX_SEARCH_RESULT_LIMIT, isSearchResultLimit } from "../search";
-import { defaultStreamingProxy, type StreamerKind } from "../streaming";
+import { defaultStreamingMode, defaultStreamingProxy, type StreamerKind } from "../streaming";
 import { metadataSourceValues, selectMetadataSource, type GlobalMetadataSource } from "../metadata";
 import { i18n, usePluginT } from "./i18n";
 import { BackupTab } from "./backups";
@@ -921,6 +921,19 @@ const SourceCard = ({
 	const volnaServers = config.streamers.filter((item) =>
 		item.kind === "volna" && (provider.id !== "yandex" || item.trustYandex));
 
+	const effectiveMetadataSource = metadataSource === "inherit" ? config.globalMetadataSource : metadataSource;
+
+	const defaultVolnaServers = Array.isArray(effectiveMetadataSource)
+		? effectiveMetadataSource.flatMap((id) => {
+			const server = config.streamers.find((item) =>
+				item.id === id && item.kind === "volna");
+
+			return server ? [server] : [];
+		})
+		: [];
+
+	const defaultMode = defaultVolnaServers.length ? "volna" : defaultStreamingMode(provider.id);
+
 	useEffect(() => {
 		setEnabled(provider.enabled);
 		setProxy(provider.proxy);
@@ -1080,7 +1093,16 @@ const SourceCard = ({
 				title={t("admin.sectionStreaming")}
 				description={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
 			>
-				{streaming === null ? <p className="text-sm text-muted-foreground">{t("admin.defaultStreamingNote")}</p> : null}
+				{streaming === null
+					? (
+						<p className="text-sm text-muted-foreground">
+							{defaultVolnaServers.length
+								? t("admin.defaultVolnaStreamingNote", { servers: defaultVolnaServers.map((server) =>
+									server.name).join(", ") })
+								: t("admin.defaultStreamingNote")}
+						</p>
+					)
+					: null}
 				<Button
 					type="button"
 					variant="outline"
@@ -1175,12 +1197,10 @@ const SourceCard = ({
 								...(current ?? []),
 								{
 									id: crypto.randomUUID(),
-									mode: provider.defaultStreamingMode,
-									proxy: defaultStreamingProxy(provider.defaultStreamingMode),
-									streamerId: null,
-									effective: provider.defaultStreamingMode === "ydls" || provider.defaultStreamingMode === "volna"
-										? { kind: "direct" }
-										: provider.streamingEffective
+									mode: defaultMode,
+									proxy: defaultStreamingProxy(defaultMode),
+									streamerId: defaultVolnaServers[0]?.id ?? null,
+									effective: defaultVolnaServers[0]?.streamingEffective ?? provider.streamingEffective
 								}
 							])}
 				>

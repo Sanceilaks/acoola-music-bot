@@ -138,6 +138,7 @@
   "admin.clientSecretHint": "Required for Spotify search and native metadata. A blank field keeps the saved secret.",
   "admin.delete": "Delete",
   "admin.defaultStreamingNote": "Nothing custom is saved. Playback uses the provider's default streaming entry.",
+  "admin.defaultVolnaStreamingNote": "No custom streaming list is selected. Playback uses the Metadata Source Volna servers in parallel: {{servers}}. Each server uses its own streaming proxy; the first playable response wins.",
   "admin.direct": "Direct",
   "admin.artworkDisabled": "Disabled",
   "admin.artworkProxy": "Artwork proxy",
