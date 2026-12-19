@@ -1,6 +1,6 @@
 # Proxy routing
 
-General has independent Metadata Proxy, Artwork Proxy, and Streaming Proxy settings. All default to Direct except Artwork Proxy, which defaults to Disabled. Native provider requests use the source Metadata Proxy, then General when inherited. Source metadata settings do not override a Volna instance.
+General has independent Metadata Proxy, Artwork Proxy, and Streaming Proxy settings. All default to Direct except Artwork Proxy, which defaults to Disabled. Native provider requests use the source Metadata Proxy, then General when inherited. This includes Spotify access token requests even when Spotify metadata or playback uses Volna. The source Metadata Proxy does not override the routes for requests to Volna itself.
 
 ## Volna and YDLS instances
 

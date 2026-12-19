@@ -52,6 +52,7 @@ type StoredStreamer = {
 	kind: StreamerKind;
 	proxy: ProxyRef;
 	trustYandex: boolean;
+	trustSpotify: boolean;
 };
 
 type StoredStreaming = {
@@ -116,6 +117,7 @@ type PublicStreamer = {
 	metadataEffective: PublicEffective | null;
 	streamingEffective: PublicEffective;
 	trustYandex: boolean;
+	trustSpotify: boolean;
 };
 
 type PublicEffective
@@ -235,7 +237,7 @@ const readHeaders = (entry: Record<string, unknown>): StoredHeader[] => {
 	return rows.filter((header) => {
 		const key = headerKey(header.name);
 
-		if (seen.has(key))
+		if (key === "x-spotify-token" || seen.has(key))
 			return false;
 
 		seen.add(key);
@@ -482,7 +484,8 @@ const normalizeConfig = (value: unknown): StoredConfig => {
 					headers: readHeaders(entry),
 					kind: entry.kind === "volna" ? "volna" as const : "ydls" as const,
 					proxy: asProxyRef(entry.proxy ?? "direct"),
-					trustYandex: entry.kind === "volna" && entry.trustYandex === true
+					trustYandex: entry.kind === "volna" && entry.trustYandex === true,
+					trustSpotify: entry.kind === "volna" && entry.trustSpotify === true
 				}
 			];
 		})
@@ -801,12 +804,17 @@ const findStreamer = (config: StoredConfig, id: string | null, kind: StreamerKin
 	return streamer;
 };
 
-const assertVolnaTrust = (streamer: StoredStreamer, proxy: EffectiveProxy): void => {
+const assertVolnaTrust = (
+	streamer: StoredStreamer,
+	proxy: EffectiveProxy,
+	provider: "yandex" | "spotify" = "yandex"
+): void => {
 	const url = assertStreamerUrl(streamer.baseUrl);
 	const local = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+	const trusted = provider === "spotify" ? streamer.trustSpotify : streamer.trustYandex;
 
-	if (!streamer.trustYandex || (url.protocol !== "https:" && !(local && proxy.kind === "direct")))
-		throw userError("admin.volnaTrustRequired");
+	if (streamer.kind !== "volna" || !trusted || (url.protocol !== "https:" && !(local && proxy.kind === "direct")))
+		throw userError(provider === "spotify" ? "admin.volnaSpotifyTrustRequired" : "admin.volnaTrustRequired");
 };
 
 const resolveEntryProxy = (
@@ -844,11 +852,7 @@ const streamingEntries = (config: StoredConfig, provider: MusicProviderId): Stor
 const usesDefaultStreaming = (provider: StoredProvider): boolean =>
 	provider.streaming === null;
 
-const providerAvailable = (
-	id: MusicProviderId,
-	provider: StoredProvider,
-	metadataSources: string[] = Array.isArray(provider.metadataSource) ? provider.metadataSource : []
-): boolean => {
+const providerAvailable = (id: MusicProviderId, provider: StoredProvider): boolean => {
 	if (!provider.enabled)
 		return false;
 
@@ -856,7 +860,7 @@ const providerAvailable = (
 		return provider.token.trim().length > 0;
 
 	if (id === "spotify")
-		return metadataSources.length > 0 || (provider.clientId.trim().length > 0 && provider.clientSecret.trim().length > 0);
+		return provider.clientId.trim().length > 0 && provider.clientSecret.trim().length > 0;
 
 	return true;
 };
@@ -906,6 +910,7 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 				metadataEffective: streamer.kind === "volna" ? toPublicEffective(resolveInstanceProxy(config, streamer, "metadata")) : null,
 				streamingEffective: toPublicEffective(resolveInstanceProxy(config, streamer, "streaming")),
 				trustYandex: streamer.trustYandex,
+				trustSpotify: streamer.trustSpotify,
 				headers: streamer.headers.map((header) =>
 					({ name: header.name }))
 			})),
@@ -916,7 +921,7 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 			return {
 				id,
 				enabled: provider.enabled,
-				available: providerAvailable(id, provider, resolveMetadataStreamerIds(config, id)),
+				available: providerAvailable(id, provider),
 				proxy: provider.proxy,
 				effective: toPublicEffective(resolveMetadataProxy(config, id)),
 				artworkProxy: provider.artworkProxy,
@@ -950,10 +955,10 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 
 const availability = (config: StoredConfig): Record<MusicProviderId, boolean> =>
 	({
-		youtube: providerAvailable("youtube", config.providers.youtube, resolveMetadataStreamerIds(config, "youtube")),
-		spotify: providerAvailable("spotify", config.providers.spotify, resolveMetadataStreamerIds(config, "spotify")),
-		soundcloud: providerAvailable("soundcloud", config.providers.soundcloud, resolveMetadataStreamerIds(config, "soundcloud")),
-		yandex: providerAvailable("yandex", config.providers.yandex, resolveMetadataStreamerIds(config, "yandex"))
+		youtube: providerAvailable("youtube", config.providers.youtube),
+		spotify: providerAvailable("spotify", config.providers.spotify),
+		soundcloud: providerAvailable("soundcloud", config.providers.soundcloud),
+		yandex: providerAvailable("yandex", config.providers.yandex)
 	});
 
 const proxyReferencedBy = (config: StoredConfig, id: string): boolean => {
@@ -1037,6 +1042,9 @@ const assertProxyRefs = (config: StoredConfig): void => {
 
 			if (streamer.trustYandex)
 				assertVolnaTrust(streamer, { kind: "direct" });
+
+			if (streamer.trustSpotify)
+				assertVolnaTrust(streamer, { kind: "direct" }, "spotify");
 		}
 	}
 
@@ -1280,6 +1288,7 @@ type StreamerInput = {
 	kind?: StreamerKind;
 	proxy?: ProxyRef;
 	trustYandex?: boolean;
+	trustSpotify?: boolean;
 };
 
 const mergeHeaders = (existing: StoredHeader[], input: HeaderInput[] | undefined): StoredHeader[] => {
@@ -1354,11 +1363,16 @@ const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfi
 		kind,
 		proxy: input.proxy === undefined ? existing?.proxy ?? "direct" : asProxyRef(input.proxy),
 		trustYandex: kind === "volna" && (input.trustYandex ?? existing?.trustYandex ?? false),
+		trustSpotify: kind === "volna" && (input.trustSpotify ?? existing?.trustSpotify ?? false),
 		id: existing?.id ?? newId(),
 		name,
 		baseUrl: publicUrl(url.toString()),
 		headers: mergeHeaders(existing?.headers ?? [], input.headers)
 	};
+
+	if (stored.headers.some((header) =>
+		headerKey(header.name) === "x-spotify-token"))
+		throw userError("admin.volnaSpotifyTokenHeader");
 
 	if (kind === "volna" && stored.headers.some((header) =>
 		headerKey(header.name) === "x-yandex-music-token"))
