@@ -61,6 +61,19 @@
      style="font-size:32px;font-family:'Pixelify Sans';fill:#b3b3b3"
      aria-label="Bring waves of music to Sharkord" />
   <a
+     href="https://github.com/crystal-pitsa"
+     target="_blank"
+     rel="noopener noreferrer"
+     id="a-credit">
+    <text
+       x="1200"
+       y="578"
+       fill="#b3b3b3"
+       font-family="monospace"
+       font-size="14"
+       text-anchor="end">Icon by @crystal-pitsa</text>
+  </a>
+  <a
      href="https://github.com/Sanceilaks/akoola-music-bot"
      target="_blank"
      id="a6">

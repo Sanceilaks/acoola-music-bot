@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <small>Logo icon by <a href="https://github.com/crystal-pitsa">@crystal-pitsa</a></small>
+</p>
+
+<p align="center">
   <strong>Multi-source music playback for Sharkord voice channels.</strong>
 </p>
 
