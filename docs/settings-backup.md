@@ -53,8 +53,9 @@ The JSON envelope has `format: "akoola-settings"`, `version: 1`, `createdAt`,
 `pluginVersion`, `includesSecrets` and a `config` object with configuration version
 1. Missing known configuration fields receive current defaults. Unsupported
 format/configuration versions, unknown configuration fields, malformed entries,
-duplicate IDs, invalid URLs/headers, unsupported streaming modes and unresolved
-references are rejected rather than silently removed. Plugin version is
+duplicate proxy/server IDs, invalid URLs/headers, unsupported streaming modes and unresolved
+references are rejected rather than silently removed. Duplicate streaming row IDs
+from older clients receive new IDs; all routes and their order are preserved. Plugin version is
 informational; there is no version conversion for future formats yet.
 
 Encrypted files use this binary layout:

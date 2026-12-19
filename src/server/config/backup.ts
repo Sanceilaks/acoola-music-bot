@@ -4,7 +4,7 @@ import { gzip, gunzip } from "node:zlib";
 import manifest from "../../../manifest.json";
 import { MAX_BACKUP_BYTES } from "../../backup";
 import { userError } from "../../i18n/text";
-import { normalizeConfig, saveGeneral, saveUsque, upsertProxy, upsertStreamer, type StoredConfig } from "./model";
+import { normalizeConfig, saveGeneral, saveUsque, uniqueStreamingIds, upsertProxy, upsertStreamer, type StoredConfig } from "./model";
 
 const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_CONFIG_BYTES = 64 * 1024;
@@ -59,11 +59,16 @@ const validateBackupConfig = (value: unknown): StoredConfig => {
 
 	assertSuppliedFields(value, config);
 
-	for (const rows of [config.proxies, config.streamers, ...Object.values(config.providers).map((provider) =>
-		provider.streaming ?? [])])
+	for (const rows of [config.proxies, config.streamers])
 		if (new Set(rows.map((row) =>
 			row.id)).size !== rows.length)
 			invalid();
+
+	// Older clients reused row IDs after deleting and adding streaming entries.
+	// These IDs are not references; preserve every route and repair only collisions.
+	for (const provider of Object.values(config.providers))
+		if (provider.streaming)
+			provider.streaming = uniqueStreamingIds(provider.streaming);
 
 	for (const proxy of config.proxies)
 		upsertProxy(config, proxy);

@@ -1066,6 +1066,29 @@ const keepSecret = (next: string | undefined, clear: boolean | undefined, curren
 const newId = (): string =>
 	crypto.randomUUID();
 
+const uniqueStreamingIds = (entries: StoredStreaming[]): StoredStreaming[] => {
+	const reserved = new Set(entries.map((entry) =>
+		entry.id));
+
+	const seen = new Set<string>();
+
+	return entries.map((entry) => {
+		let { id } = entry;
+
+		if (seen.has(id)) {
+			do
+				id = newId();
+			while (reserved.has(id));
+
+			reserved.add(id);
+		}
+
+		seen.add(id);
+
+		return id === entry.id ? entry : { ...entry, id };
+	});
+};
+
 type ProxyInput = {
 	id?: string;
 	name: string;
@@ -1480,6 +1503,9 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
 				};
 			});
 
+	if (current.streaming)
+		current.streaming = uniqueStreamingIds(current.streaming);
+
 	assertProxyRefs(next);
 
 	return next;
@@ -1563,5 +1589,6 @@ export {
 	saveUsque,
 	usqueProxyUrl,
 	upsertProxy,
+	uniqueStreamingIds,
 	upsertStreamer
 };

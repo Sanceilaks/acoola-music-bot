@@ -1174,7 +1174,7 @@ const SourceCard = ({
 							[
 								...(current ?? []),
 								{
-									id: `new-${current?.length ?? 0}`,
+									id: crypto.randomUUID(),
 									mode: provider.defaultStreamingMode,
 									proxy: defaultStreamingProxy(provider.defaultStreamingMode),
 									streamerId: null,

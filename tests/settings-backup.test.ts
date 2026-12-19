@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { createBackups } from "../src/server/admin/backups";
 import { exportSettings, prepareSettingsImport, readSettingsBackup, MAX_BACKUP_BYTES } from "../src/server/config/backup";
-import { defaultConfig, type StoredConfig } from "../src/server/config/model";
+import { defaultConfig, saveProvider, type StoredConfig } from "../src/server/config/model";
 import { getConfig, replaceConfig, updateConfig } from "../src/server/config/runtime";
 
 const password = "a portable backup password";
@@ -43,6 +43,51 @@ const editArchive = (data: string, change: (value: Record<string, unknown>) => v
 };
 
 describe("settings backup files", () => {
+	test("imports duplicate streaming row IDs from older clients without losing routes", async () => {
+		const config = configured();
+
+		config.providers.youtube.streaming = [
+			{ id: "new-2", mode: "yt-dlp", proxy: "direct", streamerId: null },
+			{ id: "new-3", mode: "volna", proxy: "inherit-instance", streamerId: "volna" },
+			{ id: "new-2", mode: "yt-dlp", proxy: "inherit-service", streamerId: null }
+		];
+
+		for (const includeSecrets of [false, true]) {
+			const exported = await exportSettings(config, includeSecrets, password);
+			const backup = await readSettingsBackup(exported.data, password);
+			const restored = prepareSettingsImport(backup, defaultConfig());
+			const entries = restored.providers.youtube.streaming!;
+
+			expect(entries).toHaveLength(3);
+			expect(new Set(entries.map((entry) =>
+				entry.id)).size).toBe(3);
+			expect(entries.slice(0, 2)).toEqual(config.providers.youtube.streaming.slice(0, 2));
+			expect(entries.map(({ mode, proxy, streamerId }) =>
+				({ mode, proxy, streamerId }))).toEqual(config.providers.youtube.streaming.map(({ mode, proxy, streamerId }) =>
+				({ mode, proxy, streamerId })));
+			expect(restored.providers.yandex.token).toBe(includeSecrets ? config.providers.yandex.token : "");
+		}
+	});
+
+	test("saving streaming entries repairs duplicate IDs and keeps existing IDs stable", () => {
+		const config = configured();
+
+		const streaming = [
+			{ id: "new-1", mode: "yt-dlp" as const, proxy: "direct", streamerId: null },
+			{ id: "new-1", mode: "yt-dlp" as const, proxy: "inherit-service", streamerId: null }
+		];
+
+		const input = { id: "youtube" as const, enabled: true, proxy: "inherit", streaming };
+		const saved = saveProvider(config, input);
+		const entries = saved.providers.youtube.streaming!;
+
+		expect(entries[0]).toEqual(streaming[0]);
+		expect(entries[1]!.id).not.toBe(entries[0]!.id);
+		expect(entries[1]).toMatchObject({ mode: "yt-dlp", proxy: "inherit-service", streamerId: null });
+		expect(saveProvider(saved, { ...input, streaming: entries }).providers.youtube.streaming).toEqual(entries);
+		expect(config.providers.youtube.streaming).toHaveLength(1);
+	});
+
 	test("plain gzip export excludes every secret category and preserves routing and Usque options", async () => {
 		const config = configured();
 		const exported = await exportSettings(config, false);
