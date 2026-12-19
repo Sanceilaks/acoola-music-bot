@@ -1,5 +1,5 @@
 import { UnauthorizedError } from "ya-music-api-ts-lib";
-import { text, userError, userKey, type MessageParams, type UserText } from "../../i18n/text";
+import { text, translate, userError, userKey, type MessageParams, type UserText } from "../../i18n/text";
 import {
 	plansFor,
 	resolveMetadataProxy,
@@ -408,7 +408,8 @@ const streamStep = async (
 	config: StoredConfig,
 	provider: MusicProviderId,
 	playable: Found,
-	deps: DiagnosticDeps
+	deps: DiagnosticDeps,
+	onFailure?: (error: unknown) => void
 ): Promise<DiagnosticStep> => {
 	if (!playable.mediaUrl && !playable.trackId)
 		return { ok: false, title: text("diag.step.stream"), lines: [text("diag.skippedNoMedia")] };
@@ -424,6 +425,8 @@ const streamStep = async (
 
 		return { ok: outcome.ok, title: text("diag.step.stream"), lines: [...described, ...outcome.lines] };
 	} catch (error) {
+		onFailure?.(error);
+
 		return {
 			ok: false,
 			title: text("diag.step.stream"),
@@ -437,14 +440,27 @@ const runDiagnosticStep = async (
 	provider: MusicProviderId,
 	step: DiagnosticStepId,
 	cursor: DiagnosticCursor,
-	deps: DiagnosticDeps = liveDeps()
+	deps: DiagnosticDeps = liveDeps(),
+	onFailure?: (error: unknown) => void
 ): Promise<{ step: DiagnosticStep; mediaUrl: string | null; trackId: string | null }> => {
-	const finish = (diagnosticStep: DiagnosticStep, found?: Found | null) =>
-		({
+	let reported = false;
+
+	const report = (error: unknown) => {
+		reported = true;
+		onFailure?.(error);
+	};
+
+	const finish = (diagnosticStep: DiagnosticStep, found?: Found | null) => {
+		if (!diagnosticStep.ok && !reported && step !== "disabled")
+			report(new Error(diagnosticStep.lines.map((line) =>
+				translate("en", line.key, line.params)).join(" | ")));
+
+		return {
 			step: diagnosticStep,
 			mediaUrl: found?.mediaUrl ?? null,
 			trackId: found?.trackId ?? null
-		});
+		};
+	};
 
 	if (!diagnosticSteps(provider, config.providers[provider].enabled).includes(step))
 		return finish(failedStep(step, userError("diag.failed"), provider));
@@ -458,6 +474,8 @@ const runDiagnosticStep = async (
 
 			return finish({ ok: connection.ok, title: text("diag.step.connection"), lines: connection.lines });
 		} catch (error) {
+			report(error);
+
 			return finish(failedStep(step, error, provider));
 		}
 
@@ -477,6 +495,8 @@ const runDiagnosticStep = async (
 				]
 			});
 		} catch (error) {
+			report(error);
+
 			return finish(failedStep(step, error, provider));
 		}
 
@@ -504,6 +524,8 @@ const runDiagnosticStep = async (
 				keepSpotifyTrack ? { ...found, ...cursor } : outcome.ok ? found : null
 			);
 		} catch (error) {
+			report(error);
+
 			return finish(failedStep(step, error, routeProvider));
 		}
 	}
@@ -519,10 +541,13 @@ const runDiagnosticStep = async (
 					mediaUrl: cursor.mediaUrl,
 					trackId: cursor.trackId
 				},
-				deps
+				deps,
+				report
 			)
 		);
 	} catch (error) {
+		report(error);
+
 		return finish(failedStep(step, error, provider));
 	}
 };

@@ -288,9 +288,9 @@ const soundcloudSource: MusicSource = {
 				throw error;
 
 			if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
-				throw userError("stream.ytdlpMissing");
+				throw userError("stream.ytdlpMissing", {}, error);
 
-			throw userError("soundcloud.failed");
+			throw userError("soundcloud.failed", {}, error);
 		}
 	},
 	openAudio: (track, runtime, signal, log) => {

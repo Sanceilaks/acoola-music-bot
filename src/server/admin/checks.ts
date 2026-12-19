@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import type { EffectiveProxy } from "../config/model";
-import { text, type UserText } from "../../i18n/text";
+import { text, userError, type UserText } from "../../i18n/text";
 import type { ProxyFetch } from "../net/fetch";
 
 const EXIT_IP_URL = "https://api.ipify.org";
@@ -101,19 +101,27 @@ const streamerResult = (status: number, headers: readonly StreamerHeader[]): Che
 	};
 };
 
-const exitIpCheck = async (request: ProxyFetch, proxy: EffectiveProxy): Promise<CheckResult> => {
-	if (proxy.kind === "proxy" && proxy.protocol !== "http" && proxy.protocol !== "https")
+const exitIpCheck = async (request: ProxyFetch, proxy: EffectiveProxy, onFailure?: (error: unknown) => void): Promise<CheckResult> => {
+	if (proxy.kind === "proxy" && proxy.protocol !== "http" && proxy.protocol !== "https") {
+		onFailure?.(userError("admin.proxyTransport"));
+
 		return { ok: false, message: text("admin.proxyTransport") };
+	}
 
 	try {
 		const response = await request(EXIT_IP_URL, { signal: AbortSignal.timeout(8000) });
 		const ip = parseExitIp(await readText(response, 64));
 
-		if (!response.ok || !ip)
+		if (!response.ok || !ip) {
+			onFailure?.(new Error(`Exit IP request failed: HTTP ${response.status}; valid IP response=${!!ip}`));
+
 			return { ok: false, message: text("admin.testFailed") };
+		}
 
 		return { ok: true, message: text("admin.testExitIp", { ip }) };
-	} catch {
+	} catch (error) {
+		onFailure?.(error);
+
 		return { ok: false, message: text("admin.testFailed") };
 	}
 };
@@ -121,12 +129,16 @@ const exitIpCheck = async (request: ProxyFetch, proxy: EffectiveProxy): Promise<
 const streamerCheck = async (
 	request: ProxyFetch,
 	baseUrl: string,
-	headers: readonly StreamerHeader[]
+	headers: readonly StreamerHeader[],
+	onFailure?: (error: unknown) => void
 ): Promise<CheckResult> => {
 	const issue = headerIssue(headers);
 
-	if (issue)
+	if (issue) {
+		onFailure?.(userError(issue));
+
 		return { ok: false, message: text(issue) };
+	}
 
 	const sent: Record<string, string> = {};
 
@@ -143,8 +155,15 @@ const streamerCheck = async (
 		await response.body?.cancel().catch(() =>
 			undefined);
 
-		return streamerResult(response.status, headers);
-	} catch {
+		const result = streamerResult(response.status, headers);
+
+		if (!result.ok)
+			onFailure?.(new Error(`YDLS connection check failed: HTTP ${response.status}`));
+
+		return result;
+	} catch (error) {
+		onFailure?.(error);
+
 		return { ok: false, message: text("admin.testUnreachable") };
 	}
 };

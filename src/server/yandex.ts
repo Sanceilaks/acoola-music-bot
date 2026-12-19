@@ -59,12 +59,12 @@ const explainYandexError = (error: unknown): Error => {
 	const params = detail ? { detail } : {};
 
 	if (error instanceof UnauthorizedError)
-		return userError("auth.rejected", params);
+		return userError("auth.rejected", params, error);
 
 	if (error instanceof NotFoundError)
-		return userError("track.notFound", params);
+		return userError("track.notFound", params, error);
 
-	return userError("upstream.failed", params);
+	return userError("upstream.failed", params, error);
 };
 
 const assertYandexUrl = (raw: string): URL => {
@@ -720,7 +720,7 @@ const playlistByLink = async (
 		if (error instanceof NotFoundError) {
 			const detail = technicalDetail(error);
 
-			throw userError("playlist.missing", detail ? { detail } : {});
+			throw userError("playlist.missing", detail ? { detail } : {}, error);
 		}
 
 		throw explainYandexError(error);
@@ -759,7 +759,7 @@ const albumByLink = async (
 		if (error instanceof NotFoundError) {
 			const detail = technicalDetail(error);
 
-			throw userError("album.missing", detail ? { detail } : {});
+			throw userError("album.missing", detail ? { detail } : {}, error);
 		}
 
 		throw explainYandexError(error);

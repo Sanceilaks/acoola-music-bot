@@ -49,6 +49,8 @@ Do not change any README unless the task explicitly requires that change. Think 
 
 ## Verification
 
+- Failure logs must include the operation and available error codes, causes and channel/provider/route context. Use `logFailure` from `src/server/logging.ts` at action, command and background-task boundaries; preserve upstream errors as non-enumerable `userError` causes. Keep user-facing responses localized and never log payloads, tokens, cookies, passwords, private keys or authenticated URL parameters. Expected cancellations and parser fallbacks are not operational failures.
+
 - Plugin tests: `bun test`. They do not open Sharkord or stream audio.
 - ESLint: `bun run lint`. Use tabs, double quotes, semicolons, and no trailing commas as configured in `eslint.config.js`.
 - Plugin build: `bun run build`, after the `@sharkord/*` links in `README.md`.

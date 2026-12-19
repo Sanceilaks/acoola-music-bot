@@ -10,6 +10,7 @@ const redactSecrets = (value: string, maxLength = 400): string =>
 	value
 		.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, "[redacted private key]")
 		.replace(USERINFO, "$1")
+		.replace(/(https?:\/\/[^\s?#"<>]+)[?#][^\s"<>]*/gi, "$1?[redacted]")
 		.replace(AUTH_HEADER, "$1: [redacted]")
 		.replace(BEARER, "$1 [redacted]")
 		.replace(SECRET_PARAM, "$1[redacted]")
@@ -42,6 +43,19 @@ const diagnosticDetail = (error: unknown, secrets: string[] = [], depth = 0): st
 		for (const key of ["code", "errno", "syscall", "status"])
 			if (typeof record[key] === "string" || typeof record[key] === "number")
 				parts.push(`${key}=${record[key]}`);
+
+		if (typeof record.address === "string")
+			parts.push(typeof record.port === "number" ? `${record.address}:${record.port}` : record.address);
+
+		const params = paramsOf(error);
+
+		for (const detail of [params?.detail, params?.details])
+			if (typeof detail === "string" && !parts[0]!.includes(detail))
+				parts.push(detail);
+
+		if (error instanceof AggregateError)
+			for (const [index, failure] of error.errors.slice(0, 10).entries())
+				parts.push(`attempt ${index + 1}: ${diagnosticDetail(failure, secrets, depth + 1)}`);
 
 		if (record.cause)
 			parts.push(diagnosticDetail(record.cause, secrets, depth + 1));

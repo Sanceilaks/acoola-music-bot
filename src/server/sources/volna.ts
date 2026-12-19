@@ -1,4 +1,4 @@
-import { userError } from "../../i18n/text";
+import { parseUserText, userError } from "../../i18n/text";
 import { findStreamer, resolveInstanceProxy, type StoredConfig } from "../config/model";
 import { readVolnaMetadata } from "../net/volna";
 import { classifyQuery } from "../yandex";
@@ -207,8 +207,17 @@ const resolveWithVolna = async (
 			return mapVolnaMetadata(value, provider, mediaUrl);
 		}));
 	} catch (error) {
-		if (error instanceof AggregateError)
-			throw error.errors[0];
+		if (error instanceof AggregateError) {
+			const [primary] = error.errors;
+			const parsed = primary instanceof Error ? parseUserText(primary.message) : null;
+
+			const cause = new AggregateError(error.errors.map((failure, index) =>
+				new Error(`Volna metadata server ${servers[index]?.id ?? index}`, { cause: failure })), "All selected Volna metadata servers failed");
+
+			throw parsed
+				? userError(parsed.key, parsed.params, cause)
+				: new Error(primary instanceof Error ? primary.message : String(primary), { cause });
+		}
 
 		throw error;
 	} finally {

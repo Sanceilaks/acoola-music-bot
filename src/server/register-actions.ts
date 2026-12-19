@@ -1,4 +1,5 @@
 import { Permission } from "@sharkord/plugin-sdk";
+import { loggedActions } from "./logging";
 import { searchMode } from "../search";
 import { text, translate, userError } from "../i18n/text";
 import { failureLine } from "./stream/label";
@@ -24,10 +25,11 @@ const registerPlayerActions = (
 	ctx: TMusicContext,
 	getPlaybackSettings: () => PlaybackSettings
 ): void => {
+	const actions = loggedActions(ctx);
 	const searchResults = createSearchResults();
 	const searchRequests = createSearchRequests();
 
-	ctx.actions.register({
+	actions.register({
 		name: "getSearchSettings",
 		description: "Reads the server-wide search preview preference",
 		executes: async () => {
@@ -37,7 +39,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "searchMusic",
 		description: "Previews text search results from the selected provider",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -56,7 +58,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "cancelSearch",
 		description: "Cancels a preview request belonging to the caller",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -65,7 +67,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "playSearchResult",
 		description: "Immediately plays the exact track selected in search results",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -100,7 +102,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "getPlayerState",
 		description: "Reads what is playing in the selected voice channel",
 		// The client can observe a rejoin before the invoker's voice channel is updated.
@@ -108,7 +110,7 @@ const registerPlayerActions = (
 			getPlayerStateSnapshot(payload.channelId)
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "playMusic",
 		description: translate("en", "action.playMusicDescription"),
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -136,7 +138,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "removeQueueItem",
 		description: "Removes one track from the queue",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -167,7 +169,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "moveQueueItem",
 		description: "Moves a queued track before another track or to the end",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -184,7 +186,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "setPlaybackMode",
 		description: "Changes shuffle and repeat for the channel",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -211,7 +213,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "nextMusic",
 		description: "Skips to the next queued track",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -237,7 +239,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "jumpToQueueItem",
 		description: "Plays a queued track right away",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -273,7 +275,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "seekMusic",
 		description: "Seeks the current track",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -311,7 +313,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "pauseMusic",
 		description: "Pauses or resumes the current track",
 		requires: Permission.JOIN_VOICE_CHANNELS,
@@ -350,7 +352,7 @@ const registerPlayerActions = (
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "stopMusic",
 		description: "Stops playback and clears the channel queue",
 		requires: Permission.JOIN_VOICE_CHANNELS,

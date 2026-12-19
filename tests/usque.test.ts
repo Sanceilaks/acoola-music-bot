@@ -4,7 +4,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { extractUsqueBinary } from "../src/server/usque/archive";
-import { buildProcessArgs, registerUsque } from "../src/server/usque/runtime";
+import { buildProcessArgs, initUsque, registerUsque, unloadUsque } from "../src/server/usque/runtime";
+import type { TMusicContext } from "../src/server/context";
 import { getDataDir, setDataDir } from "../src/server/paths";
 import { getConfig, replaceConfig } from "../src/server/config/runtime";
 import {
@@ -112,6 +113,60 @@ const enabledUsque = (config: StoredConfig): StoredUsque =>
 	});
 
 describe("Usque configuration", () => {
+	test.skipIf(process.platform === "win32")("runtime process failures retain stderr and redact credentials", async () => {
+		const previousDir = getDataDir();
+		const previousConfig = getConfig();
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "akoola-usque-runtime-logs-"));
+
+		let report: (line: string) => void = () => {};
+
+		const exited = new Promise<string>((resolve) => {
+			report = resolve;
+		});
+
+		let timeout: ReturnType<typeof setTimeout> | undefined;
+
+		try {
+			setDataDir(directory);
+
+			const config = defaultConfig();
+
+			config.usque.enabled = true;
+			replaceConfig(config);
+			await fs.mkdir(path.join(directory, "bin"));
+			await fs.mkdir(path.join(directory, "usque"));
+			await fs.writeFile(path.join(directory, "usque", "registration.json"), JSON.stringify({ private_key: "test", endpoint_pub_key: "test", id: "test", access_token: "test" }));
+			await fs.writeFile(path.join(directory, "bin", "usque"), `#!${process.execPath}
+if (process.argv.includes("--help")) { console.log("--bind --port"); process.exit(0); }
+console.error("Tunnel dial failed: ECONNREFUSED https://user:secret@proxy.example/?token=query-secret");
+process.exit(9);
+`, { mode: 0o700 });
+			await initUsque({ logger: { error: (...args: unknown[]) => {
+				const line = args.join(" ");
+
+				if (line.includes("Usque process exited"))
+					report(line);
+			} } } as unknown as TMusicContext);
+
+			const line = await Promise.race([exited, new Promise<never>((_resolve, reject) => {
+				timeout = setTimeout(() =>
+					reject(new Error("No runtime failure log")), 1000);
+			})]);
+
+			expect(line).toContain("code=9");
+			expect(line).toContain("ECONNREFUSED");
+			expect(line).toContain("stderr:");
+			expect(line).not.toContain("user:secret");
+			expect(line).not.toContain("query-secret");
+		} finally {
+			clearTimeout(timeout);
+			await unloadUsque();
+			setDataDir(previousDir);
+			replaceConfig(previousConfig);
+			await fs.rm(directory, { recursive: true, force: true });
+		}
+	});
+
 	test.skipIf(process.platform === "win32")("registration failures log exit status, output and invalid file details without credentials", async () => {
 		const previousDir = getDataDir();
 		const previousConfig = getConfig();

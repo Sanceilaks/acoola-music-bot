@@ -10,6 +10,7 @@ import {
 	type ChannelStreamState
 } from "./player-state";
 import type { TCleanupContext, TMusicContext } from "./context";
+import { logFailure } from "./logging";
 
 const publishPlayerState = (ctx: TCleanupContext, channelId: number): void => {
 	if (!ctx.push)
@@ -52,20 +53,20 @@ const cleanupChannel = (ctx: TCleanupContext, channelId: number): void => {
 		for (const handle of takeExternalStreams(state))
 			try {
 				handle.remove();
-			} catch {
-				// Continue closing the channel if external stream cleanup fails.
+			} catch (error) {
+				logFailure(ctx.logger, `Failed to remove external stream in channel ${channelId}`, error);
 			}
 
 		try {
 			state.audioProducer?.close();
-		} catch {
-			// The channel transport may already be closed.
+		} catch (error) {
+			logFailure(ctx.logger, `Failed to close audio producer in channel ${channelId}`, error);
 		}
 
 		try {
 			state.audioTransport?.close();
-		} catch {
-			// The channel transport may already be closed.
+		} catch (error) {
+			logFailure(ctx.logger, `Failed to close audio transport in channel ${channelId}`, error);
 		}
 
 		state.audioProducer = null;
@@ -86,7 +87,8 @@ const cleanupChannel = (ctx: TCleanupContext, channelId: number): void => {
 		state.audioLocalPort = null;
 
 		publishPlayerState(ctx, channelId);
-		void removePrepared?.();
+		void removePrepared?.().catch((error: unknown) =>
+			logFailure(ctx.logger, `Failed to remove prepared audio in channel ${channelId}`, error));
 	} finally {
 		state.cleaning = false;
 	}
@@ -115,20 +117,20 @@ const releaseOwnedResources = (
 	for (const handle of takeExternalStreams(state))
 		try {
 			handle.remove();
-		} catch {
-			// Continue closing the channel if external stream cleanup fails.
+		} catch (error) {
+			logFailure(ctx.logger, `Failed to remove superseded external stream in channel ${channelId}`, error);
 		}
 
 	try {
 		state.audioProducer?.close();
-	} catch {
-		// The channel transport may already be closed.
+	} catch (error) {
+		logFailure(ctx.logger, `Failed to close superseded audio producer in channel ${channelId}`, error);
 	}
 
 	try {
 		state.audioTransport?.close();
-	} catch {
-		// The channel transport may already be closed.
+	} catch (error) {
+		logFailure(ctx.logger, `Failed to close superseded audio transport in channel ${channelId}`, error);
 	}
 
 	state.audioProducer = null;
@@ -139,7 +141,8 @@ const releaseOwnedResources = (
 	const removePrepared = state.preparedAudio?.remove ?? null;
 
 	state.preparedAudio = null;
-	void removePrepared?.();
+	void removePrepared?.().catch((error: unknown) =>
+		logFailure(ctx.logger, `Failed to remove superseded prepared audio in channel ${channelId}`, error));
 };
 
 const requestChannelStop = (

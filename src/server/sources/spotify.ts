@@ -68,12 +68,12 @@ const explainSpotify = (error: unknown): Error => {
 	const status = statusOf(error);
 
 	if (status === 401 || status === 403)
-		return userError("spotify.forbidden", params);
+		return userError("spotify.forbidden", params, error);
 
 	if (status === 404)
-		return userError("spotify.missing", params);
+		return userError("spotify.missing", params, error);
 
-	return userError("spotify.failed", params);
+	return userError("spotify.failed", params, error);
 };
 
 type SpotifyTarget

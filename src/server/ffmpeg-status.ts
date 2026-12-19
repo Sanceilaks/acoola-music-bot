@@ -1,6 +1,7 @@
 import type { PluginContext } from "@sharkord/plugin-sdk";
 import { userError } from "../i18n/text";
 import { ensureFfmpeg, ffmpegIsPresent } from "./downloads";
+import { logFailure } from "./logging";
 
 type TFfmpegLogger = Pick<PluginContext["logger"], "log" | "error">;
 
@@ -18,7 +19,7 @@ const prepareFfmpeg = (logger: TFfmpegLogger): void => {
 		})
 		.catch((error: unknown) => {
 			ffmpegInitError = error instanceof Error ? error : new Error(String(error));
-			logger.error("Failed to prepare ffmpeg", ffmpegInitError.message);
+			logFailure(logger, "Failed to prepare ffmpeg", error);
 		});
 };
 

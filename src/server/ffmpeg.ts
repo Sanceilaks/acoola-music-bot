@@ -2,7 +2,8 @@ import { createSocket } from "node:dgram";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { describeError, userError } from "../i18n/text";
+import { userError } from "../i18n/text";
+import { failureLine } from "./stream/label";
 import type { EffectiveProxy } from "./config/model";
 import { directFetch, type ProxyFetch } from "./net/fetch";
 import { assertYandexFileUrl, createTrackDecipher, decryptTrack, downloadTrackBytes } from "./decrypt";
@@ -12,6 +13,14 @@ import type { AudioBody, AudioStreamInput } from "./sources/types";
 type TSpawnedStreamProcess = {
 	ffmpeg: ReturnType<typeof Bun.spawn>;
 	stop: () => void;
+};
+
+type MusicStreamExit = {
+	exitCode: number;
+	signal: string | null;
+	intentionalStop: boolean;
+	inputError: string | null;
+	stderr: string;
 };
 
 type TMusicOptions = {
@@ -31,7 +40,7 @@ type TMusicOptions = {
 	log: (...messages: unknown[]) => void;
 	error: (...messages: unknown[]) => void;
 	debug: (...messages: unknown[]) => void;
-	onEnd?: () => void;
+	onEnd?: (exit: MusicStreamExit) => void;
 };
 
 const FORCE_KILL_TIMEOUT_MS = 1500;
@@ -85,12 +94,12 @@ const readLines = async (
 
 const logFfmpegLine = (line: string, options: TMusicOptions): void => {
 	if (/\[(error|fatal|panic)\]/.test(line)) {
-		options.error("[FFmpeg]", line);
+		options.error("[FFmpeg]", failureLine(new Error(line)));
 
 		return;
 	}
 
-	options.log("[FFmpeg]", line);
+	options.log("[FFmpeg]", failureLine(new Error(line)));
 };
 
 const pendingForcedKill = new WeakSet<object>();
@@ -386,7 +395,8 @@ const spawnMusicStream = async (
 			return;
 
 		removed = true;
-		void removeFile();
+		void removeFile().catch((error: unknown) =>
+			options.error("Failed to remove FFmpeg temporary audio", failureLine(error)));
 	};
 
 	if (audioBitrate === "128k" && options.bitrate && options.bitrate.trim() !== "128k")
@@ -468,11 +478,17 @@ const spawnMusicStream = async (
 		throw error;
 	}
 
+	let stderrTail = "";
+	let inputError: string | null = null;
+	let stderrRead = Promise.resolve();
+
 	if (ffmpegProcess.stderr && typeof ffmpegProcess.stderr !== "number")
-		readLines(ffmpegProcess.stderr, (line) =>
-			logFfmpegLine(line, options)).catch(
+		stderrRead = readLines(ffmpegProcess.stderr, (line) => {
+			stderrTail = `${stderrTail}\n${failureLine(new Error(line))}`.slice(-8192);
+			logFfmpegLine(line, options);
+		}).catch(
 			(error: unknown) =>
-				options.error("[FFmpeg stderr error]", error)
+				options.error("[FFmpeg stderr error]", failureLine(error))
 		);
 
 	if (stdinMode === "pipe") {
@@ -498,7 +514,8 @@ const spawnMusicStream = async (
 				if (abort.signal.aborted)
 					return;
 
-				options.error("Could not decrypt the track", describeError(error));
+				inputError = failureLine(error);
+				options.error(decrypting ? "Could not decrypt and feed audio to FFmpeg" : "Could not feed audio to FFmpeg", failureLine(error));
 
 				try {
 					void stdin.end();
@@ -511,13 +528,16 @@ const spawnMusicStream = async (
 		);
 	}
 
-	ffmpegProcess.exited.then((exitCode) => {
-		stop();
+	ffmpegProcess.exited.then(async (exitCode) => {
+		const intentionalStop = abort.signal.aborted;
 
-		if (exitCode !== 0)
+		stop();
+		await stderrRead;
+
+		if (exitCode !== 0 && !intentionalStop)
 			options.error(`[FFmpeg] exited with code ${exitCode}`);
 
-		options.onEnd?.();
+		options.onEnd?.({ exitCode, signal: ffmpegProcess.signalCode, intentionalStop, inputError, stderr: stderrTail.trim() });
 	});
 
 	return { ffmpeg: ffmpegProcess, stop };
@@ -542,4 +562,4 @@ const signalMusicStream = (
 };
 
 export { buildRtpUrl, killMusicStream, opusRtpCodecParameters, reserveUdpPort, signalMusicStream, spawnMusicStream };
-export type { TSpawnedStreamProcess };
+export type { MusicStreamExit, TSpawnedStreamProcess };

@@ -70,11 +70,14 @@ const translate = (
 const text = (key: string, params?: MessageParams): UserText =>
 	params ? { key, params } : { key };
 
-const userError = (key: string, params: MessageParams = {}): UserError => {
+const userError = (key: string, params: MessageParams = {}, cause?: unknown): UserError => {
 	const error = new Error(JSON.stringify({ key, params })) as UserError;
 
 	error.userKey = key;
 	error.userParams = params;
+
+	if (cause !== undefined)
+		Object.defineProperty(error, "cause", { value: cause });
 
 	return error;
 };

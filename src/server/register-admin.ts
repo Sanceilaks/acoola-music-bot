@@ -1,4 +1,5 @@
 import { Permission } from "@sharkord/plugin-sdk";
+import { loggedActions, logFailure } from "./logging";
 import { OWNER_ROLE_ID } from "@sharkord/shared";
 import { text, userError } from "../i18n/text";
 import {
@@ -55,8 +56,8 @@ const refreshArtworkForChannels = (ctx: TMusicContext, config: StoredConfig): vo
 		if (state.streamHandle)
 			try {
 				state.streamHandle.update({ bannerUrl: bannerUrl ?? "" });
-			} catch {
-				ctx.logger.error("Failed to refresh the external stream artwork");
+			} catch (error) {
+				logFailure(ctx.logger, `Failed to refresh external stream artwork in channel ${channelId}`, error);
 			}
 
 		publishPlayerState(ctx, channelId);
@@ -64,6 +65,8 @@ const refreshArtworkForChannels = (ctx: TMusicContext, config: StoredConfig): vo
 };
 
 const registerAdminActions = (ctx: TMusicContext): void => {
+	const actions = loggedActions(ctx);
+
 	const isOwner = async (userId: number): Promise<boolean> =>
 		(await ctx.users.get(userId))?.roleIds.includes(OWNER_ROLE_ID) === true;
 
@@ -75,28 +78,28 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 			updateConfig(mutate, persist(ctx))
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "getBackupAccess",
 		description: "Checks whether the caller owns the server",
 		requires: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) =>
 			({ owner: await isOwner(invoker.userId) })
 	});
-	ctx.actions.register({
+	actions.register({
 		name: "exportSettings",
 		description: "Exports settings for the server owner",
 		requires: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) =>
 			backups.export(invoker.userId, payload.includeSecrets, payload.password)
 	});
-	ctx.actions.register({
+	actions.register({
 		name: "previewSettingsImport",
 		description: "Validates an import and prepares an owner-only preview",
 		requires: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) =>
 			backups.preview(invoker.userId, payload.data, payload.password)
 	});
-	ctx.actions.register({
+	actions.register({
 		name: "importSettings",
 		description: "Applies the settings import confirmed by the server owner",
 		requires: Permission.MANAGE_PLUGINS,
@@ -104,21 +107,21 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 			const result = await backups.apply(invoker.userId, payload.id);
 
 			refreshArtworkForChannels(ctx, getConfig());
-			await reconfigureUsque().catch(() =>
-				ctx.logger.error("Failed to stop Usque after importing settings"));
+			await reconfigureUsque().catch((error: unknown) =>
+				logFailure(ctx.logger, "Failed to stop Usque after importing settings", error));
 
 			return result;
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "getProviderAvailability",
 		description: "Lists which music providers can accept a request",
 		executes: async () =>
 			availability(getConfig())
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "getAdminConfig",
 		description: "Reads plugin configuration without secrets",
 		requires: Permission.MANAGE_PLUGINS,
@@ -129,7 +132,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "getUsqueStatus",
 		description: "Reads the installed Usque and WARP connection status",
 		requires: Permission.MANAGE_PLUGINS,
@@ -140,7 +143,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "saveUsque",
 		description: "Saves Usque settings and restarts its local proxy",
 		requires: Permission.MANAGE_PLUGINS,
@@ -156,7 +159,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "testUsque",
 		description: "Checks the WARP tunnel through the configured local proxy",
 		requires: Permission.MANAGE_PLUGINS,
@@ -167,7 +170,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "addWarpProxy",
 		description: "Creates or synchronizes the WARP proxy entry",
 		requires: Permission.MANAGE_PLUGINS,
@@ -186,7 +189,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "registerUsque",
 		description: "Registers a WARP device and stores its private credentials locally",
 		requires: Permission.MANAGE_PLUGINS,
@@ -198,7 +201,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "unregisterUsque",
 		description: "Removes local WARP credentials without revoking the remote device",
 		requires: Permission.MANAGE_PLUGINS,
@@ -210,7 +213,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "uninstallUsque",
 		description: "Stops Usque and removes its binary after checking WARP proxy references",
 		requires: Permission.MANAGE_PLUGINS,
@@ -228,7 +231,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "saveGeneral",
 		description: "Saves bitrate, global proxy, and optional yt-dlp cookies",
 		requires: Permission.MANAGE_PLUGINS,
@@ -244,7 +247,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "saveProxy",
 		description: "Creates or updates a forward proxy",
 		requires: Permission.MANAGE_PLUGINS,
@@ -260,7 +263,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "deleteProxy",
 		description: "Deletes a proxy that nothing references",
 		requires: Permission.MANAGE_PLUGINS,
@@ -272,7 +275,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "testProxy",
 		description: "Checks that a proxy can reach the public web",
 		requires: Permission.MANAGE_PLUGINS,
@@ -282,17 +285,21 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 			const proxy = getConfig().proxies.find((item) =>
 				item.id === payload.id);
 
-			if (!proxy)
+			if (!proxy) {
+				logFailure(ctx.logger, "Exit IP check could not start", userError("admin.proxyMissing"));
+
 				return { ok: false, message: text("admin.proxyMissing") };
+			}
 
 			const effective = effectiveProxy(proxy);
 
 			return exitIpCheck((input, init) =>
-				proxiedFetch(effective, input, init), effective);
+				proxiedFetch(effective, input, init), effective, (error) =>
+				logFailure(ctx.logger, `Exit IP check failed (proxy ${proxy.id})`, error));
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "saveStreamer",
 		description: "Creates or updates a streaming server",
 		requires: Permission.MANAGE_PLUGINS,
@@ -304,7 +311,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "deleteStreamer",
 		description: "Deletes a streaming server that nothing references",
 		requires: Permission.MANAGE_PLUGINS,
@@ -318,7 +325,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "testStreamer",
 		description: "Checks that a streaming server answers",
 		requires: Permission.MANAGE_PLUGINS,
@@ -328,14 +335,17 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 			const streamer = getConfig().streamers.find((item) =>
 				item.id === payload.id);
 
-			if (!streamer)
-				return { ok: false, message: text("admin.streamerMissing"), checks: [] };
+			if (!streamer) {
+				logFailure(ctx.logger, "Streaming server check could not start", userError("admin.streamerMissing"));
 
-			return checkStreamerConnection(getConfig(), streamer);
+				return { ok: false, message: text("admin.streamerMissing"), checks: [] };
+			}
+
+			return checkStreamerConnection(getConfig(), streamer, ctx.logger);
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "runDiagnostic",
 		description: "Runs the saved-settings diagnostic for one music provider",
 		requires: Permission.MANAGE_PLUGINS,
@@ -345,11 +355,12 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 			return runDiagnosticStep(getConfig(), payload.provider, payload.step, {
 				mediaUrl: payload.mediaUrl ?? null,
 				trackId: payload.trackId ?? null
-			});
+			}, undefined, (error) =>
+				logFailure(ctx.logger, `Diagnostic failed (provider ${payload.provider}, step ${payload.step})`, error));
 		}
 	});
 
-	ctx.actions.register({
+	actions.register({
 		name: "saveSource",
 		description: "Saves one music provider",
 		requires: Permission.MANAGE_PLUGINS,

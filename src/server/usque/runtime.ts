@@ -10,6 +10,7 @@ import type { TMusicContext } from "../context";
 import { text, userError, type UserText } from "../../i18n/text";
 import { checkSocksWarp } from "./socks-check";
 import { configSecrets, diagnosticDetail, redactSecrets } from "../net/error-detail";
+import { logFailure } from "../logging";
 
 type UsqueStatus = {
 	installed: boolean;
@@ -134,8 +135,14 @@ const version = async (): Promise<string | null> => {
 		const result = await cli(["version"]);
 
 		versionCache = result.output.match(/usque version:\s*(\S+)/)?.[1] ?? null;
-	} catch {
+
+		if ((!versionCache || result.code !== 0 || result.timedOut) && logger)
+			logFailure(logger, "Usque version check failed", new Error(`exit=${result.code}, timedOut=${result.timedOut}; output: ${registrationOutput(result.output)}`));
+	} catch (error) {
 		versionCache = null;
+
+		if (logger)
+			logFailure(logger, "Usque version check failed", error);
 	}
 
 	return versionCache;
@@ -157,7 +164,7 @@ const modeHelp = async (command: string): Promise<string> => {
 	const result = await cli([command, "--help"]);
 
 	if (result.code !== 0)
-		throw userError("usque.unsupportedMode");
+		throw userError("usque.unsupportedMode", {}, new Error(`${command} --help failed: exit=${result.code}, timedOut=${result.timedOut}; output: ${registrationOutput(result.output)}`));
 
 	helpCache.set(command, result.output);
 
@@ -279,7 +286,10 @@ const stopUsque = async (): Promise<void> => {
 		}
 	}
 
-	await fs.rm(activePath(), { force: true }).catch(() => {});
+	await fs.rm(activePath(), { force: true }).catch((error: unknown) => {
+		if (logger)
+			logFailure(logger, "Failed to remove the active Usque configuration", error);
+	});
 };
 
 const startUsque = (): Promise<void> => {
@@ -306,7 +316,30 @@ const startUsque = (): Promise<void> => {
 		const child = Bun.spawn([getUsqueBinaryPath(), ...args], {
 			stdin: "ignore",
 			stdout: "ignore",
-			stderr: "ignore"
+			stderr: "pipe"
+		});
+
+		let stderrTail = "";
+
+		const readStderr = (async () => {
+			const reader = child.stderr.getReader();
+			const decoder = new TextDecoder();
+
+			try {
+				while (true) {
+					const { done, value } = await reader.read();
+
+					if (done)
+						break;
+
+					stderrTail = (stderrTail + decoder.decode(value, { stream: true })).slice(-64 * 1024);
+				}
+			} finally {
+				reader.releaseLock();
+			}
+		})().catch((error: unknown) => {
+			if (logger && generation === currentGeneration && !shuttingDown)
+				logFailure(logger, "Failed to read Usque stderr", error);
 		});
 
 		processHandle = child;
@@ -314,7 +347,9 @@ const startUsque = (): Promise<void> => {
 
 		const began = Date.now();
 
-		void child.exited.then((code) => {
+		void child.exited.then(async (code) => {
+			await readStderr;
+
 			if (generation !== currentGeneration || shuttingDown)
 				return;
 
@@ -329,7 +364,7 @@ const startUsque = (): Promise<void> => {
 
 			const delay = Math.min(30_000, 1000 * 2 ** Math.min(failures, 5));
 
-			logger?.error("Usque process exited", `code ${code}; retry in ${delay} ms`);
+			logger?.error("Usque process exited", `mode=${modeCommand(settings)}, code=${code}, signal=${child.signalCode ?? "none"}; retry in ${delay} ms; stderr: ${registrationOutput(stderrTail)}`);
 			restartTimer = setTimeout(() => {
 				restartTimer = null;
 				void startUsque().catch(() => {
@@ -342,7 +377,9 @@ const startUsque = (): Promise<void> => {
 		}, 30_000);
 	})().catch((error: unknown) => {
 		connection = "disconnected";
-		logger?.error("Failed to start Usque");
+
+		if (logger)
+			logFailure(logger, "Failed to start Usque", error);
 
 		throw error;
 	});
@@ -409,14 +446,20 @@ const testUsqueConnection = async (): Promise<UsqueCheck> => {
 			}
 
 			if (!response.ok)
-				throw new Error("WARP trace failed");
+				throw new Error(`WARP trace failed: HTTP ${response.status} ${response.statusText}`);
 		}
 
 		connection = /^warp=on$/m.test(trace) ? "connected" : "disconnected";
 
+		if (connection === "disconnected" && logger)
+			logFailure(logger, "Usque connection check failed", new Error("Cloudflare trace response did not confirm warp=on"));
+
 		return { ok: connection === "connected", message: text(connection === "connected" ? "usque.connected" : "usque.notConnected") };
-	} catch {
+	} catch (error) {
 		connection = "disconnected";
+
+		if (logger)
+			logFailure(logger, "Usque connection check failed", error);
 
 		return { ok: false, message: text("usque.notConnected") };
 	}

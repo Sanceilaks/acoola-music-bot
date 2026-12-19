@@ -6,6 +6,23 @@ const textBody = (body: string, status = 200): Response =>
 	new Response(body, { status, headers: { "content-type": "text/plain" } });
 
 describe("admin connection checks", () => {
+	test("reports network causes and HTTP failures even when checks return a normal failure response", async () => {
+		const failures: unknown[] = [];
+		const failure = Object.assign(new Error("Connection reset"), { code: "ECONNRESET" });
+
+		const capture = (error: unknown) => {
+			failures.push(error);
+		};
+
+		expect((await exitIpCheck(async () => {
+			throw failure;
+		}, { kind: "direct" }, capture)).ok).toBe(false);
+		expect(failures[0]).toBe(failure);
+		expect((await streamerCheck(async () =>
+			textBody("unauthorized", 401), "https://ydls.example/", [], capture)).ok).toBe(false);
+		expect(String(failures[1])).toContain("HTTP 401");
+	});
+
 	test("an HTTP proxy test reports the exit IP and ignores a non-address body", async () => {
 		const urls: string[] = [];
 

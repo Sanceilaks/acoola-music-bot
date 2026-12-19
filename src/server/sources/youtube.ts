@@ -244,6 +244,7 @@ const videoById = async (
 	// Innertube often marks a public video LOGIN_REQUIRED or UNPLAYABLE. Audio
 	// still comes from yt-dlp or YDLS, so that status does not reject the link.
 	let failure = "";
+	const failures: unknown[] = [];
 
 	try {
 		const track = trackFromInfo(await yt.getBasicInfo(id), id);
@@ -255,6 +256,7 @@ const videoById = async (
 			throw error;
 
 		failure = technicalDetail(error) || failure;
+		failures.push(error);
 	}
 
 	try {
@@ -267,9 +269,10 @@ const videoById = async (
 			throw error;
 
 		failure = technicalDetail(error) || failure;
+		failures.push(error);
 	}
 
-	throw userError("track.linkMissing", failure ? { detail: failure } : {});
+	throw userError("track.linkMissing", failure ? { detail: failure } : {}, failures.length ? new AggregateError(failures, "YouTube metadata attempts failed") : undefined);
 };
 
 const collectPlaylist = async (runtime: PlaybackRuntime, id: string): Promise<LoadedTracks> => {
@@ -509,7 +512,7 @@ const youtubeSource: MusicSource = {
 
 			const detail = technicalDetail(error);
 
-			throw userError("youtube.failed", detail ? { detail } : {});
+			throw userError("youtube.failed", detail ? { detail } : {}, error);
 		}
 	},
 	openAudio: (track, runtime, signal, log) => {

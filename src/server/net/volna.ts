@@ -131,7 +131,7 @@ const readVolnaMetadata = async (
 		if (error instanceof Error && "userKey" in error)
 			throw error;
 
-		throw userError(signal.aborted ? "volna.timeout" : "volna.unavailable");
+		throw userError(signal.aborted ? "volna.timeout" : "volna.unavailable", {}, error);
 	}
 };
 
@@ -182,7 +182,7 @@ const openVolna = async (
 		cancel();
 
 		if (isDeadline(startup))
-			throw userError("stream.timeout");
+			throw userError("stream.timeout", {}, error);
 
 		if (signal.aborted)
 			throw userError("stream.cancelled");
@@ -191,28 +191,34 @@ const openVolna = async (
 			throw error;
 
 		if (error instanceof Error && error.message === "invalid-audio")
-			throw userError("stream.invalid");
+			throw userError("stream.invalid", {}, error);
 
-		throw userError("volna.unavailable");
+		throw userError("volna.unavailable", {}, error);
 	} finally {
 		startup.removeEventListener("abort", stop);
 	}
 };
 
-const checkVolna = async (server: StoredStreamer, proxy: EffectiveProxy) => {
+const checkVolna = async (server: StoredStreamer, proxy: EffectiveProxy, onFailure?: (error: unknown) => void) => {
 	try {
 		const response = await requestVolna(server, proxy, "health", AbortSignal.timeout(8000));
 
 		if (!response.ok) {
 			await response.body?.cancel();
+			onFailure?.(new Error(`Volna health check failed: HTTP ${response.status}`));
 
 			return { ok: false, message: text("volna.healthHttp", { status: response.status }) };
 		}
 
 		const ok = (await readShortBody(response, 16)).trim() === "ok";
 
+		if (!ok)
+			onFailure?.(new Error("Volna health check returned an unexpected response body"));
+
 		return { ok, message: text(ok ? "volna.healthOk" : "volna.healthInvalid") };
-	} catch {
+	} catch (error) {
+		onFailure?.(error);
+
 		return { ok: false, message: text("admin.testUnreachable") };
 	}
 };

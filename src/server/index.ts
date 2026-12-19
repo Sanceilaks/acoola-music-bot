@@ -18,18 +18,18 @@ import { translate } from "../i18n/text";
 import { invalidatePlaybackSession } from "./session";
 import { clearArtworkCache, registerArtworkRoute } from "./artwork";
 import { initUsque, installUsque, isUsqueInstalling, unloadUsque } from "./usque/runtime";
+import { logFailure, loggedCommands } from "./logging";
 
 const onLoad = async (ctx: TMusicContext) => {
+	const commands = loggedCommands(ctx);
+
 	setDataDir(ctx.dataPath);
 	prepareFfmpeg(ctx.logger);
 
 	try {
 		await prepareIntroFile();
 	} catch (error) {
-		ctx.logger.error(
-			"Failed to write the intro",
-			error instanceof Error ? error.message : error
-		);
+		logFailure(ctx.logger, "Failed to write the intro", error);
 	}
 
 	ctx.logger.log("Akoola Music Bot loaded");
@@ -66,8 +66,8 @@ const onLoad = async (ctx: TMusicContext) => {
 	} else
 		replaceConfig(stored);
 
-	await initUsque(ctx).catch(() =>
-		ctx.logger.error("Failed to start Usque"));
+	await initUsque(ctx).catch((error: unknown) =>
+		logFailure(ctx.logger, "Failed to initialize Usque", error));
 
 	const getPlaybackSettings = () =>
 		({
@@ -84,7 +84,7 @@ const onLoad = async (ctx: TMusicContext) => {
 
 	registerPlayerActions(ctx, getPlaybackSettings);
 
-	ctx.commands.register({
+	commands.register({
 		name: "update-ffmpeg",
 		description: "Downloads the latest ffmpeg build",
 		requires: Permission.MANAGE_PLUGINS,
@@ -98,16 +98,13 @@ const onLoad = async (ctx: TMusicContext) => {
 					await noteFfmpegDownloadFinished();
 				})
 				.catch((error: unknown) => {
-					ctx.logger.error(
-						"Failed to update ffmpeg",
-						error instanceof Error ? error.message : error
-					);
+					logFailure(ctx.logger, "Failed to update ffmpeg", error);
 				});
 
 			return translate(invoker.locale, "ffmpeg.started");
 		}
 	});
-	ctx.commands.register({
+	commands.register({
 		name: "update-yt-dlp",
 		description: "Downloads the latest yt-dlp build. Run from the server Commands dialog.",
 		requires: Permission.MANAGE_PLUGINS,
@@ -122,13 +119,13 @@ const onLoad = async (ctx: TMusicContext) => {
 				return translate(invoker.locale, "ytdlp.already");
 
 			downloadYtDlp(ctx.logger).catch((error: unknown) => {
-				ctx.logger.error("Failed to update yt-dlp", error instanceof Error ? error.message : error);
+				logFailure(ctx.logger, "Failed to update yt-dlp", error);
 			});
 
 			return translate(invoker.locale, "ytdlp.started");
 		}
 	});
-	ctx.commands.register({
+	commands.register({
 		name: "update-usque",
 		description: "Downloads the latest Usque build. Run from the server Commands dialog.",
 		requires: Permission.MANAGE_PLUGINS,
@@ -142,8 +139,8 @@ const onLoad = async (ctx: TMusicContext) => {
 			if (isUsqueInstalling() || isUsqueDownloading())
 				return translate(invoker.locale, "usque.installing");
 
-			installUsque(ctx).catch(() =>
-				ctx.logger.error("Failed to install or update Usque"));
+			installUsque(ctx).catch((error: unknown) =>
+				logFailure(ctx.logger, "Failed to install or update Usque", error));
 
 			return translate(invoker.locale, "usque.installStarted");
 		}

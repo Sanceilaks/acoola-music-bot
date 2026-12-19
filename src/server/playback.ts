@@ -1,10 +1,12 @@
 import { parseUserText, text, userError, type UserText } from "../i18n/text";
 import { failureLine } from "./stream/label";
+import { logPlaybackEnd, logFailure } from "./logging";
 import {
 	killMusicStream,
 	opusRtpCodecParameters,
 	reserveUdpPort,
-	spawnMusicStream
+	spawnMusicStream,
+	type MusicStreamExit
 } from "./ffmpeg";
 import { queuedDropsForExtraSkips, claimSkips, withChannelLock } from "./playback-lock";
 import {
@@ -55,19 +57,30 @@ const scheduleTrackEnd = (
 	ctx: TMusicContext,
 	channelId: number,
 	options: PlaybackSettings,
-	generation: number
-): (() => void) =>
-	() => {
+	generation: number,
+	route: string
+): ((exit: MusicStreamExit) => void) =>
+	(exit) => {
 		void withChannelLock(channelId, async () => {
 			const state = getExistingState(channelId);
 
 			if (!state || state.ffmpegEpoch !== generation)
 				return;
 
+			if (state.endAction === "none" && state.skipWaiters === 0 && state.currentTrack) {
+				const endTime = state.pausedAtEpochMs ?? Date.now();
+
+				logPlaybackEnd(ctx.logger, {
+					channelId, provider: state.currentTrack.sourceId, trackId: state.currentTrack.trackId, route,
+					positionSeconds: state.playbackStartedAtEpochMs === null ? 0 : Math.max(0, (endTime - state.playbackStartedAtEpochMs) / 1000),
+					durationSeconds: state.currentTrack.durationSeconds
+				}, exit);
+			}
+
 			await finishTrack(ctx, channelId, options);
 		}).catch((error: unknown) => {
 			ctx.logger.error(
-				"Failed to advance the queue",
+				`Failed to advance the queue in channel ${channelId}`,
 				failureLine(error)
 			);
 		});
@@ -247,7 +260,7 @@ const startMusicStream = async (
 			log: ctx.logger.log,
 			error: ctx.logger.error,
 			debug: ctx.logger.debug,
-			onEnd: scheduleTrackEnd(ctx, channelId, options, generation)
+			onEnd: scheduleTrackEnd(ctx, channelId, options, generation, audio.route ?? "unknown")
 		});
 		state.ffmpegProcess = spawned;
 
@@ -267,6 +280,8 @@ const startMusicStream = async (
 		state.streamHandle = handle;
 
 		state.producerCloseHandler = () => {
+			logFailure(ctx.logger, `Audio producer closed during playback in channel ${channelId} (provider ${playing.sourceId})`, new Error("Voice transport closed the audio producer"));
+
 			requestChannelStop(ctx, channelId, false);
 		};
 		producer.observer.on("close", state.producerCloseHandler);
@@ -299,7 +314,7 @@ const startMusicStream = async (
 
 		const route = opened?.route ? ` (${opened.route})` : "";
 
-		ctx.logger.error(`Playback did not start${route}`, failureLine(error));
+		ctx.logger.error(`Playback did not start in channel ${channelId} (provider ${track.sourceId})${route}`, failureLine(error));
 
 		const nextItem = continueAfterFailedStart(state.queue.length, state.fastFails)
 			? takeNextFromQueue(channelId, true)
@@ -360,7 +375,7 @@ const finishTrack = async (
 
 	if (state.fastFails >= FAST_FAIL_LIMIT) {
 		ctx.logger.error(
-			"Stopped advancing the queue after repeated tracks that died immediately"
+			`Stopped advancing the queue in channel ${channelId} after ${state.fastFails} tracks died immediately (last provider ${played?.sourceId ?? "unknown"})`
 		);
 		publishPlayerState(ctx, channelId);
 
@@ -536,7 +551,7 @@ const seekMusicStream = async (
 			log: ctx.logger.log,
 			error: ctx.logger.error,
 			debug: ctx.logger.debug,
-			onEnd: scheduleTrackEnd(ctx, channelId, options, generation)
+			onEnd: scheduleTrackEnd(ctx, channelId, options, generation, streamInput?.kind ?? "seek/reopened audio")
 		});
 
 		if (

@@ -1,21 +1,14 @@
 import type { StreamMode } from "../../streaming";
-import { describeError } from "../../i18n/text";
 import type { EffectiveProxy } from "../config/model";
-import { technicalDetail } from "../net/error-detail";
+import { configSecrets, diagnosticDetail } from "../net/error-detail";
+import { getConfig } from "../config/runtime";
 
 type StreamLog = {
 	error: (message: string, detail?: string) => void;
 };
 
-const failureLine = (error: unknown): string => {
-	const summary = describeError(error);
-	const detail = technicalDetail(error);
-
-	if (!detail || summary.includes(detail))
-		return summary;
-
-	return `${summary} ${detail}`;
-};
+const failureLine = (error: unknown): string =>
+	diagnosticDetail(error, configSecrets(getConfig()));
 
 const routeLabel = (name: string, proxy: EffectiveProxy): string =>
 	proxy.kind === "direct" ? `${name} directly` : `${name} through proxy ${proxy.name}`;
