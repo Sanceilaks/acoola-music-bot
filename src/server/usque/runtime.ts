@@ -9,6 +9,7 @@ import { createFetch } from "../net/fetch";
 import type { TMusicContext } from "../context";
 import { text, userError, type UserText } from "../../i18n/text";
 import { checkSocksWarp } from "./socks-check";
+import { configSecrets, diagnosticDetail, redactSecrets } from "../net/error-detail";
 
 type UsqueStatus = {
 	installed: boolean;
@@ -50,15 +51,23 @@ const exists = async (target: string): Promise<boolean> => {
 	}
 };
 
-const registration = async (): Promise<Record<string, unknown> | null> => {
+const registration = async (report?: (reason: string) => void): Promise<Record<string, unknown> | null> => {
 	try {
 		const data = JSON.parse(await fs.readFile(registrationPath(), "utf8")) as Record<string, unknown>;
 
-		return typeof data.private_key === "string" && typeof data.endpoint_pub_key === "string"
-			&& typeof data.id === "string" && typeof data.access_token === "string"
-			? data
-			: null;
-	} catch {
+		const missing = ["private_key", "endpoint_pub_key", "id", "access_token"].filter((key) =>
+			typeof data?.[key] !== "string");
+
+		if (missing.length) {
+			report?.(`Registration file has missing or invalid fields: ${missing.join(", ")}`);
+
+			return null;
+		}
+
+		return data;
+	} catch (error) {
+		report?.(error instanceof SyntaxError ? "Registration file is not valid JSON" : diagnosticDetail(error));
+
 		return null;
 	}
 };
@@ -89,11 +98,14 @@ const readBoundedText = async (stream: ReadableStream<Uint8Array>, maxBytes: num
 	return output;
 };
 
-const cli = async (args: string[], timeoutMs = 15_000): Promise<{ code: number; output: string }> => {
+const cli = async (args: string[], timeoutMs = 15_000): Promise<{ code: number; output: string; stdout: string; stderr: string; timedOut: boolean; signal: string | null }> => {
 	const child = Bun.spawn([getUsqueBinaryPath(), ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+	let timedOut = false;
 
-	const timer = setTimeout(() =>
-		child.kill(), timeoutMs);
+	const timer = setTimeout(() => {
+		timedOut = true;
+		child.kill();
+	}, timeoutMs);
 
 	try {
 		const [stdout, stderr, code] = await Promise.all([
@@ -102,7 +114,7 @@ const cli = async (args: string[], timeoutMs = 15_000): Promise<{ code: number; 
 			child.exited
 		]);
 
-		return { code, output: `${stdout}\n${stderr}`.slice(0, 64 * 1024) };
+		return { code, output: `${stdout}\n${stderr}`.slice(0, 64 * 1024), stdout, stderr, timedOut, signal: child.signalCode };
 	} finally {
 		clearTimeout(timer);
 	}
@@ -461,25 +473,56 @@ const installUsque = (ctx: TMusicContext): Promise<void> => {
 const isUsqueInstalling = (): boolean =>
 	installPromise !== null;
 
-const registerUsque = async (): Promise<void> => {
+const registrationOutput = (output: string): string => {
+	const secrets = configSecrets(getConfig());
+
+	for (const secret of secrets.filter(Boolean).sort((a, b) =>
+		b.length - a.length))
+		output = output.replaceAll(secret, "[redacted]");
+
+	const safe = redactSecrets(output, 64 * 1024);
+
+	return safe.length > 8192 ? `[truncated] ${safe.slice(-8192)}` : safe || "(empty)";
+};
+
+const registerUsque = async (log: Pick<TMusicContext["logger"], "error"> | null = logger): Promise<void> => {
 	if (!(await exists(getUsqueBinaryPath())))
 		throw userError("usque.notInstalled");
 
 	if (await registration())
 		throw userError("usque.alreadyRegistered");
 
-	await fs.mkdir(path.dirname(registrationPath()), { recursive: true, mode: 0o700 });
+	let stage = "creating the registration directory";
 
-	const result = await cli(["--config", registrationPath(), "register", "--accept-tos"], 60_000);
+	try {
+		await fs.mkdir(path.dirname(registrationPath()), { recursive: true, mode: 0o700 });
+		stage = "running usque register (60 s timeout)";
 
-	if (result.code !== 0 || !(await registration())) {
-		await fs.rm(registrationPath(), { force: true });
+		const result = await cli(["--config", registrationPath(), "register", "--accept-tos"], 60_000);
+		let registrationIssue = "none";
 
-		throw userError("usque.registerFailed");
+		const registered = await registration((reason) => {
+			registrationIssue = reason;
+		});
+
+		if (result.code !== 0 || result.timedOut || !registered) {
+			log?.error(`Usque registration failed: exit=${result.code}, signal=${result.signal ?? "none"}, timedOut=${result.timedOut}, validRegistration=${!!registered}; registrationFile: ${registrationOutput(registrationIssue)}; stderr: ${registrationOutput(result.stderr)}; stdout: ${registrationOutput(result.stdout)}`);
+			stage = "removing the incomplete registration file";
+			await fs.rm(registrationPath(), { force: true });
+
+			throw userError("usque.registerFailed");
+		}
+
+		stage = "securing the registration file";
+		await fs.chmod(registrationPath(), 0o600);
+		stage = "starting the registered Usque proxy";
+		await startUsque();
+	} catch (error) {
+		if (!(error instanceof Error && "userKey" in error && error.userKey === "usque.registerFailed"))
+			log?.error(`Usque registration failed while ${stage}: ${registrationOutput(diagnosticDetail(error))}`);
+
+		throw error;
 	}
-
-	await fs.chmod(registrationPath(), 0o600);
-	await startUsque();
 };
 
 const unregisterUsque = async (): Promise<void> => {

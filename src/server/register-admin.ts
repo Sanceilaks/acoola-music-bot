@@ -68,6 +68,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		(await ctx.users.get(userId))?.roleIds.includes(OWNER_ROLE_ID) === true;
 
 	const backups = createBackups({
+		logger: ctx.logger,
 		isOwner,
 		getConfig,
 		update: (mutate) =>
@@ -191,7 +192,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 		requires: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			await asAdmin(ctx, invoker.userId);
-			await registerUsque();
+			await registerUsque(ctx.logger);
 
 			return { message: text("usque.registered"), status: await usqueStatus() };
 		}

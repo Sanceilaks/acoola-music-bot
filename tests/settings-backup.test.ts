@@ -223,6 +223,69 @@ describe("settings backup files", () => {
 });
 
 describe("owner-only backup operations", () => {
+	test("logs import failure stages and invalid field paths without exposing backup contents", async () => {
+		const logs: string[] = [];
+
+		const backups = createBackups({
+			isOwner: async () =>
+				true,
+			getConfig: configured,
+			update: async (mutate) =>
+				mutate(configured()),
+			logger: { error: (...args: unknown[]) =>
+				logs.push(args.join(" ")) }
+		});
+
+		const file = await exportSettings(defaultConfig(), false);
+
+		const invalid = editArchive(file.data, (value) => {
+			(value.config as StoredConfig).providers.youtube.token = { secret: "private-content" } as unknown as string;
+		});
+
+		await expect(backups.preview(7, invalid, password)).rejects.toThrow(/backup.invalid/);
+		expect(logs.at(-1)).toContain("reading backup file");
+		expect(logs.at(-1)).toContain("config.providers.youtube.token");
+		expect(logs.at(-1)).not.toContain("private-content");
+		expect(logs.at(-1)).not.toContain(password);
+
+		await expect(backups.preview(7, Buffer.from("bad gzip").toString("base64"))).rejects.toThrow(/backup.invalid/);
+		expect(logs.at(-1)).toContain("Decompression:");
+
+		await expect(backups.preview(7, gzipSync("{\"password\":\"private-json-password\"").toString("base64"))).rejects.toThrow(/backup.invalid/);
+		expect(logs.at(-1)).toContain("JSON parsing:");
+		expect(logs.at(-1)).not.toContain("private-json-password");
+
+		const encrypted = await exportSettings(configured(), true, password);
+
+		await expect(backups.preview(7, encrypted.data, "wrong password")).rejects.toThrow(/backup.decryptFailed/);
+		expect(logs.at(-1)).toContain("Decryption: AES-GCM authentication failed");
+		expect(logs.at(-1)).not.toContain("wrong password");
+	});
+
+	test("logs storage errors with their cause and code while redacting imported secrets", async () => {
+		const logs: string[] = [];
+
+		const backups = createBackups({
+			isOwner: async () =>
+				true,
+			getConfig: configured,
+			update: async () => {
+				throw Object.assign(new Error("Persistence failed: private-header-value", { cause: new Error("Database is readonly") }), { code: "SQLITE_READONLY" });
+			},
+			logger: { error: (...args: unknown[]) =>
+				logs.push(args.join(" ")) }
+		});
+
+		const file = await exportSettings(configured(), true, password);
+		const preview = await backups.preview(7, file.data, password);
+
+		await expect(backups.apply(7, preview.id)).rejects.toThrow("Persistence failed");
+		expect(logs.at(-1)).toContain("persisting configuration");
+		expect(logs.at(-1)).toContain("SQLITE_READONLY");
+		expect(logs.at(-1)).toContain("Database is readonly");
+		expect(logs.at(-1)).not.toContain("private-header-value");
+	});
+
 	const setup = () => {
 		let current = configured();
 		let owner = 7;

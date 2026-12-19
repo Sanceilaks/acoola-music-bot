@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { extractUsqueBinary } from "../src/server/usque/archive";
-import { buildProcessArgs } from "../src/server/usque/runtime";
+import { buildProcessArgs, registerUsque } from "../src/server/usque/runtime";
+import { getDataDir, setDataDir } from "../src/server/paths";
+import { getConfig, replaceConfig } from "../src/server/config/runtime";
 import {
 	addWarpProxy,
 	defaultConfig,
@@ -107,6 +112,58 @@ const enabledUsque = (config: StoredConfig): StoredUsque =>
 	});
 
 describe("Usque configuration", () => {
+	test.skipIf(process.platform === "win32")("registration failures log exit status, output and invalid file details without credentials", async () => {
+		const previousDir = getDataDir();
+		const previousConfig = getConfig();
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "akoola-usque-logs-"));
+		const logs: string[] = [];
+
+		const log = { error: (...args: unknown[]) =>
+			logs.push(args.join(" ")) };
+
+		try {
+			setDataDir(directory);
+
+			const config = defaultConfig();
+
+			config.usque.password = "saved-password";
+			replaceConfig(config);
+			await fs.mkdir(path.join(directory, "bin"));
+			await fs.writeFile(path.join(directory, "bin", "usque"), `#!${process.execPath}
+console.error("Connecting to registration API " + "x".repeat(500));
+console.error('Failed to register: dial tcp: i/o timeout; https://user:secret@proxy.example/?token=query-secret');
+console.error('Authorization: Bearer oauth-secret');
+console.error('Proxy-Authorization: Basic basic-secret');
+console.error('saved-password');
+console.log(JSON.stringify({ private_key: "private-key-secret", access_token: "access-token-secret" }));
+process.exit(7);
+`, { mode: 0o700 });
+
+			await expect(registerUsque(log)).rejects.toThrow(/usque.registerFailed/);
+			expect(logs.at(-1)).toContain("exit=7");
+			expect(logs.at(-1)).toContain("timedOut=false");
+			expect(logs.at(-1)).toContain("Failed to register: dial tcp: i/o timeout");
+			expect(logs.at(-1)).toContain("stderr:");
+			expect(logs.at(-1)).toContain("stdout:");
+
+			for (const secret of ["user:secret", "query-secret", "oauth-secret", "basic-secret", "saved-password", "private-key-secret", "access-token-secret"])
+				expect(logs.at(-1)).not.toContain(secret);
+
+			await fs.writeFile(path.join(directory, "bin", "usque"), `#!${process.execPath}
+const configPath = process.argv[process.argv.indexOf("--config") + 1];
+await Bun.write(configPath, JSON.stringify({ id: "device" }));
+`, { mode: 0o700 });
+			await expect(registerUsque(log)).rejects.toThrow(/usque.registerFailed/);
+			expect(logs.at(-1)).toContain("exit=0");
+			expect(logs.at(-1)).toContain("validRegistration=false");
+			expect(logs.at(-1)).toContain("missing or invalid fields: private_key, endpoint_pub_key, access_token");
+		} finally {
+			setDataDir(previousDir);
+			replaceConfig(previousConfig);
+			await fs.rm(directory, { recursive: true, force: true });
+		}
+	});
+
 	test("defaults are safe, migrate from old saved config, and keep credentials private", () => {
 		const base = defaultConfig();
 

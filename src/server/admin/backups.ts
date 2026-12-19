@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { userError } from "../../i18n/text";
 import { exportSettings, prepareSettingsImport, readSettingsBackup } from "../config/backup";
 import type { StoredConfig } from "../config/model";
+import { configSecrets, diagnosticDetail } from "../net/error-detail";
+import type { TMusicContext } from "../context";
 
 const fingerprint = (config: StoredConfig): string =>
 	createHash("sha256").update(JSON.stringify(config)).digest("hex");
@@ -10,6 +12,7 @@ const createBackups = (dependencies: {
 	isOwner: (userId: number) => Promise<boolean>;
 	getConfig: () => StoredConfig;
 	update: (mutate: (current: StoredConfig) => StoredConfig) => Promise<StoredConfig>;
+	logger?: Pick<TMusicContext["logger"], "error">;
 }) => {
 	const pending = new Map<string, { userId: number; expires: number; currentHash: string; config: StoredConfig }>();
 	const applying = new Set<string>();
@@ -31,29 +34,40 @@ const createBackups = (dependencies: {
 		async preview(userId: number, data: string, password?: string) {
 			await requireOwner(userId);
 
-			const backup = await readSettingsBackup(data, password);
-			const current = dependencies.getConfig();
-			const config = prepareSettingsImport(backup, current);
+			let stage = "reading backup file";
 
-			for (const [id, entry] of pending)
-				if (entry.userId === userId || entry.expires <= Date.now())
-					pending.delete(id);
+			try {
+				const backup = await readSettingsBackup(data, password);
+				const current = dependencies.getConfig();
 
-			while (pending.size >= 10)
-				pending.delete(pending.keys().next().value!);
+				stage = "preparing destination configuration";
 
-			const id = randomUUID();
+				const config = prepareSettingsImport(backup, current);
 
-			pending.set(id, { userId, expires: Date.now() + 5 * 60_000, currentHash: fingerprint(current), config });
+				for (const [id, entry] of pending)
+					if (entry.userId === userId || entry.expires <= Date.now())
+						pending.delete(id);
 
-			return {
-				id,
-				createdAt: backup.createdAt,
-				pluginVersion: backup.pluginVersion,
-				includesSecrets: backup.includesSecrets,
-				proxies: config.proxies.length,
-				streamers: config.streamers.length
-			};
+				while (pending.size >= 10)
+					pending.delete(pending.keys().next().value!);
+
+				const id = randomUUID();
+
+				pending.set(id, { userId, expires: Date.now() + 5 * 60_000, currentHash: fingerprint(current), config });
+
+				return {
+					id,
+					createdAt: backup.createdAt,
+					pluginVersion: backup.pluginVersion,
+					includesSecrets: backup.includesSecrets,
+					proxies: config.proxies.length,
+					streamers: config.streamers.length
+				};
+			} catch (error) {
+				dependencies.logger?.error(`Settings import preview failed while ${stage}: ${diagnosticDetail(error, [password ?? ""])}`);
+
+				throw error;
+			}
 		},
 		async apply(userId: number, id: string) {
 			await requireOwner(userId);
@@ -77,6 +91,10 @@ const createBackups = (dependencies: {
 					return structuredClone(entry.config);
 				});
 				pending.delete(id);
+			} catch (error) {
+				dependencies.logger?.error(`Settings import apply failed while validating or persisting configuration: ${diagnosticDetail(error, [...configSecrets(entry.config), ...configSecrets(dependencies.getConfig())])}`);
+
+				throw error;
 			} finally {
 				applying.delete(id);
 			}

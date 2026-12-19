@@ -3,7 +3,8 @@ import { promisify } from "node:util";
 import { gzip, gunzip } from "node:zlib";
 import manifest from "../../../manifest.json";
 import { MAX_BACKUP_BYTES } from "../../backup";
-import { userError } from "../../i18n/text";
+import { userError, userKey } from "../../i18n/text";
+import { diagnosticDetail } from "../net/error-detail";
 import { normalizeConfig, saveGeneral, saveUsque, uniqueStreamingIds, upsertProxy, upsertStreamer, type StoredConfig } from "./model";
 
 const MAX_JSON_BYTES = 1024 * 1024;
@@ -21,8 +22,24 @@ type SettingsBackup = {
 	config: StoredConfig;
 };
 
-const invalid = (): never => {
-	throw userError("backup.invalid");
+const backupError = (key: string, reason: string): Error => {
+	const error = userError(key);
+
+	Object.defineProperty(error, "cause", { value: new Error(reason) });
+
+	return error;
+};
+
+const invalid = (reason: string): never => {
+	throw backupError("backup.invalid", reason);
+};
+
+const validateAt = (path: string, validate: () => unknown): void => {
+	try {
+		validate();
+	} catch (error) {
+		throw backupError(userKey(error) ?? "backup.invalid", `${path}: ${diagnosticDetail(error)}`);
+	}
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -30,39 +47,39 @@ const record = (value: unknown): value is Record<string, unknown> =>
 
 // Normalization may fill missing fields, but imports must never silently discard
 // malformed or unknown supplied fields, entries, or unsupported modes.
-const assertSuppliedFields = (value: unknown, normalized: unknown): void => {
+const assertSuppliedFields = (value: unknown, normalized: unknown, path = "config"): void => {
 	if (Array.isArray(value)) {
 		if (!Array.isArray(normalized) || value.length !== normalized.length)
-			invalid();
+			invalid(`${path}: entries were discarded or the supplied value is not a valid array`);
 
 		value.forEach((item, index) =>
-			assertSuppliedFields(item, (normalized as unknown[])[index]));
+			assertSuppliedFields(item, (normalized as unknown[])[index], `${path}[${index}]`));
 	} else if (record(value)) {
 		if (!record(normalized))
-			invalid();
+			invalid(`${path}: expected a configuration object`);
 
 		for (const [key, item] of Object.entries(value)) {
 			if (!Object.hasOwn(normalized as object, key))
-				invalid();
+				invalid(`${path}: unknown supplied field`);
 
-			assertSuppliedFields(item, (normalized as Record<string, unknown>)[key]);
+			assertSuppliedFields(item, (normalized as Record<string, unknown>)[key], `${path}.${key}`);
 		}
 	} else if (value !== normalized)
-		invalid();
+		invalid(`${path}: supplied value is invalid or changes during normalization`);
 };
 
 const validateBackupConfig = (value: unknown): StoredConfig => {
 	if (!record(value) || value.version !== 1)
-		throw userError("backup.version");
+		throw backupError("backup.version", "Configuration version is missing or unsupported (expected 1)");
 
 	const config = normalizeConfig(value);
 
 	assertSuppliedFields(value, config);
 
-	for (const rows of [config.proxies, config.streamers])
+	for (const [name, rows] of [["proxies", config.proxies], ["streamers", config.streamers]] as const)
 		if (new Set(rows.map((row) =>
 			row.id)).size !== rows.length)
-			invalid();
+			invalid(`config.${name}: duplicate IDs`);
 
 	// Older clients reused row IDs after deleting and adding streaming entries.
 	// These IDs are not references; preserve every route and repair only collisions.
@@ -70,21 +87,25 @@ const validateBackupConfig = (value: unknown): StoredConfig => {
 		if (provider.streaming)
 			provider.streaming = uniqueStreamingIds(provider.streaming);
 
-	for (const proxy of config.proxies)
-		upsertProxy(config, proxy);
+	for (const [index, proxy] of config.proxies.entries())
+		validateAt(`config.proxies[${index}]`, () =>
+			upsertProxy(config, proxy));
 
-	for (const streamer of config.streamers)
-		upsertStreamer(config, streamer);
+	for (const [index, streamer] of config.streamers.entries())
+		validateAt(`config.streamers[${index}]`, () =>
+			upsertStreamer(config, streamer));
 
 	if (config.usque.proxyId && !config.proxies.some((proxy) =>
 		proxy.id === config.usque.proxyId))
-		invalid();
+		invalid("config.usque.proxyId: referenced proxy does not exist");
 
-	saveUsque(config, config.usque);
-	saveGeneral(config, config);
+	validateAt("config.usque", () =>
+		saveUsque(config, config.usque));
+	validateAt("config general settings and references", () =>
+		saveGeneral(config, config));
 
 	if (Buffer.byteLength(JSON.stringify(config)) > MAX_CONFIG_BYTES)
-		throw userError("backup.tooLarge");
+		throw backupError("backup.tooLarge", "Validated configuration exceeds the 64 KiB storage limit");
 
 	return config;
 };
@@ -185,21 +206,21 @@ const exportSettings = async (config: StoredConfig, includeSecrets: boolean, pas
 
 const readSettingsBackup = async (encoded: string, password = ""): Promise<SettingsBackup> => {
 	if (typeof encoded !== "string" || encoded.length > Math.ceil(MAX_BACKUP_BYTES / 3) * 4)
-		throw userError("backup.tooLarge");
+		throw backupError("backup.tooLarge", "Encoded input exceeds the 256 KiB backup file limit or is not a string");
 
 	if (!encoded || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded))
-		invalid();
+		invalid("File decoding: empty input or invalid base64 encoding");
 
 	let data = Buffer.from(encoded, "base64");
 
 	if (data.length > MAX_BACKUP_BYTES)
-		throw userError("backup.tooLarge");
+		throw backupError("backup.tooLarge", "Decoded backup exceeds the 256 KiB file limit");
 
 	const encrypted = data.subarray(0, 8).equals(MAGIC.subarray(0, 8));
 
 	if (encrypted) {
 		if (data.length < MAGIC.length + 16 + 12 + 16 || !data.subarray(0, MAGIC.length).equals(MAGIC))
-			throw userError("backup.version");
+			throw backupError("backup.version", "Encrypted header: truncated file or unsupported container version");
 
 		const headerLength = MAGIC.length + 16 + 12;
 		const header = data.subarray(0, headerLength);
@@ -214,7 +235,7 @@ const readSettingsBackup = async (encoded: string, password = ""): Promise<Setti
 			decipher.setAuthTag(data.subarray(-16));
 			data = Buffer.concat([decipher.update(data.subarray(headerLength, -16)), decipher.final()]);
 		} catch {
-			throw userError("backup.decryptFailed");
+			throw backupError("backup.decryptFailed", "Decryption: AES-GCM authentication failed; password is incorrect or encrypted content was altered");
 		} finally {
 			key.fill(0);
 		}
@@ -222,22 +243,31 @@ const readSettingsBackup = async (encoded: string, password = ""): Promise<Setti
 
 	let value: unknown;
 
+	let json: string;
+
 	try {
-		value = JSON.parse((await decompress(data, { maxOutputLength: MAX_JSON_BYTES })).toString("utf8"));
+		json = (await decompress(data, { maxOutputLength: MAX_JSON_BYTES })).toString("utf8");
+	} catch (error) {
+		return invalid(`Decompression: ${diagnosticDetail(error)}; expanded JSON limit is 1 MiB`);
+	}
+
+	try {
+		value = JSON.parse(json);
 	} catch {
-		invalid();
+		// JSON parser messages can contain fragments of passwords or tokens.
+		invalid("JSON parsing: decompressed backup is not valid JSON");
 	}
 
 	if (!record(value) || value.format !== "akoola-settings" || value.version !== 1)
-		throw userError("backup.version");
+		throw backupError("backup.version", "Backup envelope: format identifier or version is missing or unsupported");
 
 	if (value.includesSecrets !== encrypted || typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt)) || typeof value.pluginVersion !== "string")
-		return invalid();
+		return invalid("Backup envelope: invalid timestamp, plugin version or encryption/secrets flag mismatch");
 
 	const config = validateBackupConfig(value.config);
 
 	if (!encrypted && JSON.stringify(withoutSecrets(config)) !== JSON.stringify(config))
-		invalid();
+		invalid("Secret policy: an unencrypted backup contains credentials or other secret fields");
 
 	return { format: "akoola-settings", version: 1, createdAt: value.createdAt, pluginVersion: value.pluginVersion, includesSecrets: encrypted, config };
 };

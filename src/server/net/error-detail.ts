@@ -1,19 +1,60 @@
-import { userKey, type MessageParams } from "../../i18n/text";
+import { describeError, userKey, type MessageParams } from "../../i18n/text";
+import type { StoredConfig } from "../config/model";
 
 const SECRET_PARAM = /([?&](?:access_token|refresh_token|token|password|secret|code)=)[^&\s]+/gi;
 const USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
-const AUTH_HEADER = /\b(authorization|proxy-authorization)\s*:\s*(?:bearer\s+)?\S+/gi;
+const AUTH_HEADER = /\b(authorization|proxy-authorization)\s*:\s*(?:(?:bearer|basic|oauth)\s+)?\S+/gi;
 const BEARER = /\b(bearer|oauth)\s+\S+/gi;
 
-const redactSecrets = (value: string): string =>
+const redactSecrets = (value: string, maxLength = 400): string =>
 	value
+		.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, "[redacted private key]")
 		.replace(USERINFO, "$1")
 		.replace(AUTH_HEADER, "$1: [redacted]")
 		.replace(BEARER, "$1 [redacted]")
 		.replace(SECRET_PARAM, "$1[redacted]")
+		.replace(/(["']?\b(?:private_?key|endpoint_pub_key|access_?token|refresh_?token|client_?secret|ytDlpCookies|username|password|token|cookie|set-cookie)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;}]+)/gi, "$1[redacted]")
 		.replace(/\s+/g, " ")
 		.trim()
-		.slice(0, 400);
+		.slice(0, maxLength);
+
+const configSecrets = (config: StoredConfig): string[] =>
+	[
+		config.usque.username, config.usque.password, config.ytDlpCookies,
+		...Object.values(config.providers).flatMap((provider) =>
+			[provider.token, provider.clientSecret, provider.refreshToken]),
+		...config.proxies.flatMap((proxy) =>
+			[proxy.username, proxy.password]),
+		...config.streamers.flatMap((streamer) =>
+			streamer.headers.map((header) =>
+				header.value))
+	];
+
+const diagnosticDetail = (error: unknown, secrets: string[] = [], depth = 0): string => {
+	if (depth > 4 || error == null)
+		return "";
+
+	const parts = [describeError(error)];
+
+	if (error && typeof error === "object") {
+		const record = error as Record<string, unknown>;
+
+		for (const key of ["code", "errno", "syscall", "status"])
+			if (typeof record[key] === "string" || typeof record[key] === "number")
+				parts.push(`${key}=${record[key]}`);
+
+		if (record.cause)
+			parts.push(diagnosticDetail(record.cause, secrets, depth + 1));
+	}
+
+	let detail = parts.filter(Boolean).join(" | ");
+
+	for (const secret of secrets.filter(Boolean).sort((a, b) =>
+		b.length - a.length))
+		detail = detail.replaceAll(secret, "[redacted]");
+
+	return redactSecrets(detail, 8192);
+};
 
 const paramsOf = (error: unknown): MessageParams | undefined =>
 	error && typeof error === "object" && "userParams" in error
@@ -67,4 +108,4 @@ const technicalDetail = (error: unknown, depth = 0): string => {
 	return redactSecrets(combined);
 };
 
-export { redactSecrets, technicalDetail };
+export { configSecrets, diagnosticDetail, redactSecrets, technicalDetail };
