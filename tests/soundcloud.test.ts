@@ -152,10 +152,12 @@ printf '%s' '{"id":"293","title":"Flickermood","webpage_url":"https://soundcloud
 			entry.source === "playlist")).toBe(true);
 	});
 
-	test("imports at most 500 likes through local metadata, preserving order and repeated track URLs", async () => {
+	test("imports up to 500 likes from a bare SoundCloud profile or its Likes link", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "akoola-sc-likes-test-"));
 		const binary = join(directory, "yt-dlp");
-		const bareProfile = "https://soundcloud.com/listener";
+		const bareProfile = "https://www.soundcloud.com/listener/?si=tracking";
+		const normalizedLikes = "https://www.soundcloud.com/listener/likes?si=tracking";
+		const uploadsUrl = "https://soundcloud.com/listener/tracks";
 		const likes = "https://m.soundcloud.com/listener/likes/?si=tracking";
 		const missing = "https://soundcloud.com/artist/missing-metadata";
 		const set = "https://soundcloud.com/artist/sets/liked-set";
@@ -175,15 +177,15 @@ printf '%s' '{"id":"293","title":"Flickermood","webpage_url":"https://soundcloud
 						{ ...track, webpage_url: beyondLimit }
 					]
 				})),
-				writeFile(join(directory, "profile.json"), JSON.stringify({ title: "Listener (All)", entries: [track] })),
+				writeFile(join(directory, "uploads.json"), JSON.stringify({ title: "Listener (Tracks)", entries: [track] })),
 				writeFile(join(directory, "track.json"), JSON.stringify({ title: "Hydrated", webpage_url: missing })),
 				writeFile(binary, `#!/bin/sh
 dir=$(dirname "$0")
 printf '%s\\n' "$*" >> "$dir/calls"
 for url in "$@"; do :; done
 case "$url" in
-  '${likes}') cat "$dir/likes.json" ;;
-  '${bareProfile}') cat "$dir/profile.json" ;;
+  '${likes}'|'${normalizedLikes}') cat "$dir/likes.json" ;;
+  '${uploadsUrl}') cat "$dir/uploads.json" ;;
   '${missing}') cat "$dir/track.json" ;;
   *) exit 5 ;;
 esac
@@ -197,6 +199,8 @@ esac
 			config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [server!.id] });
 			await expect(resolveMusic(likes, undefined, { config, bitrate: config.bitrate }))
 				.rejects.toMatchObject({ userKey: "soundcloud.likesProviderDefault" });
+			await expect(resolveMusic(bareProfile, undefined, { config, bitrate: config.bitrate }))
+				.rejects.toMatchObject({ userKey: "soundcloud.likesProviderDefault" });
 			await expect(access(join(directory, "calls"))).rejects.toThrow();
 
 			config = upsertProxy(config, { name: "Metadata", url: "http://proxy.example:8080" });
@@ -206,23 +210,26 @@ esac
 			});
 
 			const runtime = { config, bitrate: config.bitrate };
-			const liked = await resolveMusic(likes, undefined, runtime);
-			const uploads = await resolveMusic(bareProfile, undefined, runtime);
+			const liked = await resolveMusic(bareProfile, undefined, runtime);
+			const explicitLikes = await resolveMusic(likes, undefined, runtime);
+			const uploads = await resolveMusic(uploadsUrl, undefined, runtime);
 			const calls = (await readFile(join(directory, "calls"), "utf8")).trim().split("\n");
 
 			expect(liked.title).toBe("Listener (Likes)");
 			expect(liked.tracks).toHaveLength(499);
+			expect(explicitLikes).toEqual(liked);
 			expect(liked.tracks.slice(0, 3).map(({ canonicalUrl, source }) =>
 				[canonicalUrl, source])).toEqual([[missing, "playlist"], [track.webpage_url, "playlist"], [missing, "playlist"]]);
 			expect(liked.tracks.some(({ canonicalUrl }) =>
 				canonicalUrl === set || canonicalUrl === beyondLimit)).toBe(false);
-			expect(uploads.title).toBe("Listener (All)");
+			expect(uploads.title).toBe("Listener (Tracks)");
 			expect(uploads.tracks).toHaveLength(1);
-			expect(calls).toHaveLength(3);
-			expect(calls[0]).toContain(`--flat-playlist --dump-single-json --playlist-end 500 --proxy http://proxy.example:8080/ -- ${likes}`);
+			expect(calls).toHaveLength(5);
+			expect(calls[0]).toContain(`--flat-playlist --dump-single-json --playlist-end 500 --proxy http://proxy.example:8080/ -- ${normalizedLikes}`);
 			expect(calls[0]).toContain("--skip-download");
 			expect(calls[1]).toContain(`--playlist-end 1 --proxy http://proxy.example:8080/ -- ${missing}`);
-			expect(calls[2]).toEndWith(`-- ${bareProfile}`);
+			expect(calls[2]).toEndWith(`-- ${likes}`);
+			expect(calls[4]).toEndWith(`-- ${uploadsUrl}`);
 		} finally {
 			if (originalBinary === undefined)
 				delete process.env.YT_DLP_BIN;

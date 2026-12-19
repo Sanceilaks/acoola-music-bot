@@ -286,7 +286,7 @@
   "player.playingFrom": "Now playing from {{provider}}",
   "player.providerLabel": "Music provider",
   "player.searchSpotify": "Spotify track, album, or playlist",
-  "player.searchSoundCloud": "SoundCloud track, playlist, or profile /likes link",
+  "player.searchSoundCloud": "SoundCloud track, playlist, or profile",
   "player.searchYandex": "Yandex Music track, album, or playlist",
   "player.searchYouTube": "YouTube or YouTube Music link",
   "provider.spotify": "Spotify",

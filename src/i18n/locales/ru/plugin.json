@@ -286,7 +286,7 @@
   "player.playingFrom": "Сейчас играет из {{provider}}",
   "player.providerLabel": "Музыкальный сервис",
   "player.searchSpotify": "Трек, альбом или плейлист Spotify",
-  "player.searchSoundCloud": "Трек, плейлист или ссылка /likes профиля SoundCloud",
+  "player.searchSoundCloud": "Трек, плейлист или профиль SoundCloud",
   "player.searchYandex": "Трек, альбом или плейлист Яндекс Музыки",
   "player.searchYouTube": "Ссылка на YouTube или YouTube Music",
   "provider.spotify": "Spotify",

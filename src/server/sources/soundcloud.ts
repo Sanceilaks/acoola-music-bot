@@ -124,11 +124,21 @@ const isCollectionUrl = (raw: string): boolean => {
 	}
 };
 
-const isLikesUrl = (raw: string): boolean => {
+const profileLikesUrl = (raw: string): string | null => {
 	const url = new URL(raw);
+	const profile = /^\/([^/]+)(\/likes)?\/?$/.exec(url.pathname);
+	const name = profile?.[1];
 
-	return /^(?:(?:www|m)\.)?soundcloud\.com$/.test(url.hostname)
-		&& /^\/[^/]+\/likes\/?$/.test(url.pathname);
+	if (!/^(?:(?:www|m)\.)?soundcloud\.com$/.test(url.hostname) || !name
+		|| /^(?:charts|discover|search|stations|stream|upload|you)$/i.test(name))
+		return null;
+
+	if (profile[2])
+		return raw;
+
+	url.pathname = `/${name}/likes`;
+
+	return url.href;
 };
 
 const artistNames = (item: SoundCloudItem): string[] => {
@@ -302,11 +312,12 @@ const soundcloudSource: MusicSource = {
 		const search = !claimsSoundCloud(query);
 		const proxy = resolveMetadataProxy(runtime.config, "soundcloud");
 
-		const target = search
+		const input = search
 			? `scsearch${searchLimit}:${query.trim()}`
 			: await expandShortUrl(query.trim(), createFetch(proxy));
 
-		const likes = !search && isLikesUrl(target);
+		const likes = search ? null : profileLikesUrl(input);
+		const target = likes ?? input;
 
 		if (likes && resolveMetadataStreamerIds(runtime.config, "soundcloud").length)
 			throw userError("soundcloud.likesProviderDefault");
